@@ -12,9 +12,9 @@
 //                                by default, since releases are public
 //
 // What it does: checks the working tree is clean, bumps the version (commit +
-// tag vX.Y.Z), pushes both, then runs `npm run dist:win` with
-// `--publish always`, which builds the installer and uploads it with
-// latest.yml (what installed copies read) to the release.
+// tag vX.Y.Z), pushes both, makes a draft release, then runs `npm run dist:win`
+// with `--publish always`, which builds the installer and uploads it with
+// latest.yml (what installed copies read) to that draft, and publishes it.
 //
 // Needs Windows (the NSIS build), git, and the GitHub CLI (gh) logged in to the
 // account that owns the repo in package.json "build.publish". The token is
@@ -99,5 +99,13 @@ console.log(`release: building and publishing ${tag} to github.com/${owner}/${re
 // ship either way.
 const buildEnv = { ...env };
 if (!withClips) buildEnv.POE2PC_VOICE_DIR = mkdtempSync(join(tmpdir(), 'poe2pc-no-clips-'));
+// electron-builder uploads the installer and its .blockmap at once, and each
+// upload creates the release when it finds none, which can leave two releases
+// with the same tag. A draft made first is found by both (and installed copies
+// don't see the release until every file is up); it is published at the end.
+const ghRepo = ['--repo', `${owner}/${repo}`];
+const hasRelease = spawnSync('gh', ['release', 'view', tag, ...ghRepo], { env, stdio: 'ignore' }).status === 0;
+if (!hasRelease) run('gh', ['release', 'create', tag, ...ghRepo, '--draft', '--verify-tag', '--title', version, '--notes', ''], { env });
 run('npm', ['run', 'dist:win', '--', '--publish', 'always'], { env: buildEnv });
+run('gh', ['release', 'edit', tag, ...ghRepo, '--draft=false'], { env });
 console.log(`release: done. https://github.com/${owner}/${repo}/releases/tag/${tag}`);
