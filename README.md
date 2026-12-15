@@ -142,6 +142,14 @@ filter folder's. They come from `POE2PC_VOICES_DIR`, else the installed app's
 `build\voices` for the installer. The path a filter line uses is built in one
 place, `voiceClipPath` in `src/core/filter/voices.ts`.
 
+**Preview volume.** One slider sets how loud the designer's previews play
+(alert sounds, spoken names, voice packs), including one already playing: in
+the top bar in both modes, and on the Voice and Sounds pages and the wizard's
+Voice step, all in step. 0 to 100%, 80% at first, remembered
+(`fd.previewVolume` in the designer's local storage). It multiplies a rule's
+own alert volume and never changes the filter or the game. All playback goes
+through `src/renderer/filter-designer/preview.ts`.
+
 **Build & strictness** (top of the sidebar) does what FilterBlade's
 "Auto-Adjust for build" and strictness pick do, on the filter you have open:
 

@@ -75,7 +75,7 @@ import { icon, type IconName } from './icons';
 import { chaseCard } from './chase-view';
 import { styleGrid, styleName, stylePage, styleSupported } from './style-view';
 import { LOOT_SCENES, previewDrops, tierVisibility, type DropResult, type TierVisibility } from '../../core/filter/loot-preview';
-import { beam, h, itemLabel, minimapIcon, playAlert } from './preview';
+import { beam, h, itemLabel, minimapIcon, playAlert, previewVolumeControl } from './preview';
 
 export type SimplePage = 'home' | 'loot' | 'class' | 'chase' | 'items' | 'prices' | 'sounds' | 'voice' | 'style';
 
@@ -1151,7 +1151,7 @@ function soundsPage(host: SimpleHost): HTMLElement {
   }
   const rows = h('div', { class: 's-sound-rows', id: 's-sound-rows' });
   for (const g of groups) rows.append(soundRow(host, g));
-  sections.push(card(rows));
+  sections.push(card(h('div', { class: 's-card-head' }, h('div', { class: 's-sub' }, 'Tier sounds'), previewVolumeControl('s-sounds-volume')), rows));
   return h('div', { class: 's-stack' }, ...sections);
 }
 
@@ -1234,7 +1234,13 @@ function soundRow(host: SimpleHost, group: ParentTierGroup): HTMLElement {
 function voicePage(host: SimpleHost): HTMLElement {
   const tts = host.tts;
   if (!tts.voices().length) return h('div', { class: 's-stack' }, card(note('No voices yet: put clips named after items (Divine Orb.mp3) in your filter folder.')));
-  return h('div', { class: 's-stack s-voice-page' }, card(speakSwitch(host, 's-voice-on')), card(voiceGrid(host, false)), voiceTiers(host));
+  return h(
+    'div',
+    { class: 's-stack s-voice-page' },
+    card(speakSwitch(host, 's-voice-on')),
+    card(h('div', { class: 's-card-head' }, h('div', { class: 's-sub' }, 'Voices'), previewVolumeControl('s-voice-volume')), voiceGrid(host, false)),
+    voiceTiers(host),
+  );
 }
 
 /** "Speak item names": the open filter's switch, with how many and in which voice. */
@@ -1426,7 +1432,13 @@ function wizard(host: SimpleHost): HTMLElement {
       break;
     case 'voice':
       title = 'Pick a voice';
-      body = h('div', { class: 's-stack s-voice-step' }, speakSwitch(host, 's-wiz-voice-on'), voiceGrid(host, true));
+      body = h(
+        'div',
+        { class: 's-stack s-voice-step' },
+        speakSwitch(host, 's-wiz-voice-on'),
+        voiceGrid(host, true),
+        h('div', { class: 's-row s-voice-step-foot' }, previewVolumeControl('s-wiz-volume', true)),
+      );
       break;
     case 'play':
       title = 'Ready to play';

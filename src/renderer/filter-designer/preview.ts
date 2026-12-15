@@ -5,6 +5,7 @@ import {
   type FilterStyle,
   type Visibility,
 } from '../../core/filter';
+import { icon } from './icons';
 
 /** Small DOM builder: h('div', { class: 'x' }, 'text', child). */
 export function h<K extends keyof HTMLElementTagNameMap>(
@@ -108,10 +109,92 @@ export function styleBadges(style: FilterStyle): HTMLElement {
 let audio: AudioContext | null = null;
 const gameSounds = new Map<string, AudioBuffer>();
 
+// ---------------------------------------------------------------------------
+// Preview volume: every preview the designer plays (alert sounds, spoken
+// names, voice packs) goes through one gain node, so one slider sets them all,
+// including a preview that is already playing. Previews only; never the filter.
+
+const VOLUME_KEY = 'fd.previewVolume';
+const DEFAULT_VOLUME = 0.8;
+
+function storedVolume(): number {
+  const raw = localStorage.getItem(VOLUME_KEY);
+  const v = raw === null ? NaN : Number(raw);
+  return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : DEFAULT_VOLUME;
+}
+
+let volume = storedVolume();
+let master: GainNode | null = null;
+
+/** The designer's audio context, with the preview-volume gain every preview plays through. */
+function audioOut(): { ctx: AudioContext; out: AudioNode } {
+  audio ??= new AudioContext();
+  if (!master) {
+    master = audio.createGain();
+    master.gain.value = volume;
+    master.connect(audio.destination);
+  }
+  return { ctx: audio, out: master };
+}
+
+/** Preview volume, 0 to 1. */
+export function previewVolume(): number {
+  return volume;
+}
+
+/** The gain previews are playing at right now (undefined before the first preview), for tests. */
+export function previewGain(): number | undefined {
+  return master?.gain.value;
+}
+
+/** Sets the preview volume (0 to 1), remembers it, and moves every slider showing it. */
+export function setPreviewVolume(value: number): void {
+  volume = Math.min(1, Math.max(0, Number.isFinite(value) ? value : DEFAULT_VOLUME));
+  localStorage.setItem(VOLUME_KEY, String(volume));
+  if (master && audio) master.gain.setValueAtTime(volume, audio.currentTime);
+  const pct = String(Math.round(volume * 100));
+  for (const wrap of document.querySelectorAll<HTMLElement>('.preview-volume')) {
+    const input = wrap.querySelector<HTMLInputElement>('input');
+    if (input && input.value !== pct) input.value = pct;
+    paintVolume(wrap);
+  }
+}
+
+function paintVolume(wrap: HTMLElement): void {
+  const pct = Math.round(volume * 100);
+  wrap.querySelector('.pv-value')!.textContent = `${pct}%`;
+  wrap.querySelector('.pv-icon')!.replaceChildren(icon(pct ? 'sound' : 'mute', 16));
+  wrap.style.setProperty('--pv', `${pct}%`);
+  wrap.title = `Preview volume ${pct}%: sounds played here, not in the game`;
+}
+
+/** A speaker and a 0-100% slider for the preview volume; every copy stays in step. */
+export function previewVolumeControl(id: string, label = false): HTMLElement {
+  const input = h('input', {
+    type: 'range',
+    id,
+    min: '0',
+    max: '100',
+    step: '1',
+    value: String(Math.round(volume * 100)),
+    'aria-label': 'Preview volume',
+  });
+  input.addEventListener('input', () => setPreviewVolume(Number(input.value) / 100));
+  const wrap = h(
+    'label',
+    { class: `preview-volume${label ? ' with-label' : ''}` },
+    h('span', { class: 'pv-icon' }),
+    label ? h('span', { class: 'pv-label' }, 'Preview volume') : null,
+    input,
+    h('span', { class: 'pv-value' }),
+  );
+  paintVolume(wrap);
+  return wrap;
+}
+
 /** Decodes the game's alert sounds (.ogg bytes keyed "1"…"16") for playAlert. Returns how many loaded. */
 export async function loadGameSounds(sounds: Record<string, Uint8Array>): Promise<number> {
-  audio ??= new AudioContext();
-  const ctx = audio;
+  const { ctx } = audioOut();
   gameSounds.clear();
   await Promise.all(
     Object.entries(sounds).map(async ([id, bytes]) => {
@@ -137,15 +220,14 @@ export function hasGameSounds(): boolean {
 export function playAlert(id: string, volume = 100): void {
   const n = Number(id);
   if (!Number.isFinite(n)) return;
-  audio ??= new AudioContext();
-  const ctx = audio;
+  const { ctx, out } = audioOut();
   const buffer = gameSounds.get(String(n));
   if (buffer) {
     const source = ctx.createBufferSource();
     const amp = ctx.createGain();
     source.buffer = buffer;
     amp.gain.value = Math.min(300, Math.max(0, volume)) / 300;
-    source.connect(amp).connect(ctx.destination);
+    source.connect(amp).connect(out);
     source.start();
     lastPlayed = { id: String(n), source: 'game' };
     return;
@@ -163,7 +245,7 @@ export function playAlert(id: string, volume = 100): void {
     amp.gain.setValueAtTime(0, t);
     amp.gain.linearRampToValueAtTime(gain, t + 0.01);
     amp.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
-    osc.connect(amp).connect(ctx.destination);
+    osc.connect(amp).connect(out);
     osc.start(t);
     osc.stop(t + 0.4);
   });
@@ -188,8 +270,7 @@ export function stopClip(): void {
  * still playing. `load` fetches the file the first time; it is decoded once.
  */
 export async function playClip(file: string, load: () => Promise<Uint8Array>, volume = 300): Promise<boolean> {
-  audio ??= new AudioContext();
-  const ctx = audio;
+  const { ctx, out } = audioOut();
   let buffer = clips.get(file);
   if (!buffer) {
     try {
@@ -204,7 +285,7 @@ export async function playClip(file: string, load: () => Promise<Uint8Array>, vo
   const amp = ctx.createGain();
   source.buffer = buffer;
   amp.gain.value = Math.min(300, Math.max(0, volume)) / 300;
-  source.connect(amp).connect(ctx.destination);
+  source.connect(amp).connect(out);
   stopClip();
   currentClip = source;
   source.onended = () => {

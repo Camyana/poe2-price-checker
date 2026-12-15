@@ -744,6 +744,7 @@ function renderTtsControl(): void {
   const choices = voiceChoices();
   const current = currentVoice();
   voice.hidden = choices.length < 2;
+  control.classList.toggle('has-voices', choices.length >= 2);
   voice.disabled = !state.doc;
   voice.replaceChildren(...choices.map((v) => h('option', { value: v.id, title: v.blurb }, v.name)));
   voice.value = current;
@@ -2629,6 +2630,8 @@ async function init(): Promise<void> {
   $('search').addEventListener('input', renderSearch);
   $('tts-toggle').addEventListener('change', (e) => void toggleTts((e.target as HTMLInputElement).checked));
   $('tts-voice').addEventListener('change', (e) => void setVoice((e.target as HTMLSelectElement).value));
+  // One preview volume for every sound the designer plays (also on the Voice and Sounds pages).
+  $('preview-volume-slot').replaceWith(preview.previewVolumeControl('preview-volume'));
   window.addEventListener('focus', () => void refreshTtsClips());
   $('category-filter').addEventListener('input', renderCategories);
   document.addEventListener('keydown', (e) => {

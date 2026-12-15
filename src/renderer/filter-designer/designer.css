@@ -273,6 +273,20 @@ input:disabled, select:disabled { opacity: 0.4; }
 .btn.small { padding: 3px 8px; font-size: 12px; }
 
 /* Spoken item names ------------------------------------------------------ */
+/* Preview volume: a speaker, a short gold slider and the percentage. Previews only, never the game. */
+.preview-volume { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.preview-volume .pv-icon { display: inline-flex; color: var(--gold); }
+.preview-volume input[type='range'] {
+  -webkit-appearance: none; appearance: none; width: 92px; height: 4px; margin: 0; border-radius: 99px; cursor: pointer;
+  background: linear-gradient(to right, var(--gold) var(--pv, 80%), rgba(255, 255, 255, 0.16) var(--pv, 80%));
+}
+.preview-volume input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%; background: #f3e7d3; border: 2px solid var(--gold);
+}
+.preview-volume input[type='range']:focus-visible { outline: 1px solid var(--gold-line); outline-offset: 4px; }
+.preview-volume .pv-value { min-width: 32px; text-align: right; font-variant-numeric: tabular-nums; }
+.preview-volume .pv-label { color: var(--text); }
+.edit-controls .preview-volume { padding: 0 6px; }
 .tts-control { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .tts-control.on { color: #f3e7d3; }
 .tts-control.unavailable { opacity: 0.5; }

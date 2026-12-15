@@ -528,6 +528,42 @@ test('voice page: names on and off, a voice for this filter, tiers that speak, a
   expect(saved()).not.toContain('[SAY]');
 });
 
+test('preview volume: one slider for every preview, applied to what is playing, remembered after a reload', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await openSimple(join(fixtures, 'currency-tiers.filter'), makeVoices());
+  const gain = () => page.evaluate(() => (window as any).__designerPreview.previewGain() as number | undefined);
+  const top = page.locator('#preview-volume');
+  await expect(top).toHaveValue('80');
+  await expect(page.locator('.topbar .pv-value')).toHaveText('80%');
+
+  // A voice preview plays at the slider's volume, and moving the slider changes it while it plays.
+  await page.locator('.s-rail-btn[data-page="voice"]').click();
+  await expect(page.locator('#s-voice-volume')).toHaveValue('80');
+  await page.locator('.s-voice-card[data-voice="arena"] .s-voice-intro').click();
+  await expect.poll(gain).toBeCloseTo(0.8, 3);
+  await top.fill('30');
+  await expect.poll(gain).toBeCloseTo(0.3, 3);
+  await expect(page.locator('#s-voice-volume')).toHaveValue('30');
+  await expect(page.locator('.s-voice-page .pv-value')).toHaveText('30%');
+
+  // The page's slider moves the top one too; alert previews on the Sounds page use it.
+  await page.locator('#s-voice-volume').fill('45');
+  await expect(top).toHaveValue('45');
+  await page.locator('.s-rail-btn[data-page="sounds"]').click();
+  await expect(page.locator('#s-sounds-volume')).toHaveValue('45');
+  await page.locator('.s-sound-play:not([disabled])').first().click();
+  await expect.poll(() => page.evaluate(() => (window as any).__designerPreview.lastPlayed?.source)).toBe('chime');
+  expect(await gain()).toBeCloseTo(0.45, 3);
+
+  // Remembered: after a reload the slider and the next preview are still at 45%.
+  await page.reload();
+  await expect(page.locator('#preview-volume')).toHaveValue('45');
+  expect(await page.evaluate(() => localStorage.getItem('fd.previewVolume'))).toBe('0.45');
+  await expect(page.locator('#s-sounds-volume')).toHaveValue('45');
+  await page.locator('.s-sound-play:not([disabled])').first().click();
+  await expect.poll(gain).toBeCloseTo(0.45, 3);
+});
+
 test('voice screenshots: the Voice page and the wizard step', async () => {
   test.skip(!process.env.POE2PC_VOICE_SHOTS, 'Set POE2PC_VOICE_SHOTS=1 (with POE2PC_DESIGNER_FIXTURE, POE2PC_VOICE_PACKS and POE2PC_VOICE_CLIPS for real ones).');
   const page = await launch(realFilter ?? join(fixtures, 'currency-tiers.filter'), process.env.POE2PC_VOICE_PACKS || makeVoices(), process.env.POE2PC_VOICE_CLIPS);
@@ -539,6 +575,10 @@ test('voice screenshots: the Voice page and the wizard step', async () => {
   await page.locator('.s-rail-btn[data-page="voice"]').click();
   await expect(page.locator('.s-voice-card').first()).toBeVisible();
   await shot(page, 'voice-page');
+  await page.locator('.topbar').screenshot({ path: join(shots, 'voice-topbar.png') });
+  await page.locator('#mode-toggle').click();
+  await expect(page.locator('#tts-voice')).toBeVisible();
+  await page.locator('.topbar').screenshot({ path: join(shots, 'voice-topbar-advanced.png') });
 });
 
 test('screenshots of every page', async () => {

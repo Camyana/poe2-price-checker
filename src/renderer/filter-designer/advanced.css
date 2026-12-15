@@ -34,7 +34,15 @@
 .tts-control.on { border-color: var(--gold-line); }
 .tts-control.unavailable { display: none; }
 .tts-count { min-width: 0; }
-.tts-voice { padding: 2px 6px; font-size: 12px; max-width: 160px; border-radius: 7px; }
+.tts-voice { padding: 2px 6px; font-size: 12px; max-width: 132px; border-radius: 7px; }
+/* With a voice menu the switch's words go (still read out by screen readers): the menu says what it is. */
+.tts-control.has-voices .tts-label {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+/* The top bar is full in Advanced: a shorter preview volume, the percentage in its tooltip. */
+.mode-advanced .edit-controls .preview-volume { padding: 0 2px; gap: 5px; }
+.mode-advanced .edit-controls .preview-volume input[type='range'] { width: 58px; }
+.mode-advanced .edit-controls .preview-volume .pv-value { display: none; }
 
 /* Layout ------------------------------------------------------------------ */
 .mode-advanced .layout { grid-template-columns: 272px minmax(0, 1fr) 356px; gap: 16px; padding: 16px; }
