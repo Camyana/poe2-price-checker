@@ -1,0 +1,275 @@
+import type { EquipmentNumber, EquipmentStats, ItemMod, ModSource, ParsedItem, Rarity, RollRange } from './types';
+
+/**
+ * Parses the text PoE2 puts on the clipboard when you press Ctrl+C (or
+ * Ctrl+Alt+C for the advanced view) over an item.
+ *
+ * The text is a list of sections separated by "--------". The first section is
+ * the header (class, rarity, name, base). Sections before "Item Level" hold
+ * properties and requirements; sections after it hold modifiers.
+ */
+
+export class ItemParseError extends Error {
+  override name = 'ItemParseError';
+}
+
+const SEPARATOR = /^-{4,}$/;
+const MOD_SUFFIX = /\s\((implicit|rune|enchant|fractured|desecrated|crafted)\)$/i;
+const ADVANCED_RANGE = /(\d)\((?:[-+]?[\d.]+)(?:-[-+]?[\d.]+)?\)/g;
+const KNOWN_RARITIES: Rarity[] = [
+  'Normal',
+  'Magic',
+  'Rare',
+  'Unique',
+  'Currency',
+  'Gem',
+  'Divination Card',
+  'Quest',
+];
+const EQUIPMENT_RARITIES: Rarity[] = ['Normal', 'Magic', 'Rare', 'Unique'];
+
+/** Property line names ("Armour: 120") and the EquipmentStats field each fills. */
+const EQUIPMENT_PROPERTIES: [string, EquipmentNumber][] = [
+  ['armour', 'armour'],
+  ['evasion rating', 'evasion'],
+  ['energy shield', 'energyShield'],
+  ['runic ward', 'ward'],
+  ['block chance', 'block'],
+  ['spirit', 'spirit'],
+  ['attacks per second', 'attacksPerSecond'],
+  ['critical hit chance', 'critChance'],
+];
+
+/** "Elemental Damage: 19-28, 3-74" lists one range per element; the others list one. */
+const ELEMENTAL_DAMAGE = new Set(['elemental damage', 'fire damage', 'cold damage', 'lightning damage']);
+
+/** "48-72, 3-74" -> [[48, 72], [3, 74]] */
+function damageRanges(value: string): [number, number][] {
+  return [...value.replace(/(\d),(\d{3})/g, '$1$2').matchAll(/(\d+)\s*-\s*(\d+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+}
+
+/** Reads the defence, block, spirit and weapon damage lines out of an item's properties. */
+export function equipmentStats(properties: Record<string, string>): EquipmentStats | undefined {
+  const out: EquipmentStats = {};
+  for (const [rawName, value] of Object.entries(properties)) {
+    const name = rawName.trim().toLowerCase();
+    if (name === 'physical damage') {
+      const range = damageRanges(value)[0];
+      if (range) out.physical = range;
+      continue;
+    }
+    if (ELEMENTAL_DAMAGE.has(name)) {
+      const ranges = damageRanges(value);
+      if (ranges.length) out.elemental = [...(out.elemental ?? []), ...ranges];
+      continue;
+    }
+    const field = EQUIPMENT_PROPERTIES.find(([label]) => label === name)?.[1];
+    const number = field ? extractNumbers(value)[0] : undefined;
+    if (field && number !== undefined) out[field] = number;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+export function splitSections(text: string): string[][] {
+  const sections: string[][] = [[]];
+  for (const rawLine of text.replace(/\r\n?/g, '\n').split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (SEPARATOR.test(line)) {
+      sections.push([]);
+      continue;
+    }
+    sections[sections.length - 1]!.push(line);
+  }
+  return sections.filter((s) => s.length > 0);
+}
+
+/** Every number in a string, in order. Thousands separators are ignored. */
+export function extractNumbers(text: string): number[] {
+  const cleaned = text.replace(/(\d),(\d{3})/g, '$1$2');
+  return [...cleaned.matchAll(/[-+]?\d+(?:\.\d+)?/g)].map((m) => parseFloat(m[0]));
+}
+
+/** Removes " (augmented)" style annotations from a property value. */
+function stripAnnotations(value: string): string {
+  return value.replace(/\s*\((augmented|unmet|implicit)\)/gi, '').trim();
+}
+
+function parseRarity(value: string): Rarity {
+  return KNOWN_RARITIES.find((r) => r.toLowerCase() === value.trim().toLowerCase()) ?? 'Unknown';
+}
+
+/** Mod source named by an advanced-copy header like "{ Implicit Modifier }". */
+export function sourceFromHeader(header: string): ModSource | undefined {
+  if (/implicit modifier/i.test(header)) return 'implicit';
+  if (/fractured/i.test(header)) return 'fractured';
+  if (/desecrated/i.test(header)) return 'desecrated';
+  if (/crafted/i.test(header)) return 'crafted';
+  if (/enchant/i.test(header)) return 'enchant';
+  if (/(prefix|suffix|unique) modifier/i.test(header)) return 'explicit';
+  return undefined;
+}
+
+export function parseModLine(line: string): ItemMod {
+  let text = line;
+  let source: ModSource = 'explicit';
+  const suffix = MOD_SUFFIX.exec(text);
+  if (suffix) {
+    source = suffix[1]!.toLowerCase() as ModSource;
+    text = text.slice(0, suffix.index);
+  }
+  if (/^Grants Skill:/i.test(text)) source = 'skill';
+  const ranges = rollRanges(text);
+  text = text.replace(ADVANCED_RANGE, '$1').trim();
+  const mod: ItemMod = { text, source, values: extractNumbers(text) };
+  if (ranges && ranges.length === mod.values.length) mod.ranges = ranges;
+  return mod;
+}
+
+/** A number, and the advanced copy's "(min-max)" after it if there is one. */
+const NUMBER_AND_RANGE = /[-+]?\d+(?:\.\d+)?(?:\(([-+]?\d+(?:\.\d+)?)(?:-([-+]?\d+(?:\.\d+)?))?\))?/g;
+
+/** Each number's roll range, in order; undefined when the line shows none at all. */
+function rollRanges(text: string): (RollRange | undefined)[] | undefined {
+  const ranges: (RollRange | undefined)[] = [];
+  let any = false;
+  for (const m of text.replace(/(\d),(\d{3})/g, '$1$2').matchAll(NUMBER_AND_RANGE)) {
+    if (m[1] === undefined) {
+      ranges.push(undefined);
+      continue;
+    }
+    const a = parseFloat(m[1]);
+    const b = m[2] === undefined ? a : parseFloat(m[2]);
+    ranges.push({ min: Math.min(a, b), max: Math.max(a, b) });
+    any = true;
+  }
+  return any ? ranges : undefined;
+}
+
+function parseRequirementsLine(value: string, item: ParsedItem): void {
+  const clean = stripAnnotations(value);
+  const level = /Level:?\s*(\d+)/i.exec(clean);
+  if (level) item.requirements.level = Number(level[1]);
+  for (const [key, attr] of [
+    ['str', 'Str'],
+    ['dex', 'Dex'],
+    ['int', 'Int'],
+  ] as const) {
+    const m = new RegExp(`(\\d+)\\s*${attr}|${attr}:?\\s*(\\d+)`, 'i').exec(clean);
+    if (m) item.requirements[key] = Number(m[1] ?? m[2]);
+  }
+}
+
+export function parseItem(text: string): ParsedItem {
+  const sections = splitSections(text);
+  const header = sections[0];
+  if (!header) throw new ItemParseError('Clipboard is empty');
+
+  const item: ParsedItem = {
+    raw: text,
+    itemClass: '',
+    rarity: 'Unknown',
+    baseType: '',
+    requirements: {},
+    properties: {},
+    identified: true,
+    corrupted: false,
+    mirrored: false,
+    mods: [],
+  };
+
+  const names: string[] = [];
+  let sawRarity = false;
+  for (const line of header) {
+    const cls = /^Item Class:\s*(.+)$/i.exec(line);
+    const rarity = /^Rarity:\s*(.+)$/i.exec(line);
+    if (cls) item.itemClass = cls[1]!.trim();
+    else if (rarity) {
+      item.rarity = parseRarity(rarity[1]!);
+      sawRarity = true;
+    } else names.push(line);
+  }
+  if (!sawRarity || names.length === 0) {
+    throw new ItemParseError('Clipboard text is not a Path of Exile item');
+  }
+
+  if ((item.rarity === 'Rare' || item.rarity === 'Unique') && names.length >= 2) {
+    item.name = names[0];
+    item.baseType = names[1]!;
+  } else {
+    item.baseType = names[names.length - 1]!;
+  }
+  if (item.rarity === 'Normal') item.baseType = item.baseType.replace(/^Superior\s+/, '');
+
+  const collectsMods = EQUIPMENT_RARITIES.includes(item.rarity);
+  const isGem = item.rarity === 'Gem' || /gem/i.test(item.itemClass);
+  let afterItemLevel = false;
+
+  for (const section of sections.slice(1)) {
+    let inRequirementsBlock = false;
+    // Advanced copy (Ctrl+Alt+C) labels mods with a header line instead of a
+    // suffix, e.g. "{ Implicit Modifier }" above an implicit.
+    let headerSource: ModSource | undefined;
+    for (const line of section) {
+      if (/^Corrupted$/i.test(line)) {
+        item.corrupted = true;
+        continue;
+      }
+      if (/^Unidentified$/i.test(line)) {
+        item.identified = false;
+        continue;
+      }
+      if (/^Mirrored$/i.test(line)) {
+        item.mirrored = true;
+        continue;
+      }
+      if (/^Sanctified$/i.test(line)) {
+        item.sanctified = true;
+        continue;
+      }
+      // Advanced-view headers ("{ Prefix Modifier ... }") and reminder text.
+      if (line.startsWith('{')) {
+        headerSource = sourceFromHeader(line) ?? headerSource;
+        continue;
+      }
+      if (line.startsWith('(')) continue;
+
+      let m: RegExpExecArray | null;
+      if ((m = /^Note:\s*(.+)$/i.exec(line))) {
+        item.note = m[1]!.trim();
+      } else if ((m = /^Item Level:\s*(\d+)/i.exec(line))) {
+        item.itemLevel = Number(m[1]);
+        afterItemLevel = true;
+      } else if ((m = /^Quality[^:]*:\s*\+?(\d+)%/i.exec(line))) {
+        item.quality = Number(m[1]);
+      } else if ((m = /^Stack Size:\s*([\d,.\s]+)\/([\d,.\s]+)/i.exec(line))) {
+        item.stackSize = {
+          current: Number(m[1]!.replace(/[^\d]/g, '')),
+          max: Number(m[2]!.replace(/[^\d]/g, '')),
+        };
+      } else if (/^Requirements:?$/i.test(line)) {
+        inRequirementsBlock = true;
+      } else if ((m = /^Requires:?\s+(.+)$/i.exec(line))) {
+        parseRequirementsLine(m[1]!, item);
+      } else if (inRequirementsBlock && /^(Level|Str|Dex|Int)\w*:/i.test(line)) {
+        parseRequirementsLine(line, item);
+      } else if ((m = /^Sockets:\s*(.+)$/i.exec(line))) {
+        item.sockets = m[1]!.split(/[\s-]+/).filter(Boolean).length;
+      } else if ((m = /^(?:Waystone|Map) Tier:\s*(\d+)/i.exec(line))) {
+        item.waystoneTier = Number(m[1]);
+      } else if (isGem && (m = /^Level:\s*(\d+)/i.exec(line))) {
+        item.gemLevel = Number(m[1]);
+      } else if (collectsMods && afterItemLevel) {
+        const mod = parseModLine(line);
+        if (headerSource && !MOD_SUFFIX.test(line) && mod.source === 'explicit') mod.source = headerSource;
+        item.mods.push(mod);
+      } else if ((m = /^([A-Z][\w' ]*?):\s+(.+)$/.exec(line))) {
+        item.properties[m[1]!] = stripAnnotations(m[2]!);
+      }
+    }
+  }
+
+  const equipment = collectsMods ? equipmentStats(item.properties) : undefined;
+  if (equipment) item.equipment = equipment;
+  return item;
+}

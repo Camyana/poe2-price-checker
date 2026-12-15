@@ -1,0 +1,296 @@
+import { createServer, type IncomingMessage, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+/**
+ * A stand-in for www.pathofexile.com/api/trade2 so end-to-end tests are
+ * fast, offline and never touch the real rate limits.
+ */
+export interface MockTradeServer {
+  url: string;
+  /** Bodies of every POST /search, in order. */
+  searches: unknown[];
+  exchanges: unknown[];
+  /** Query strings of every poe.ninja Currency Exchange overview request. */
+  ninja: string[];
+  /** Hours (unix seconds) of every Currency Exchange history request. */
+  history: number[];
+  close(): Promise<void>;
+}
+
+const stats = JSON.parse(readFileSync(join(__dirname, '../test/fixtures/stats.json'), 'utf8'));
+
+/**
+ * Every search listing sells this real ring (from a live /fetch), for the
+ * hover card. Its icon is dropped so the overlay header stays offline.
+ */
+const { icon: _icon, ...LISTED_ITEM } = JSON.parse(readFileSync(join(__dirname, '../test/fixtures/listings/fetched-items.json'), 'utf8')).ring[1];
+
+const RATE_HEADERS = {
+  'X-Rate-Limit-Policy': 'trade-search-request-limit',
+  'X-Rate-Limit-Rules': 'Ip',
+  'X-Rate-Limit-Ip': '8:10:60',
+  'X-Rate-Limit-Ip-State': '1:10:0',
+};
+
+const PRICES = [4, 5, 6, 7, 9];
+
+/** A sword drawn in one colour, as a unique's art (data URLs pass the overlay's CSP offline). */
+function swordArt(blade: string, hilt: string): string {
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 47 141'><path d='M23.5 3 L30 92 L17 92 Z' fill='${blade}' stroke='#111' stroke-width='1'/><rect x='8' y='92' width='31' height='7' rx='2' fill='${hilt}'/><rect x='21' y='99' width='5' height='28' fill='#4a2f1c'/><circle cx='23.5' cy='132' r='6' fill='${hilt}'/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+/**
+ * Two uniques share the Shortsword base, as on the live site (2026-12-15):
+ * an unidentified one could be either. Searched by name, each lists one
+ * copy with its art.
+ */
+export const UNIQUE_SHORTSWORDS: Record<string, string> = {
+  Redbeak: swordArt('#d8443a', '#7a1d18'),
+  Bluefang: swordArt('#6fa8ff', '#c9a24a'),
+};
+
+function readBody(req: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve) => {
+    let data = '';
+    req.on('data', (c) => (data += c));
+    req.on('end', () => resolve(data ? JSON.parse(data) : undefined));
+  });
+}
+
+export async function startMockTradeServer(): Promise<MockTradeServer> {
+  const searches: unknown[] = [];
+  const exchanges: unknown[] = [];
+  const ninja: string[] = [];
+  const history: number[] = [];
+  const now = Date.now();
+
+  const server: Server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const path = url.pathname;
+    // Only searches, fetches and exchange queries carry the rate limit, so the
+    // one-off data lookups (leagues, stats, currency art) don't use up the
+    // search budget of a test that searches a few times.
+    const limited = !path.startsWith('/api/trade2/data/');
+    const send = (body: unknown, status = 200) => {
+      res.writeHead(status, { 'Content-Type': 'application/json', ...(limited ? RATE_HEADERS : {}) });
+      res.end(JSON.stringify(body));
+    };
+
+    if (path === '/api/trade2/data/leagues') {
+      return send({ result: [{ id: 'Standard', realm: 'poe2' }, { id: 'Mock League', realm: 'poe2' }] });
+    }
+    if (path === '/api/trade2/data/stats') return send(stats);
+    // poe.ninja's Currency Exchange overview: 1 div = 70 ex, a chaos is 6 ex.
+    if (path === '/poe2/api/economy/exchange/current/overview') {
+      ninja.push(url.search);
+      if (url.searchParams.get('type') !== 'Currency') return send({ core: { primary: 'divine', rates: { exalted: 70 } }, lines: [], items: [] });
+      return send({
+        core: { primary: 'divine', secondary: 'exalted', rates: { exalted: 70, chaos: 11.6667 }, items: [] },
+        lines: [
+          { id: 'divine', primaryValue: 1, volumePrimaryValue: 5000 },
+          { id: 'exalted', primaryValue: 1 / 70, volumePrimaryValue: 4800 },
+          { id: 'chaos', primaryValue: 6 / 70, volumePrimaryValue: 1234.5, sparkline: { totalChange: 12.4 } },
+        ],
+        items: [
+          { id: 'divine', detailsId: 'divine-orb' },
+          { id: 'exalted', detailsId: 'exalted-orb' },
+          { id: 'chaos', detailsId: 'chaos-orb' },
+        ],
+      });
+    }
+    // poe.ninja's daily history: chaos went 5 -> 5.5 -> 6 ex over three days.
+    if (path === '/poe2/api/economy/exchange/current/details') {
+      const day = (ago: number) => new Date(Math.floor(now / 86_400_000) * 86_400_000 - ago * 86_400_000).toISOString();
+      if (url.searchParams.get('id') !== 'chaos-orb') return send({ pairs: [] });
+      return send({
+        item: { id: 'chaos', name: 'Chaos Orb' },
+        pairs: [
+          {
+            id: 'exalted',
+            rate: 6,
+            volumePrimaryValue: 900,
+            history: [
+              { timestamp: day(0), rate: 6, volumePrimaryValue: 900 },
+              { timestamp: day(1), rate: 5.5, volumePrimaryValue: 400 },
+              { timestamp: day(2), rate: 5, volumePrimaryValue: 100 },
+            ],
+          },
+          { id: 'divine', rate: 0.0857, volumePrimaryValue: 300, history: [{ timestamp: day(0), rate: 0.0857, volumePrimaryValue: 300 }] },
+        ],
+      });
+    }
+    // GGG's hourly Currency Exchange digests: 1 div = 70 ex, chaos between 5 and 6 ex.
+    if (path.startsWith('/api/currency-exchange/poe2/')) {
+      const id = Number(path.split('/').pop());
+      history.push(id);
+      const EX = 'Metadata/Items/Currency/CurrencyAddModToRare';
+      const DIV = 'Metadata/Items/Currency/CurrencyModValues';
+      const CHAOS = 'Metadata/Items/Currency/CurrencyRerollRare';
+      const market = (a: string, b: string, va: number, vb: number) => ({
+        league: 'Mock League',
+        market_id: `${a}|${b}`,
+        market_pair: [a, b],
+        volume_traded: { [a]: va, [b]: vb },
+      });
+      const chaosPrice = 5 + ((id / 3600) % 3) * 0.5;
+      return send({
+        next_change_id: id + 3600,
+        markets: [market(DIV, EX, 10, 700), market(CHAOS, EX, 100, 100 * chaosPrice)],
+      });
+    }
+    if (path === '/api/trade2/data/static') {
+      return send({
+        result: [
+          {
+            id: 'Currency',
+            label: 'Currency',
+            entries: [
+              { id: 'exalted', text: 'Exalted Orb' },
+              { id: 'divine', text: 'Divine Orb' },
+              { id: 'chaos', text: 'Chaos Orb' },
+              { id: 'annul', text: 'Orb of Annulment' },
+            ],
+          },
+        ],
+      });
+    }
+    if (path === '/api/trade2/data/items') {
+      return send({
+        result: [
+          { id: 'accessory', label: 'Accessories', entries: [{ type: 'Sapphire Ring' }] },
+          {
+            id: 'weapon',
+            label: 'Weapons',
+            entries: [
+              { type: 'Shortsword' },
+              ...Object.keys(UNIQUE_SHORTSWORDS).map((name) => ({ type: 'Shortsword', name, text: `${name} Shortsword`, flags: { unique: true } })),
+            ],
+          },
+        ],
+      });
+    }
+    if (req.method === 'POST' && path.startsWith('/api/trade2/search/poe2/')) {
+      const body = (await readBody(req)) as { query?: { name?: string; status?: { option?: string } } };
+      searches.push(body);
+      // The unique picker looking up art: one listing of that unique, any status.
+      const name = body.query?.name;
+      if (name && UNIQUE_SHORTSWORDS[name] && body.query?.status?.option === 'any') {
+        return send({ id: `art-${searches.length}`, result: [`art:${name}`], total: 1 });
+      }
+      return send({ id: `search${searches.length}`, result: PRICES.map((_, i) => `hash${i}`), total: 42 });
+    }
+    if (path.startsWith('/api/trade2/fetch/')) {
+      const hashes = path.split('/').pop()!.split(',');
+      const art = hashes.find((h) => decodeURIComponent(h).startsWith('art:'));
+      if (art) {
+        const name = decodeURIComponent(art).slice(4);
+        return send({
+          result: [
+            {
+              id: art,
+              listing: { indexed: new Date(now).toISOString(), account: { name: 'ArtSeller#0001' }, price: { type: '~price', amount: 1, currency: 'chaos' } },
+              item: { rarity: 'Unique', name, typeLine: 'Shortsword', baseType: 'Shortsword', identified: true, icon: UNIQUE_SHORTSWORDS[name], w: 1, h: 3 },
+            },
+          ],
+        });
+      }
+      return send({
+        result: hashes.map((id, i) => ({
+          id,
+          listing: {
+            indexed: new Date(now - i * 3_600_000).toISOString(),
+            account: { name: `MockSeller${i}#0001`, online: i === 2 ? null : { league: 'Mock League' } },
+            price: { type: '~price', amount: PRICES[i] ?? 10, currency: 'exalted' },
+          },
+          item: LISTED_ITEM,
+        })),
+      });
+    }
+    if (req.method === 'POST' && path.startsWith('/api/trade2/exchange/poe2/')) {
+      const body = (await readBody(req)) as { query: { want: string[] } };
+      exchanges.push(body);
+      // [price, currency paid, items got, stock]
+      const bulk = (want: string, offers: [number, string, number, number][]) =>
+        send({
+          id: `ex-${want}`,
+          total: offers.length,
+          result: Object.fromEntries(
+            offers.map(([amount, currency, got, stock], i) => [
+              `${want}${i}`,
+              {
+                id: `${want}${i}`,
+                listing: {
+                  account: { name: `Bulk#${i + 1}`, online: {} },
+                  indexed: new Date(now - i * 600_000).toISOString(),
+                  offers: [{ exchange: { currency, amount }, item: { currency: want, amount: got, stock } }],
+                },
+              },
+            ]),
+          ),
+        });
+      const want = body.query.want[0];
+      if (want === 'divine') {
+        return bulk('divine', [
+          [1, 'exalted', 1, 2],
+          [68, 'exalted', 1, 20],
+          [70, 'exalted', 1, 40],
+          [70, 'exalted', 1, 6],
+          [72, 'exalted', 1, 9],
+        ]);
+      }
+      if (want === 'annul') {
+        return bulk('annul', [
+          [1, 'exalted', 1, 3], // a 1:1 placeholder
+          [4, 'exalted', 1, 16],
+          [5, 'exalted', 1, 5],
+          [6, 'exalted', 1, 102],
+          [1, 'divine', 10, 50],
+        ]);
+      }
+      if (want === 'chaos') {
+        return bulk('chaos', [
+          [1, 'exalted', 1, 3], // a 1:1 placeholder
+          [4, 'exalted', 1, 16],
+          [5, 'exalted', 1, 5],
+          [6, 'exalted', 1, 102],
+          [1, 'divine', 10, 50],
+        ]);
+      }
+      return send({
+        id: 'ex1',
+        total: 2,
+        result: {
+          a: {
+            id: 'a',
+            listing: {
+              account: { name: 'Bulk#1' },
+              offers: [{ exchange: { currency: 'divine', amount: 1 }, item: { currency: 'exalted', amount: 33, stock: 2000 } }],
+            },
+          },
+          b: {
+            id: 'b',
+            listing: {
+              account: { name: 'Bulk#2' },
+              offers: [{ exchange: { currency: 'divine', amount: 1 }, item: { currency: 'exalted', amount: 30, stock: 500 } }],
+            },
+          },
+        },
+      });
+    }
+    send({ error: { code: 404, message: `Mock has no route for ${path}` } }, 404);
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    searches,
+    exchanges,
+    ninja,
+    history,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}

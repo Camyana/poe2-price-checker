@@ -1,0 +1,157 @@
+import type { CatalogItem } from '../core/filter/catalog';
+import type { VoicePackInfo } from '../core/filter/voices';
+
+/** IPC channels of the loot filter designer window (all invoke/handle). */
+export const FD_IPC = {
+  listFilters: 'filter-designer:list',
+  readFilter: 'filter-designer:read',
+  openDialog: 'filter-designer:open-dialog',
+  saveFilter: 'filter-designer:save',
+  saveAs: 'filter-designer:save-as',
+  catalog: 'filter-designer:catalog',
+  openFolder: 'filter-designer:open-folder',
+  alertSounds: 'filter-designer:alert-sounds',
+  locateGame: 'filter-designer:locate-game',
+  ttsClips: 'filter-designer:tts-clips',
+  ttsClip: 'filter-designer:tts-clip',
+  ttsSettings: 'filter-designer:tts-settings',
+  saveTtsSettings: 'filter-designer:save-tts-settings',
+  // Voice packs
+  voicePacks: 'filter-designer:voice-packs',
+  voiceClip: 'filter-designer:voice-clip',
+  installVoice: 'filter-designer:install-voice',
+  // Currency tab
+  market: 'filter-designer:market',
+  // Simple mode: a first filter for players who have none
+  starterFilter: 'filter-designer:starter-filter',
+} as const;
+
+/** The game's own alert sounds (as .ogg files keyed "1"…"16"), or why they're missing. */
+export type AlertSoundsResult =
+  | { source: 'game'; gameFolder: string; sounds: Record<string, Uint8Array> }
+  | { source: 'none'; reason: string };
+
+export interface FilterFileInfo {
+  name: string;
+  path: string;
+  modified: number;
+  size: number;
+}
+
+export interface FilterListing {
+  /** The game's filter folder, e.g. Documents\My Games\Path of Exile 2. */
+  folder: string;
+  files: FilterFileInfo[];
+}
+
+export interface LoadedFilter {
+  name: string;
+  path: string;
+  text: string;
+}
+
+export interface SaveResult {
+  path: string;
+  /** Set the first time a file is overwritten: where its original was copied. */
+  backup?: string;
+}
+
+/** Sound clips (.mp3/.wav) sitting next to the filters, where CustomAlertSound looks for them. */
+export interface TtsClipListing {
+  folder: string;
+  files: string[];
+}
+
+/** Spoken item names: remembered between sessions. */
+export interface TtsSettings {
+  /** Filters (by file name) with spoken names switched off. Every other filter gets them. */
+  offFor: string[];
+  /** Items that keep their tier's sound instead of saying their name. */
+  muted: string[];
+  /**
+   * Parent tiers ("s", "a"…) whose items keep their tier's sound, by filter
+   * file name. Missing in settings saved before tier overrides existed.
+   */
+  offTiers?: Record<string, string[]>;
+  /** The voice every filter speaks in ("original" or a pack id), unless set for one below. Missing: the default. */
+  voice?: string;
+  /** Voices picked for one filter, by filter file name. */
+  voiceFor?: Record<string, string>;
+}
+
+/** The voice packs the app ships (see core/filter/voices.ts). */
+export interface VoicePackListing {
+  /** Where the packs were read from (empty when there is no voices folder). */
+  folder: string;
+  packs: VoicePackInfo[];
+}
+
+/** After copying a pack into the game's filter folder. */
+export interface InstallVoiceResult {
+  /** Files copied (missing or changed); the rest were already there. */
+  copied: number;
+  total: number;
+  /** The pack's folder in the game's filter folder. */
+  folder: string;
+}
+
+// --- Currency tab ----------------------------------------------------------
+
+/** One Currency Exchange item with its price, for the Currency tab. */
+export interface MarketItem {
+  name: string;
+  /** Exchange category (poe.ninja overview type), e.g. "Ritual". */
+  type: string;
+  /** Price of one, in exalted orbs. */
+  exalted: number;
+  /** Art URL. */
+  icon?: string;
+  /** Exalted orbs' worth traded recently. */
+  volume?: number;
+  /** Price change over the last week, in percent. */
+  change?: number;
+}
+
+/** Currency Exchange prices for the Currency tab. */
+export interface MarketData {
+  items: MarketItem[];
+  /** Where the prices come from, e.g. "poe.ninja". */
+  source: string;
+  league?: string;
+  exaltedPerDivine?: number;
+  chaosPerDivine?: number;
+  /** When the prices were loaded (ms since 1970). */
+  pricedAt?: number;
+  warning?: string;
+}
+
+/** What the designer's preload exposes as `window.filterDesigner`. */
+export interface FilterDesignerBridge {
+  listFilters(): Promise<FilterListing>;
+  readFilter(path: string): Promise<LoadedFilter>;
+  openDialog(): Promise<LoadedFilter | null>;
+  saveFilter(path: string, text: string): Promise<SaveResult>;
+  saveAs(text: string, suggestedName: string): Promise<SaveResult | null>;
+  catalog(): Promise<CatalogItem[]>;
+  openFolder(): Promise<void>;
+  /** Loads the 16 alert sounds from the PoE2 install (cached after the first time). */
+  alertSounds(): Promise<AlertSoundsResult>;
+  /** Asks where PoE2 is installed, remembers it, then loads the sounds. */
+  locateGame(): Promise<AlertSoundsResult | null>;
+  /** Lists the sound clips in the filter folder. */
+  ttsClips(): Promise<TtsClipListing>;
+  /** Reads one clip from the filter folder, for a preview. */
+  ttsClip(file: string): Promise<Uint8Array>;
+  ttsSettings(): Promise<TtsSettings>;
+  saveTtsSettings(settings: TtsSettings): Promise<void>;
+  /** The voice packs the app ships. */
+  voicePacks(): Promise<VoicePackListing>;
+  /** Reads one clip of a pack, for a preview. */
+  voiceClip(pack: string, file: string): Promise<Uint8Array>;
+  /** Copies a pack into the game's filter folder (only missing or changed files; never deletes). */
+  installVoice(pack: string): Promise<InstallVoiceResult>;
+  /** Currency Exchange prices (cached for a few minutes unless `refresh`). */
+  market(refresh?: boolean): Promise<MarketData>;
+  /** Downloads NeverSink's filter into the game's filter folder and returns it. */
+  starterFilter(): Promise<LoadedFilter>;
+}

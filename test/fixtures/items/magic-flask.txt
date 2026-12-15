@@ -1,0 +1,13 @@
+Item Class: Life Flasks
+Rarity: Magic
+Substantial Ultimate Life Flask of the Surgeon
+--------
+Recovers 1000 Life over 3.00 Seconds
+Consumes 10 of 75 Charges on use
+--------
+Requires: Level 60
+--------
+Item Level: 81
+--------
+40% increased Amount Recovered
+Gains 0.15 Charges per Second

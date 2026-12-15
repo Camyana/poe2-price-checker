@@ -1,0 +1,63 @@
+import type { ExchangeDraft, HistoryRange, PriceHistory, PriceResult, QueryDraft } from '../core/pricing/types';
+import type { Rarity } from '../core/item/types';
+
+/** IPC channel names shared by main, preload and renderer. */
+export const IPC = {
+  state: 'overlay:state',
+  rerun: 'overlay:rerun',
+  history: 'overlay:history',
+  openExternal: 'overlay:open-external',
+  close: 'overlay:close',
+  resize: 'overlay:resize',
+  setExactMins: 'overlay:set-exact-mins',
+  wantKeyboard: 'overlay:want-keyboard',
+  /** Main asks the overlay to open its trade search (a global Ctrl+O never reaches the page). */
+  openTrade: 'overlay:open-trade',
+  openTradeDone: 'overlay:open-trade-done',
+  /** Unique art found after a result was shown, by unique name. */
+  uniqueArt: 'overlay:unique-art',
+} as const;
+
+/** The small slice of a parsed item the overlay needs to show a header. */
+export interface ItemSummary {
+  name?: string;
+  baseType: string;
+  rarity: Rarity;
+  itemLevel?: number;
+  quality?: number;
+  corrupted: boolean;
+  stack?: number;
+}
+
+export type OverlayState =
+  /** Blank overlay, sent when it is closed so the next open starts fresh. */
+  | { status: 'idle'; item?: undefined }
+  | { status: 'loading'; item?: ItemSummary; message?: string }
+  | { status: 'result'; item?: ItemSummary; result: PriceResult }
+  | { status: 'error'; item?: ItemSummary; message: string };
+
+/** What the preload script exposes to the overlay as `window.overlay`. */
+export interface OverlayBridge {
+  onState(listener: (state: OverlayState) => void): void;
+  rerun(draft: QueryDraft): void;
+  /** Currency Exchange price history for the chart (null when there is none). */
+  history(draft: ExchangeDraft, range: HistoryRange, currency: string): Promise<PriceHistory | null>;
+  openExternal(url: string): void;
+  close(): void;
+  /** Reports the height the content needs, in CSS pixels, so main can fit the window. */
+  resize(height: number): void;
+  /** Remembers the "Mins under your rolls" switch (pricing.exactMins) for later checks. */
+  setExactMins(exact: boolean): void;
+  /**
+   * Asks for the keyboard after a number field is clicked. The overlay can't
+   * take focus otherwise, so the game keeps Ctrl and the other keys.
+   */
+  wantKeyboard(): void;
+  /**
+   * Main asks the overlay to open its trade search, for when Ctrl+O is also a
+   * global hotkey. The listener says whether there was a search to open.
+   */
+  onOpenTrade(listener: () => boolean): void;
+  /** Art for the unidentified unique picker, sent as each is found (unique name -> image URL). */
+  onUniqueArt(listener: (art: Record<string, string>) => void): void;
+}

@@ -1,0 +1,18 @@
+Item Class: Body Armours
+Rarity: Rare
+Doom Shell
+Elegant Plate
+--------
+Quality: +8% (augmented)
+Armour: 993 (augmented)
+--------
+Requires: Level 65, 121 Str
+--------
+Item Level: 82
+--------
++76 to Armour
+86% increased Armour
++29 to maximum Life
++12 to all Attributes
++18 to Strength
++14% to Fire Resistance

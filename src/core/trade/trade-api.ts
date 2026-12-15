@@ -1,0 +1,219 @@
+import { RateLimiter } from './rate-limiter';
+import type {
+  ExchangeQuery,
+  ExchangeResponse,
+  FetchResponse,
+  FetchedListing,
+  SearchQuery,
+  SearchResponse,
+  TradeItemGroup,
+  TradeLeague,
+  TradeStatGroup,
+  TradeStaticGroup,
+} from './types';
+
+export interface TradeApiOptions {
+  /** Sent as User-Agent. GGG asks tools to identify themselves and a contact. */
+  userAgent: string;
+  /** Optional POESESSID cookie. Some searches need a logged-in session. */
+  poesessid?: string;
+  realm?: string; // "poe2"
+  baseUrl?: string;
+  fetchImpl?: typeof fetch;
+  limiter?: RateLimiter;
+  /** Abort a request that hasn't answered after this long. Default 15s. */
+  timeoutMs?: number;
+  /** Clock for cache expiry, in ms. Tests pass a fake one. Default Date.now. */
+  now?: () => number;
+}
+
+/** How long the league list is trusted before it is fetched again. */
+export const LEAGUES_TTL_MS = 30 * 60 * 1000;
+
+export class TradeApiError extends Error {
+  override name = 'TradeApiError';
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/** Up to this many result hashes can be fetched in one request. */
+export const FETCH_BATCH_SIZE = 10;
+
+/**
+ * Thin, rate-limited client for the trade2 endpoints. It knows nothing about
+ * items or pricing: see ../pricing for that.
+ */
+export class TradeApi {
+  readonly realm: string;
+  readonly baseUrl: string;
+  private readonly fetchImpl: typeof fetch;
+  private readonly limiter: RateLimiter;
+  private readonly cache = new Map<string, Promise<unknown>>();
+  private readonly now: () => number;
+  /** In-flight or settled league fetch, and when it was started. */
+  private leaguesEntry?: { at: number; promise: Promise<TradeLeague[]> };
+  /** Last list that loaded, kept so a failed refresh can fall back to it. */
+  private lastGoodLeagues?: TradeLeague[];
+
+  constructor(private readonly options: TradeApiOptions) {
+    this.realm = options.realm ?? 'poe2';
+    this.baseUrl = options.baseUrl ?? 'https://www.pathofexile.com';
+    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.limiter = options.limiter ?? new RateLimiter();
+    this.now = options.now ?? Date.now;
+  }
+
+  /** What this client identifies itself as. */
+  get userAgent(): string {
+    return this.options.userAgent;
+  }
+
+  /**
+   * How long background work should wait before a request in this bucket
+   * ("search" or "fetch") so that `reserve` (0 to 1) of every rate limit
+   * window stays free for requests Cam makes himself.
+   */
+  roomWait(bucket: 'search' | 'fetch', reserve: number, longReserve = reserve): number {
+    return this.limiter.waitTime(bucket, reserve, longReserve);
+  }
+
+  /** URL of the trade site page that shows this search. */
+  searchPageUrl(league: string, searchId: string): string {
+    return `${this.baseUrl}/trade2/search/${this.realm}/${encodeURIComponent(league)}/${searchId}`;
+  }
+
+  exchangePageUrl(league: string, searchId: string): string {
+    return `${this.baseUrl}/trade2/exchange/${this.realm}/${encodeURIComponent(league)}/${searchId}`;
+  }
+
+  /**
+   * Leagues change (a new one launches mid-session), so unlike the other data
+   * endpoints this list expires after LEAGUES_TTL_MS. A failed refresh falls
+   * back to the last list that loaded; it only throws if none ever did.
+   */
+  leagues(): Promise<TradeLeague[]> {
+    const entry = this.leaguesEntry;
+    if (entry && this.now() - entry.at < LEAGUES_TTL_MS) return entry.promise;
+
+    const promise = this.request<{ result: TradeLeague[] }>('data', 'GET', '/api/trade2/data/leagues').then(
+      (r) => {
+        this.lastGoodLeagues = r.result;
+        return r.result;
+      },
+      (err: unknown) => {
+        // Forget the failure so the next call retries instead of waiting out the TTL.
+        if (this.leaguesEntry?.promise === promise) this.leaguesEntry = undefined;
+        if (this.lastGoodLeagues) return this.lastGoodLeagues;
+        throw err;
+      },
+    );
+    this.leaguesEntry = { at: this.now(), promise };
+    return promise;
+  }
+
+  stats(): Promise<TradeStatGroup[]> {
+    return this.cachedData<{ result: TradeStatGroup[] }>('stats').then((r) => r.result);
+  }
+
+  static(): Promise<TradeStaticGroup[]> {
+    return this.cachedData<{ result: TradeStaticGroup[] }>('static').then((r) => r.result);
+  }
+
+  items(): Promise<TradeItemGroup[]> {
+    return this.cachedData<{ result: TradeItemGroup[] }>('items').then((r) => r.result);
+  }
+
+  search(league: string, query: SearchQuery): Promise<SearchResponse> {
+    return this.request<SearchResponse>(
+      'search',
+      'POST',
+      `/api/trade2/search/${this.realm}/${encodeURIComponent(league)}`,
+      query,
+    );
+  }
+
+  async fetch(searchId: string, hashes: string[]): Promise<FetchedListing[]> {
+    const out: FetchedListing[] = [];
+    for (let i = 0; i < hashes.length; i += FETCH_BATCH_SIZE) {
+      const batch = hashes.slice(i, i + FETCH_BATCH_SIZE).join(',');
+      const res = await this.request<FetchResponse>(
+        'fetch',
+        'GET',
+        `/api/trade2/fetch/${batch}?query=${encodeURIComponent(searchId)}`,
+      );
+      for (const entry of res.result) if (entry) out.push(entry);
+    }
+    return out;
+  }
+
+  exchange(league: string, query: ExchangeQuery): Promise<ExchangeResponse> {
+    return this.request<ExchangeResponse>(
+      'exchange',
+      'POST',
+      `/api/trade2/exchange/${this.realm}/${encodeURIComponent(league)}`,
+      query,
+    );
+  }
+
+  /** Stats, static and items rarely change, so they are fetched once per app run. */
+  private cachedData<T>(kind: string): Promise<T> {
+    let hit = this.cache.get(kind) as Promise<T> | undefined;
+    if (!hit) {
+      hit = this.request<T>('data', 'GET', `/api/trade2/data/${kind}`);
+      hit.catch(() => this.cache.delete(kind));
+      this.cache.set(kind, hit);
+    }
+    return hit;
+  }
+
+  private async request<T>(bucket: string, method: string, path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'User-Agent': this.options.userAgent,
+    };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (this.options.poesessid) headers.Cookie = `POESESSID=${this.options.poesessid}`;
+
+    const timeoutMs = this.options.timeoutMs ?? 15_000;
+    const response = await this.limiter.schedule(bucket, async () => {
+      try {
+        return await this.fetchImpl(this.baseUrl + path, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (err) {
+        if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+          throw new TradeApiError(`The trade site didn't answer within ${timeoutMs / 1000}s. Try again.`, 0);
+        }
+        throw new TradeApiError(`Couldn't reach the trade site: ${err instanceof Error ? err.message : String(err)}`, 0);
+      }
+    });
+
+    if (!response.ok) {
+      let detail = '';
+      try {
+        const json = (await response.json()) as { error?: { message?: string } };
+        detail = json.error?.message ?? '';
+      } catch {
+        // Body was not JSON.
+      }
+      if (response.status === 429) {
+        throw new TradeApiError(
+          `Rate limited by the trade API. Try again in ${response.headers.get('retry-after') ?? 'a few'} seconds.`,
+          429,
+        );
+      }
+      throw new TradeApiError(
+        `Trade API ${method} ${path.split('?')[0]} failed (${response.status})${detail ? `: ${detail}` : ''}`,
+        response.status,
+      );
+    }
+    return (await response.json()) as T;
+  }
+}

@@ -1,0 +1,16 @@
+Item Class: Boots
+Rarity: Rare
+Gale Stride
+Vaal Greaves
+--------
+Armour: 310 (augmented)
+--------
+Requires: Level 70, 120 Str
+--------
+Item Level: 82
+--------
+25% increased Movement Speed
++64 to maximum Life
++38% to Fire Resistance
++12 to Strength
++150 to Stun Threshold

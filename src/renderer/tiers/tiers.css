@@ -1,0 +1,148 @@
+/*
+ * Mod tier checker. The look (palette, glass panel, gold frame, serif
+ * headings, pills, cards) comes from the price checker's ../styles.css;
+ * this file only lays out the tier panel.
+ */
+
+/* The window fits its content (up to a cap); past that the content scrolls. */
+html, body { height: 100%; }
+
+.tier-icon {
+  width: 40px;
+  height: 40px;
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--gold-1);
+}
+
+.content { gap: 10px; }
+
+/* ---------- Mod rows ---------- */
+
+.mods { padding: 4px 0; }
+.mods .empty { padding: 12px; color: var(--muted); }
+
+.mod { padding: 8px 12px; border-top: 1px solid var(--line); }
+.mod:first-child { border-top: 0; }
+.mod.is-desecrated {
+  background: linear-gradient(90deg, rgba(170, 70, 200, 0.10), transparent 70%);
+}
+
+.mod-top { display: flex; gap: 10px; align-items: flex-start; }
+
+.tier-badge {
+  flex: none;
+  width: 44px;
+  padding: 4px 0 3px;
+  border-radius: 8px;
+  text-align: center;
+  border: 1px solid currentColor;
+  background: rgba(0, 0, 0, 0.25);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.tier-badge b { display: block; font-size: 15px; font-family: var(--serif); }
+.tier-badge small { display: block; font-size: 10px; color: var(--muted); }
+.tier-1 { color: var(--gold-1); box-shadow: 0 0 10px rgba(243, 207, 122, 0.25); }
+.tier-high { color: #7fdc8c; }
+.tier-mid { color: var(--accent); }
+.tier-low { color: var(--muted); }
+.tier-unknown { color: var(--offline); }
+
+.mod-body { flex: 1; min-width: 0; }
+.mod-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 18px; }
+.mod-head .pill { font-size: 9px; padding: 1px 6px; }
+.pill.side { min-width: 18px; text-align: center; padding: 1px 4px; }
+.affix { font-family: var(--serif); color: var(--text); font-weight: 600; }
+.mod-level { margin-left: auto; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.mod-lines { color: var(--mod); line-height: 1.35; margin-top: 2px; }
+
+.pill.desecrated { color: #c98af0; }
+.pill.lord-amanamu, .lord-name.lord-amanamu { color: #ff8a5c; }
+.pill.lord-ulaman, .lord-name.lord-ulaman { color: #7cc8ff; }
+.pill.lord-kurgal, .lord-name.lord-kurgal { color: #b6e36a; }
+.pill.ok { color: var(--online); }
+
+.roll { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+.roll-bar {
+  flex: 0 0 110px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.roll-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--gold-2), var(--gold-1));
+}
+.roll-text { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+.mod-note { color: var(--muted); font-size: 11.5px; margin-top: 4px; }
+.mod-note.warning { color: var(--warning); }
+
+.ladder-toggle {
+  margin-top: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.ladder-toggle:hover { color: var(--accent-strong); text-decoration: underline; }
+
+.ladder {
+  list-style: none;
+  margin: 6px 0 2px 54px;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 11.5px;
+}
+.ladder li {
+  display: grid;
+  grid-template-columns: 30px 1fr auto;
+  gap: 6px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+.ladder li.current { color: var(--text); background: rgba(245, 165, 36, 0.12); }
+.ladder li.locked { opacity: 0.45; }
+.ladder li.below-floor .step-text { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.25); }
+.step-tier { font-weight: 700; }
+.step-level { font-variant-numeric: tabular-nums; }
+
+.tier-warning { margin: 0 2px; }
+
+/* ---------- Abyss crafting card ---------- */
+
+.abyss { padding: 10px 12px; display: grid; gap: 8px; }
+.abyss-head { display: flex; align-items: center; gap: 6px; }
+.abyss-title { font-family: var(--serif); font-size: 15px; font-weight: 700; margin-right: auto; }
+
+.slots { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+.slot { display: inline-flex; align-items: center; gap: 2px; }
+.slot.unrevealed { color: #c98af0; }
+.dots { display: inline-flex; gap: 3px; margin: 0 3px; }
+.dots i { width: 8px; height: 8px; transform: rotate(45deg); border: 1px solid var(--gold-2); }
+.dots i.used { background: var(--gold-1); border-color: var(--gold-1); }
+
+.abyss-notes { margin: 0; padding-left: 16px; display: grid; gap: 3px; font-size: 12px; color: var(--text); }
+.bones { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+.bones b { color: var(--text); font-weight: 600; }
+
+.lords { display: grid; gap: 8px; }
+.lord-name { font-family: var(--serif); font-weight: 700; font-size: 13px; margin-bottom: 3px; }
+.lord-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.lord-group li { display: flex; gap: 6px; align-items: baseline; color: var(--mod); font-size: 12px; line-height: 1.3; }
+.lord-group li .pill { font-size: 9px; flex: none; }
+.lord-group li.blocked { opacity: 0.4; }
+
+.source { color: var(--muted); font-size: 10.5px; text-align: center; padding: 0 6px 2px; }
+
+/* The grid displays above would otherwise beat the hidden attribute. */
+[hidden] { display: none !important; }

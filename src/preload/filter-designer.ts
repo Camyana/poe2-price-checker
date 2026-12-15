@@ -1,0 +1,25 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import { FD_IPC, type FilterDesignerBridge } from '../shared/filter-designer-ipc';
+
+const bridge: FilterDesignerBridge = {
+  listFilters: () => ipcRenderer.invoke(FD_IPC.listFilters),
+  readFilter: (path) => ipcRenderer.invoke(FD_IPC.readFilter, path),
+  openDialog: () => ipcRenderer.invoke(FD_IPC.openDialog),
+  saveFilter: (path, text) => ipcRenderer.invoke(FD_IPC.saveFilter, path, text),
+  saveAs: (text, name) => ipcRenderer.invoke(FD_IPC.saveAs, text, name),
+  catalog: () => ipcRenderer.invoke(FD_IPC.catalog),
+  openFolder: () => ipcRenderer.invoke(FD_IPC.openFolder),
+  alertSounds: () => ipcRenderer.invoke(FD_IPC.alertSounds),
+  locateGame: () => ipcRenderer.invoke(FD_IPC.locateGame),
+  ttsClips: () => ipcRenderer.invoke(FD_IPC.ttsClips),
+  ttsClip: (file) => ipcRenderer.invoke(FD_IPC.ttsClip, file),
+  ttsSettings: () => ipcRenderer.invoke(FD_IPC.ttsSettings),
+  saveTtsSettings: (settings) => ipcRenderer.invoke(FD_IPC.saveTtsSettings, settings),
+  voicePacks: () => ipcRenderer.invoke(FD_IPC.voicePacks),
+  voiceClip: (pack, file) => ipcRenderer.invoke(FD_IPC.voiceClip, pack, file),
+  installVoice: (pack) => ipcRenderer.invoke(FD_IPC.installVoice, pack),
+  market: (refresh) => ipcRenderer.invoke(FD_IPC.market, refresh === true),
+  starterFilter: () => ipcRenderer.invoke(FD_IPC.starterFilter),
+};
+
+contextBridge.exposeInMainWorld('filterDesigner', bridge);

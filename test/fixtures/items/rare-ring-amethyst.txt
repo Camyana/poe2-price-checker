@@ -1,0 +1,17 @@
+Item Class: Rings
+Rarity: Rare
+Brood Finger
+Amethyst Ring
+--------
+Requires: Level 52
+--------
+Item Level: 67
+--------
++8% to Chaos Resistance (implicit)
+--------
+Adds 13 to 24 Fire damage to Attacks
+Adds 8 to 19 Physical Damage to Attacks
+16% increased Lightning Damage
++29% to Cold Resistance
+Leech 7.69% of Physical Attack Damage as Life
++35% to Lightning Resistance (crafted)

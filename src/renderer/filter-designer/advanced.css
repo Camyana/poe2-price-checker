@@ -1,0 +1,138 @@
+/* The full editor ("Advanced") in the Simple look: same top bar, cards,
+   heads, icons and controls as simple.css. Loaded after designer.css and
+   simple.css, so it only overrides. */
+
+/* Top bar, both modes ------------------------------------------------------- */
+.topbar { gap: 16px; }
+.topbar .btn { display: inline-flex; align-items: center; gap: 7px; }
+.edit-controls { margin-left: auto; }
+.file-wrap { position: relative; display: flex; align-items: center; }
+.file-pill .ico:last-child:not(:first-child) { color: var(--muted); }
+.file-menu {
+  position: absolute; top: calc(100% + 8px); left: 0; z-index: 60; width: 340px; max-height: 60vh;
+  display: flex; flex-direction: column; border-radius: 14px; overflow: hidden;
+  border: 1px solid var(--gold-line); background: #18161a; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+}
+.file-menu[hidden] { display: none; }
+.file-menu-list { overflow: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.file-menu-item {
+  display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: none; border-radius: 9px;
+  background: none; text-align: left; cursor: pointer;
+}
+.file-menu-item span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-menu-item .ico { color: var(--gold); }
+.file-menu-item:hover { background: rgba(255, 255, 255, 0.05); }
+.file-menu-item.active { background: var(--gold-soft); color: #fff3dc; }
+.file-menu-empty { padding: 14px; color: var(--muted); text-align: center; }
+.file-menu-actions { display: flex; gap: 8px; padding: 8px; border-top: 1px solid var(--line); }
+.file-menu-actions .btn { flex: 1; justify-content: center; }
+
+/* Spoken names switch: a small pill, only when there are clips. */
+.tts-control {
+  padding: 5px 12px; border-radius: 99px; border: 1px solid var(--line-strong); background: rgba(0, 0, 0, 0.25);
+}
+.tts-control.on { border-color: var(--gold-line); }
+.tts-control.unavailable { display: none; }
+.tts-count { min-width: 0; }
+.tts-voice { padding: 2px 6px; font-size: 12px; max-width: 160px; border-radius: 7px; }
+
+/* Layout ------------------------------------------------------------------ */
+.mode-advanced .layout { grid-template-columns: 272px minmax(0, 1fr) 356px; gap: 16px; padding: 16px; }
+.mode-advanced .glass { border-radius: 14px; backdrop-filter: none; }
+
+/* Sidebar: rows like the simple rail, with icons --------------------------- */
+.mode-advanced .sidebar { padding: 14px 12px; gap: 12px; }
+.mode-advanced .search input {
+  padding: 10px 12px 10px 36px; border-radius: 10px; font-size: 14px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a9287' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L21 21'/%3E%3C/svg%3E") 11px 50% / 17px no-repeat,
+    rgba(0, 0, 0, 0.35);
+}
+.mode-advanced .search-results { gap: 3px; }
+.mode-advanced .result { padding: 7px 8px; border-radius: 10px; }
+.mode-advanced .section-title {
+  font-family: inherit; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--muted); padding-top: 12px;
+}
+.mode-advanced .sidebar:not(.lists-open) .section-title { display: none; }
+.mode-advanced .categories { gap: 2px; }
+.mode-advanced .category {
+  justify-content: flex-start; gap: 10px; min-height: 38px; padding: 7px 10px; border-radius: 10px;
+  border-left: none; position: relative; color: var(--text); transition: background 0.15s, color 0.15s;
+}
+.mode-advanced .category > .ico { color: var(--muted); }
+.mode-advanced .category .category-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mode-advanced .category .category-count { margin-left: auto; }
+.mode-advanced .category:hover { background: rgba(255, 255, 255, 0.05); }
+.mode-advanced .category.active { background: var(--gold-soft); color: var(--gold); }
+.mode-advanced .category.active > .ico { color: var(--gold); }
+.mode-advanced .category.active::before {
+  content: ''; position: absolute; left: -12px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--gold);
+}
+.mode-advanced .category-group { font-weight: 600; font-size: 11px; padding: 14px 10px 6px; }
+.mode-advanced .build-entry { border: 1px solid var(--line); background: rgba(0, 0, 0, 0.25); min-height: 46px; }
+.mode-advanced .build-entry .category-count { color: var(--gold); }
+.mode-advanced .tier-letter { width: 24px; height: 24px; border-radius: 6px; font-size: 13px; }
+.mode-advanced .tier-mute { display: inline-flex; color: var(--muted); }
+.mode-advanced .lists-toggle {
+  display: flex; align-items: center; gap: 10px; padding: 12px 10px 6px; color: var(--muted);
+  text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 400;
+}
+.mode-advanced .lists-toggle .category-name { flex: 1; }
+.mode-advanced .lists-toggle:hover { color: var(--text); }
+
+/* A tier's row: the tier, and an eye that hides or shows all of it. */
+.tier-row { display: flex; align-items: center; gap: 4px; }
+.tier-row .category { flex: 1; min-width: 0; }
+.tier-eye {
+  width: 32px; height: 32px; flex-shrink: 0; display: grid; place-items: center; border-radius: 9px;
+  border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.tier-eye:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); border-color: var(--line-strong); }
+.tier-eye.part { color: var(--gold); }
+.tier-eye.hidden { color: var(--danger); background: rgba(255, 122, 102, 0.08); border-color: rgba(255, 122, 102, 0.3); }
+.tier-row:has(.tier-eye.hidden) .category:not(.active) { opacity: 0.5; }
+.tier-row:has(.tier-eye.hidden) .category-name { text-decoration: line-through; text-decoration-color: rgba(255, 122, 102, 0.6); }
+
+/* Page heads: an icon square and a serif title, as in simple mode ------------ */
+.mode-advanced .tiers { gap: 14px; padding-right: 6px; }
+.mode-advanced .tiers-head { align-items: center; gap: 12px; padding: 2px 2px 6px; flex-wrap: wrap; }
+.mode-advanced .tiers-head h1 { font-size: 24px; }
+.mode-advanced .tiers-head > .muted { font-size: 12px; }
+.mode-advanced .tiers-head .new-rule { margin-left: auto; }
+.head-icon {
+  width: 44px; height: 44px; flex-shrink: 0; display: grid; place-items: center; border-radius: 12px;
+  background: var(--gold-soft); color: var(--gold);
+}
+.head-icon .tier-letter { width: 30px; height: 30px; border-radius: 8px; font-size: 17px; }
+.head-icon.big { width: 84px; height: 84px; border-radius: 24px; margin: 0 auto 16px; }
+.mode-advanced .welcome h1 { font-size: 26px; margin-bottom: 8px; }
+
+/* Cards ---------------------------------------------------------------------- */
+.mode-advanced .tier { border-radius: 14px; padding: 14px 16px; transition: border-color 0.15s, background 0.15s, transform 0.15s; }
+.mode-advanced .tier:hover { border-color: var(--gold-line); }
+.mode-advanced .list-head { margin: 10px 2px 0; }
+.mode-advanced .overrides { border-radius: 14px; padding: 16px 18px 18px; }
+.mode-advanced .overrides-head h2 { font-size: 18px; }
+.mode-advanced .tts-group, .mode-advanced .tts-banner { border-radius: 14px; }
+.mode-advanced .inspector { padding: 18px; }
+.mode-advanced .panel-section + .panel-section { margin-top: 18px; padding-top: 18px; }
+.mode-advanced .field-label { font-weight: 600; letter-spacing: 0.08em; margin: 14px 0 7px; }
+.mode-advanced .big-preview { border-radius: 12px; }
+
+/* Controls: segmented pills and sliders like simple mode ---------------------- */
+.mode-advanced .segmented {
+  gap: 3px; padding: 3px; border-radius: 10px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35);
+}
+.mode-advanced .segmented button { border-radius: 7px; padding: 6px 12px; color: var(--muted); }
+.mode-advanced .segmented button + button { border-left: none; }
+.mode-advanced .segmented button:hover { color: var(--text); }
+.mode-advanced .segmented button.active { background: var(--gold-soft); color: var(--gold); font-weight: 600; }
+.mode-advanced input[type='range'] { accent-color: var(--gold); }
+.mode-advanced select, .mode-advanced input[type='text'], .mode-advanced input[type='number'] { border-radius: 9px; padding: 7px 10px; }
+.mode-advanced .chip { padding: 3px 10px 3px 4px; }
+.mode-advanced .btn.small { padding: 5px 10px; border-radius: 8px; }
+
+/* Chase bases view: the page head names it already. */
+.bx-chase .ch-title { display: none; }

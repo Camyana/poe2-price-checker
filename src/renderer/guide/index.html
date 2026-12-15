@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'" />
+    <title>Campaign guide</title>
+    <!-- The price checker's theme (palette, glass panel, gold frame, pills, cards, buttons), then the guide's own layout. -->
+    <link rel="stylesheet" href="../styles.css" />
+    <link rel="stylesheet" href="guide.css" />
+  </head>
+  <body>
+    <main id="panel" class="panel">
+      <header class="titlebar">
+        <div id="act-icon" class="item-icon act-icon"></div>
+        <div class="item-heading">
+          <div id="zone" class="item-name"></div>
+          <div id="act" class="item-meta act-line"></div>
+          <div id="tags" class="item-tags tags-line"></div>
+        </div>
+        <button id="move" class="icon-button move" title="Move the guide" aria-label="Move the guide">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path d="M8 1.5v13M1.5 8h13M8 1.5l-2 2M8 1.5l2 2M8 14.5l-2-2M8 14.5l2-2M1.5 8l2-2M1.5 8l2 2M14.5 8l-2-2M14.5 8l-2 2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </header>
+      <section class="content">
+        <div id="where" class="where" hidden></div>
+        <div class="card objectives-card">
+          <ol id="objectives" class="objectives"></ol>
+          <div id="rewards" class="rewards"></div>
+          <p id="tip" class="tip" hidden></p>
+        </div>
+        <div id="optional" class="card optional-card" hidden>
+          <div class="section-label">Optional</div>
+          <ul id="optional-list" class="objectives"></ul>
+        </div>
+        <div id="upcoming" class="upcoming"></div>
+        <div class="controls">
+          <button id="prev" class="icon-button nav" title="Previous step" aria-label="Previous step">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>
+          <span id="keys" class="keys"></span>
+          <button id="next" class="icon-button nav" title="Next step" aria-label="Next step">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>
+          <button id="lock" class="button secondary lock" hidden>Lock in place</button>
+        </div>
+        <div id="log" class="log" hidden></div>
+      </section>
+    </main>
+    <script src="guide.js"></script>
+  </body>
+</html>

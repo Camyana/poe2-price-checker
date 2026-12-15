@@ -1,0 +1,15 @@
+Item Class: Waystones
+Rarity: Rare
+Grim Steps
+Waystone (Tier 15)
+--------
+Waystone Tier: 15
+Item Quantity: +45% (augmented)
+Item Rarity: +30% (augmented)
+--------
+Item Level: 79
+--------
+Monsters deal 30% of Damage as Extra Fire
+Players are Cursed with Enfeeble
+--------
+Corrupted

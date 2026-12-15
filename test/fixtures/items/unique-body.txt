@@ -1,0 +1,23 @@
+Item Class: Body Armours
+Rarity: Unique
+Bristleboar
+Rusted Cuirass
+--------
+Armour: 120 (augmented)
+--------
+Requires: Level 11, 23 Str
+--------
+Sockets: S S
+--------
+Item Level: 45
+--------
++15 to Strength (rune)
+--------
+57% increased Armour
++30 to maximum Life
+Gain Rage on being Hit
+--------
+The boar charges, and the hunter
+learns humility.
+--------
+Corrupted

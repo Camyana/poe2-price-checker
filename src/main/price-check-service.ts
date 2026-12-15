@@ -1,0 +1,155 @@
+import { ItemParseError, parseItem } from '../core/item/parser';
+import type { ParsedItem } from '../core/item/types';
+import type { PriceChecker } from '../core/pricing/price-checker';
+import type { ExchangeDraft, HistoryRange, PriceHistory, QueryDraft } from '../core/pricing/types';
+import type { ItemSummary } from '../shared/ipc';
+import type { ModifierKey } from '../core/copy-keys';
+import { captureItemText } from './item-capture';
+import { logItemText } from './check-log';
+import { log } from './logger';
+import type { OverlayWindow } from './overlay-window';
+
+/**
+ * The hotkey flow: copy item -> parse -> show overlay -> price -> update
+ * overlay. Each step is a separate module so any of them can be replaced.
+ */
+export class PriceCheckService {
+  /** Increments per check so a slow, stale response can't overwrite a newer one. */
+  private generation = 0;
+
+  /**
+   * `advancedCopy`: whether the hotkey may copy with Ctrl+Alt+C. It's off
+   * while the game pins tooltips on Alt (see core/game-keys.ts).
+   */
+  constructor(
+    private readonly overlay: OverlayWindow,
+    private checker: PriceChecker,
+    private readonly advancedCopy: () => boolean = () => true,
+  ) {
+    // Closing the overlay abandons the check in flight: its result is dropped.
+    overlay.onHidden(() => this.generation++);
+  }
+
+  setChecker(checker: PriceChecker): void {
+    this.checker = checker;
+  }
+
+  /** The checker the overlay uses, for windows that run their own price checks (the sale tracker). */
+  currentChecker(): PriceChecker {
+    return this.checker;
+  }
+
+  /** The current league, trade API and market, for windows that price things. */
+  context(): ReturnType<PriceChecker['context']> {
+    return this.checker.context();
+  }
+
+  /** `held`: modifiers the user is holding for the hotkey (see captureItemText). */
+  async checkItemUnderCursor(held?: ReadonlySet<ModifierKey>): Promise<void> {
+    // The advanced copy (Ctrl+Alt+C) adds each mod's roll range, which says
+    // which of a unique's mods vary between copies. It parses the same. But
+    // its Alt pins the hovered tooltip in the game while "Pin popups" is on
+    // Alt (the game's default), so then the plain copy (Ctrl+C) is used and
+    // uniques start with every numbered mod on.
+    const text = await captureItemText({ advanced: this.advancedCopy(), held });
+    if (!text) {
+      log.info('No item text on the clipboard');
+      return;
+    }
+    await this.checkText(text);
+  }
+
+  async checkText(text: string): Promise<void> {
+    const gen = ++this.generation;
+    logItemText(text);
+    let item: ParsedItem;
+    try {
+      item = parseItem(text);
+    } catch (err) {
+      if (err instanceof ItemParseError) log.info(err.message);
+      else log.error(err);
+      return;
+    }
+
+    const summary = summarizeItem(item);
+    this.overlay.show();
+    await this.overlay.send({ status: 'loading', item: summary });
+
+    try {
+      const result = await this.checker.check(item);
+      if (gen === this.generation) {
+        await this.overlay.send({ status: 'result', item: summary, result });
+        this.findUniqueArt(result.draft);
+      }
+    } catch (err) {
+      log.error('Price check failed', err);
+      if (gen === this.generation) {
+        await this.overlay.send({ status: 'error', item: summary, message: errorMessage(err) });
+      }
+    }
+  }
+
+  /**
+   * Called when the overlay closes: drops any check still in flight (its
+   * result is ignored when it lands) and blanks the overlay, so the next
+   * open starts fresh instead of showing a stuck "Checking prices...".
+   */
+  cancel(): void {
+    this.generation++;
+    this.overlay.reset();
+  }
+
+  /**
+   * An unidentified unique's picker shows each unique on its base by its
+   * art: art not seen yet is looked up in the background and sent to the
+   * overlay as it comes.
+   */
+  private findUniqueArt(draft: QueryDraft): void {
+    this.checker
+      .findUniqueArt(draft, (name, icon) => void this.overlay.sendUniqueArt({ [name]: icon }))
+      .catch((err) => log.warn('Could not look up unique art', err));
+  }
+
+  /** Price history for the overlay's chart; null when it can't be had. */
+  async history(draft: ExchangeDraft, range: HistoryRange, currency: string): Promise<PriceHistory | null> {
+    try {
+      return await this.checker.history(draft, range, currency);
+    } catch (err) {
+      log.error('Price history failed', err);
+      return null;
+    }
+  }
+
+  async rerun(draft: QueryDraft): Promise<void> {
+    const gen = ++this.generation;
+    const item = this.overlay.state?.item;
+    await this.overlay.send({ status: 'loading', item });
+    try {
+      const result = await this.checker.rerun(draft);
+      if (gen === this.generation) {
+        await this.overlay.send({ status: 'result', item, result });
+        this.findUniqueArt(result.draft);
+      }
+    } catch (err) {
+      log.error('Re-search failed', err);
+      if (gen === this.generation) await this.overlay.send({ status: 'error', item, message: errorMessage(err) });
+    }
+  }
+}
+
+function summarizeItem(item: ParsedItem): ItemSummary {
+  return {
+    name: item.name,
+    baseType: item.baseType,
+    rarity: item.rarity,
+    itemLevel: item.itemLevel,
+    quality: item.quality,
+    corrupted: item.corrupted,
+    stack: item.stackSize?.current,
+  };
+}
+
+function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  return String(err);
+}

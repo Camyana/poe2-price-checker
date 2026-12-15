@@ -1,0 +1,20 @@
+Item Class: Shields
+Rarity: Rare
+Rune Bastion
+Crucible Tower Shield
+--------
+Block chance: 28% (augmented)
+Armour: 450 (augmented)
+--------
+Requires: Level 70, 150 Str
+--------
+Item Level: 80
+--------
++10% to Block chance (implicit)
+--------
+12% increased Block chance
+62% increased Armour
++8 to all Attributes
++45 to maximum Life
+--------
+Corrupted

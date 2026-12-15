@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://web.poecdn.com https://www.pathofexile.com https://assets.poe.ninja https://cdn.poe2db.tw"
+    />
+    <title>Money Making Guides</title>
+    <link rel="stylesheet" href="guides.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <button id="home" class="brand" title="Overview">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">Money Making Guides</span>
+      </button>
+      <div id="market" class="market"></div>
+      <input id="search" type="search" placeholder="Search guides or items (Ctrl+F)" autocomplete="off" spellcheck="false" />
+      <button id="refresh" class="btn ghost" title="Fetch prices again">Refresh prices</button>
+    </header>
+
+    <div class="layout">
+      <aside class="sidebar glass">
+        <nav id="nav" class="nav"></nav>
+      </aside>
+      <main id="main" class="main">
+        <div class="loading">Loading guides and prices...</div>
+      </main>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="guides.js"></script>
+  </body>
+</html>

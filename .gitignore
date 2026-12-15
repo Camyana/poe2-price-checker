@@ -1,0 +1,17 @@
+node_modules/
+dist/
+release/
+*.log
+e2e/screenshots/
+test-results/
+playwright-report/
+build/voice-pack/
+build/voice-pack.nsh
+build/voices/
+
+# Kept on this PC only, never pushed to GitHub
+backups/
+design/
+tools/
+*.tgz
+.env

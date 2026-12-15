@@ -1,0 +1,585 @@
+import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
+import { startNinja } from './mock-ninja';
+
+// The designer's simple mode: setup wizard, Home, Loot, Class, Items, Prices and Sounds.
+const root = join(__dirname, '..');
+const fixtures = join(root, 'test/fixtures/filters');
+/** Set POE2PC_DESIGNER_FIXTURE to a real NeverSink filter to screenshot every page with it. */
+const realFilter = process.env.POE2PC_DESIGNER_FIXTURE;
+const shots = join(root, 'e2e/screenshots');
+
+let trade: MockTradeServer;
+let ninja: Awaited<ReturnType<typeof startNinja>>;
+let starter: { url: string; close(): Promise<void> } | undefined;
+let app: ElectronApplication;
+let filterDir: string;
+let userData: string;
+
+/** Serves a filter the way GitHub serves NeverSink's. */
+async function startStarter(file: string): Promise<{ url: string; close(): Promise<void> }> {
+  const server: Server = createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.end(readFileSync(file));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  return { url: `http://127.0.0.1:${port}/neversink.filter`, close: () => new Promise((r) => server.close(() => r())) };
+}
+
+/** A short tone as a .wav, so voice previews have something to decode. */
+function tone(ms = 120, hz = 440): Buffer {
+  const rate = 8000;
+  const n = Math.round((rate * ms) / 1000);
+  const data = Buffer.alloc(n * 2);
+  for (let i = 0; i < n; i++) data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * hz * i) / rate) * 8000), i * 2);
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0);
+  head.writeUInt32LE(36 + data.length, 4);
+  head.write('WAVEfmt ', 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate * 2, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write('data', 36);
+  head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
+
+/** A voices folder with two small packs, laid out like the app's (see scripts/voices.mjs). */
+function makeVoices(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'poe2pc-voices-'));
+  const packs = [
+    { id: 'arena', name: 'Arena Announcer', blurb: 'Booming arena callouts.', files: ['Divine Orb.wav', 'Mirror of Kalandra.wav', '_Woah Jackpot.wav'] },
+    { id: 'shipai', name: 'Ship AI', blurb: 'Calm starship computer.', files: ['Divine Orb.wav', '_Woah Jackpot.wav'] },
+  ];
+  packs.forEach((p, order) => {
+    mkdirSync(join(dir, p.id));
+    for (const f of [...p.files, 'preview-intro.wav']) writeFileSync(join(dir, p.id, f), tone());
+    const meta = { id: p.id, name: p.name, blurb: p.blurb, order, preview: { intro: 'preview-intro.wav', item: 'Divine Orb.wav' } };
+    writeFileSync(join(dir, p.id, 'pack.json'), JSON.stringify(meta));
+  });
+  return dir;
+}
+
+/**
+ * `voices`: a voices folder (POE2PC_VOICES_DIR); without one the app has no
+ * packs. `clips`: a folder whose .mp3/.wav clips are copied next to the filter.
+ */
+async function launch(fixture: string | null, voices?: string, clips?: string): Promise<Page> {
+  trade = await startMockTradeServer();
+  ninja = await startNinja();
+  starter = await startStarter(join(fixtures, 'build-strictness.filter'));
+  filterDir = mkdtempSync(join(tmpdir(), 'poe2pc-filters-'));
+  if (fixture) copyFileSync(fixture, join(filterDir, 'My filter.filter'));
+  if (clips) for (const f of readdirSync(clips)) if (/\.(mp3|wav)$/i.test(f)) copyFileSync(join(clips, f), join(filterDir, f));
+  userData = mkdtempSync(join(tmpdir(), 'poe2pc-e2e-'));
+  app = await electron.launch({
+    args: [root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
+    env: {
+      ...process.env,
+      POE2PC_E2E: '1',
+      POE2PC_TRADE_BASE_URL: trade.url,
+      POE2PC_NINJA_BASE_URL: ninja.url,
+      POE2PC_STARTER_URL: starter.url,
+      POE2PC_USER_DATA: userData,
+      POE2PC_FILTER_DIR: filterDir,
+      POE2PC_GAME_DIR: mkdtempSync(join(tmpdir(), 'poe2pc-game-')),
+      POE2PC_VOICES_DIR: voices ?? '',
+    },
+  });
+  await app.evaluate(async () => {
+    for (let i = 0; i < 100 && !(globalThis as any).__poe2pc; i++) await new Promise((r) => setTimeout(r, 50));
+  });
+  const windowPromise = app.waitForEvent('window');
+  await app.evaluate(() => (globalThis as any).__poe2pc.openFilterDesigner());
+  const page = await windowPromise;
+  // Previews and alert sounds stay silent on the machine running the tests.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.setAudioMuted(true)));
+  await page.setViewportSize({ width: 1360, height: 860 });
+  return page;
+}
+
+test.afterEach(async () => {
+  await app?.close();
+  await trade?.close();
+  await ninja?.close();
+  await starter?.close();
+});
+
+const saved = () => readFileSync(join(filterDir, 'My filter.filter'), 'utf8');
+
+async function shot(page: Page, name: string): Promise<void> {
+  mkdirSync(shots, { recursive: true });
+  // Right after the window opens, Electron can refuse a capture once ("Unable to capture screenshot").
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await page.screenshot({ path: join(shots, `${name}.png`) });
+      return;
+    } catch (err) {
+      if (attempt === 2) throw err;
+      await page.waitForTimeout(300);
+    }
+  }
+}
+
+/** Opens with the wizard closed. */
+async function openSimple(fixture: string, voices?: string): Promise<Page> {
+  const page = await launch(fixture, voices);
+  await expect(page.locator('#s-wizard')).toBeVisible();
+  await page.locator('#s-wiz-close').click();
+  await expect(page.locator('#s-wizard')).toHaveCount(0);
+  return page;
+}
+
+test('setup wizard: filter, class, loot level, then save and how to load it in game', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await launch(join(fixtures, 'build-strictness.filter'));
+
+  // Simple mode is the default: the rail, no sidebar, and setup opens by itself the first time.
+  await expect(page.locator('body')).toHaveClass(/mode-simple/);
+  await expect(page.locator('.layout')).toBeHidden();
+  await expect(page.locator('#s-wizard')).toBeVisible();
+  await expect(page.locator('.s-stepper li')).toHaveText(['1Filter', '2Class', '3Chase', '4Loot', '5Style', '6Play']);
+  await expect(page.locator('.s-file.active .s-file-name')).toHaveText('My filter');
+
+  // Class: Shadow switches off other classes' campaign gear.
+  await page.locator('#s-wiz-next').click();
+  await expect(page.locator('.s-wizard-title')).toHaveText('Your class');
+  await page.locator('.s-class[data-class="Shadow"]').click();
+  await expect(page.locator('.s-class.active')).toHaveAttribute('data-class', 'Shadow');
+
+  // Chase: its own step; Enter in the search picks the best match.
+  await page.locator('#s-wiz-next').click();
+  const wiz = page.locator('#s-wizard');
+  await expect(page.locator('.s-wizard-title')).toHaveText('Bases to chase');
+  await wiz.locator('.ch-search').fill('warmonger');
+  await wiz.locator('.ch-search').press('Enter');
+  await expect(wiz.locator('.ch-row[data-chase="Warmonger Bow"]')).toBeVisible();
+
+  // Loot: hovering a level previews what changes; clicking picks it.
+  await page.locator('#s-wiz-next').click();
+  await expect(wiz.locator('.s-level-name')).toHaveText('Semi-Strict');
+  await wiz.locator('.s-bar[data-level="4"]').hover();
+  await expect(wiz.locator('.s-level-name')).toHaveText('Very Strict');
+  // The drop pile marks what that level would hide, and the band says where it fits.
+  await expect(wiz.locator('.s-drop.lose').first()).toBeVisible();
+  await expect(wiz.locator('.s-drop.lose').first()).toContainText('Orb of Augmentation');
+  await expect(wiz.locator('.s-pile-delta')).toHaveText(/^\d+ more hidden$/);
+  await expect(wiz.locator('.s-stage.on')).toHaveText('Maps');
+  await expect(wiz.locator('.s-tierchip.lose').first()).toBeVisible();
+  await wiz.locator('.s-bar[data-level="3"]').click();
+  await expect(wiz.locator('.s-bar.active')).toHaveAttribute('data-level', '3');
+  await page.mouse.move(5, 5);
+  await expect(wiz.locator('.s-level-name')).toHaveText('Strict');
+
+  // Style: NeverSink's own look is the one in use; another is one click (see style-page.spec.ts).
+  await page.locator('#s-wiz-next').click();
+  await expect(page.locator('.s-wizard-title')).toHaveText('Pick a style');
+  await expect(wiz.locator('.s-style-card.active')).toHaveAttribute('data-theme', 'neversink');
+
+  // Play: save, then the menu path with the filter's name, and the reload command.
+  await page.locator('#s-wiz-next').click();
+  await expect(page.locator('.s-wizard-title')).toHaveText('Ready to play');
+  await expect(wiz.locator('.s-path b')).toHaveText('My filter');
+  await expect(wiz.locator('.s-play-save')).toBeEnabled();
+  await wiz.locator('.s-play-save').click();
+  await expect(wiz.locator('.s-play-save')).toHaveText('Saved');
+  expect(saved()).toContain('# TYPE:     3-STRICT');
+  expect(saved()).toMatch(/# BUILD: +class=Shadow;/);
+  expect(saved()).toContain('$type->chase $tier->warmongerbow Warmonger Bow');
+
+  // Back steps back; Done closes it and remembers.
+  await page.locator('#s-wiz-back').click();
+  await expect(page.locator('.s-wizard-title')).toHaveText('Pick a style');
+  await page.locator('#s-wiz-next').click();
+  await page.locator('#s-wiz-next').click();
+  await expect(page.locator('#s-wizard')).toHaveCount(0);
+
+  // Home sums it up.
+  await expect(page.locator('#s-filter-name')).toHaveText('My filter');
+  await expect(page.locator('.s-tile[data-page="loot"] .s-tile-value')).toHaveText('Strict');
+  await expect(page.locator('.s-tile[data-page="class"] .s-tile-value')).toHaveText('Shadow');
+  await expect(page.locator('.s-tile[data-page="chase"] .s-tile-value')).toHaveText('1 base');
+  await expect(page.locator('#save')).toHaveText('Saved');
+
+  // The setup button opens it again; Escape closes it.
+  await page.locator('#s-open-setup').click();
+  await expect(page.locator('#s-wizard')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#s-wizard')).toHaveCount(0);
+});
+
+test('no filter yet: setup gets NeverSink\'s filter', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await launch(null);
+  await expect(page.locator('#s-wizard')).toBeVisible();
+  await expect(page.locator('.s-file:not(.special)')).toHaveCount(0);
+  await expect(page.locator('#s-get-neversink')).toHaveClass(/suggested/);
+  await expect(page.locator('#s-wiz-next')).toBeDisabled();
+  await shot(page, 'simple-wizard-no-filter');
+
+  await page.locator('#s-get-neversink').click();
+  await expect(page.locator('.s-file.active .s-file-name')).toHaveText('NeverSink');
+  await expect(page.locator('#s-wiz-next')).toBeEnabled();
+  expect(existsSync(join(filterDir, 'NeverSink.filter'))).toBe(true);
+  expect(readFileSync(join(filterDir, 'NeverSink.filter'), 'utf8')).toBe(readFileSync(join(fixtures, 'build-strictness.filter'), 'utf8'));
+  await expect(page.locator('#file-pill')).toHaveText('NeverSink');
+
+  // A second download never overwrites the first.
+  await page.locator('#s-get-neversink').click();
+  await expect(page.locator('.s-file.active .s-file-name')).toHaveText('NeverSink (2)');
+});
+
+test('setup fits a small window with many filters: the list scrolls, the buttons stay in view', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await launch(join(fixtures, 'build-strictness.filter'));
+  for (let i = 1; i <= 15; i++) copyFileSync(join(fixtures, 'parent-tiers.filter'), join(filterDir, `Filter number ${i}.filter`));
+  await page.locator('#s-wiz-close').click();
+  await page.reload();
+  await page.setViewportSize({ width: 820, height: 520 });
+  await page.locator('#s-open-setup').click();
+  await expect(page.locator('.s-file')).toHaveCount(16);
+  await expect(page.locator('#s-get-neversink')).toBeInViewport();
+  await expect(page.locator('#s-open-file')).toBeInViewport();
+  await expect(page.locator('#s-wiz-next')).toBeInViewport();
+  const body = page.locator('.s-wizard-body');
+  expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await page.locator('.s-file').last().scrollIntoViewIfNeeded();
+  await expect(page.locator('.s-file').last()).toBeInViewport();
+  await expect(page.locator('#s-wiz-next')).toBeInViewport();
+  await shot(page, 'simple-wizard-many-filters-small');
+});
+
+test('loot and class pages, and the switch to the full editor and back', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await openSimple(join(fixtures, 'build-strictness.filter'));
+
+  await page.locator('.s-rail-btn[data-page="loot"]').click();
+  await page.locator('.s-bar[data-level="0"]').click();
+  await expect(page.locator('.s-level-name')).toHaveText('Soft');
+  await expect(page.locator('#save')).toHaveText('Save');
+  // Arrow keys step through the levels.
+  await page.locator('.s-bar[data-level="0"]').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.s-bar.active')).toHaveAttribute('data-level', '1');
+  await page.locator('#undo').click();
+  await expect(page.locator('.s-bar.active')).toHaveAttribute('data-level', '0');
+  // Typical drops for the campaign or for maps.
+  await expect(page.locator('.s-stage.on')).toHaveText('Campaign');
+  await page.locator('.s-seg-btn[data-scene="maps"]').click();
+  await expect(page.locator('.s-seg-btn[data-scene="maps"]')).toHaveClass(/active/);
+  await expect(page.locator('.s-pile-count')).toContainText('of 18 show');
+  await expect(page.locator('.s-drop', { hasText: 'Divine Orb' })).not.toHaveClass(/gone/);
+
+  await page.locator('.s-rail-btn[data-page="class"]').click();
+  await page.locator('.s-class[data-class="Witch"]').click();
+  await expect(page.locator('.s-class.active')).toHaveAttribute('data-class', 'Witch');
+  await page.locator('#s-gear summary').click();
+  await expect(page.locator('.s-chip[data-gear="wands"]')).toHaveClass(/active/);
+  await page.locator('.s-chip[data-gear="bows"]').click();
+  await expect(page.locator('.s-chip[data-gear="bows"]')).toHaveClass(/active/);
+  // Witch gear plus bows is no class any more.
+  await expect(page.locator('.s-class.active')).toHaveCount(0);
+
+  // Advanced shows the full editor on the same filter, with the edits; Simple comes back.
+  await page.locator('#mode-toggle').click();
+  await expect(page.locator('body')).toHaveClass(/mode-advanced/);
+  await expect(page.locator('.layout')).toBeVisible();
+  await expect(page.locator('#simple')).toBeHidden();
+  await expect(page.locator('#dirty')).toHaveText('Unsaved changes');
+  await page.locator('#build-view').click();
+  await expect(page.locator('#bx-level-name')).toHaveText('Soft');
+  await page.locator('#mode-toggle').click();
+  await expect(page.locator('body')).toHaveClass(/mode-simple/);
+  await expect(page.locator('.s-chip[data-gear="bows"]')).toHaveClass(/active/);
+
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#save')).toHaveText('Saved');
+  expect(saved()).toContain('# TYPE:     0-SOFT');
+});
+
+test('items: search, pick a look, hide it', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await openSimple(join(fixtures, 'currency-tiers.filter'));
+
+  await page.keyboard.press('Control+f');
+  await expect(page.locator('.s-page')).toHaveAttribute('data-page', 'items');
+  await expect(page.locator('#s-search')).toBeFocused();
+  await page.locator('#s-search').fill('chaos');
+  await page.locator('.s-result[data-item="Chaos Orb"]').click();
+  await expect(page.locator('#s-item-name')).toHaveText('Chaos Orb');
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'b');
+  // A tier the filter switches off isn't offered; Hide is.
+  await expect(page.locator('.s-look[data-look="a"]')).toHaveCount(0);
+  await expect(page.locator('.s-look[data-look="hide"]')).toHaveCount(1);
+  await shot(page, 'simple-items-fixture');
+
+  await page.locator('.s-look[data-look="s"]').click();
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 's');
+  await expect(page.locator('#status')).toContainText('Chaos Orb now looks like S');
+  await page.locator('.s-look[data-look="hide"]').click();
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'hide');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  const text = saved();
+  const tier = (letter: string) => new RegExp(`\\$type->currency \\$tier->${letter} [^\\n]*\\r?\\n(?:[^\\n]*\\r?\\n)*?\\s*BaseType == ([^\\r\\n]*)`).exec(text)?.[1] ?? '';
+  expect(tier('s')).not.toContain('"Chaos Orb"');
+  expect(tier('b')).not.toContain('"Chaos Orb"');
+  expect(tier('exhide')).toContain('"Chaos Orb"');
+});
+
+test('prices: re-tier currency by today\'s prices', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await openSimple(join(fixtures, 'currency-tiers.filter'));
+  await page.locator('.s-rail-btn[data-page="prices"]').click();
+  await expect(page.locator('#s-price-count')).toHaveText(/^\d+$/);
+  const n = Number(await page.locator('#s-price-count').textContent());
+  expect(n).toBeGreaterThan(3);
+  await expect(page.locator('#s-price-list .s-price-row').first()).toContainText('Mirror of Kalandra');
+  await expect(page.locator('#s-price-list .s-price-row').first()).toContainText('618 div');
+  await page.locator('#s-price-update').click();
+  await expect(page.locator('#s-price-update')).toHaveText('Done');
+  await expect(page.locator('#status')).toContainText(`${n} items re-tiered by price`);
+  // Home says so too.
+  await page.locator('.s-rail-btn[data-page="home"]').click();
+  await expect(page.locator('.s-tile[data-page="prices"] .s-tile-value')).toHaveText('Up to date');
+  // "All prices" opens the full Currency tab.
+  await page.locator('.s-rail-btn[data-page="prices"]').click();
+  await page.locator('#s-price-all').click();
+  await expect(page.locator('.tiers-head h1')).toHaveText('Currency');
+});
+
+test('prices: tier prices S to E, in ex, chaos or div, shared with the Currency tab', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await openSimple(join(fixtures, 'currency-tiers.filter'));
+  await page.locator('.s-rail-btn[data-page="prices"]').click();
+  const tile = (k: string) => page.locator(`.s-tierprice[data-tier="${k}"]`);
+  const amount = (k: string) => page.locator(`.s-tierprice-amount[data-tier="${k}"]`);
+  await expect(page.locator('#s-tierprices .s-tierprice')).toHaveCount(6);
+  // Defaults: S 1 div (shown in ex too), E no minimum.
+  await expect(amount('s')).toHaveValue('1');
+  await expect(tile('s').locator('.s-seg-btn.active')).toHaveText('div');
+  await expect(tile('s').locator('.s-tierprice-kicker')).toHaveText(/^≈ [\d,]+ ex · \d+ items?$/);
+  await expect(tile('e').locator('.s-tierprice-kicker')).toHaveText(/^No minimum · \d+ items?$/);
+  await expect(page.locator('#s-tierprice-hide')).toContainText('nothing is hidden');
+  const before = Number(await page.locator('#s-price-count').textContent());
+  const sBefore = Number((await tile('s').locator('.s-tierprice-kicker').textContent())!.match(/(\d+) items?$/)![1]);
+
+  // S at 20 ex takes more items. Tab still moves on (to S's currency).
+  await page.locator('.s-tierprice[data-tier="s"] .s-seg-btn[data-unit="exalted"]').click();
+  await expect(tile('s').locator('.s-seg-btn.active')).toHaveText('ex');
+  await amount('s').fill('20');
+  await amount('s').press('Tab');
+  await expect(tile('s').locator('.s-seg-btn[data-unit="exalted"]')).toBeFocused();
+  await expect(amount('s')).toHaveValue('20');
+  const sAfter = Number((await tile('s').locator('.s-tierprice-kicker').textContent())!.match(/(\d+) items?$/)![1]);
+  expect(sAfter).toBeGreaterThan(sBefore);
+
+  // A tier that needs more than S can't get anything.
+  await amount('a').fill('25');
+  await amount('a').press('Enter');
+  await expect(tile('a')).toHaveClass(/bad/);
+  await expect(tile('a').locator('.s-tierprice-kicker')).toHaveText('Nothing lands here');
+  await amount('a').fill('15');
+  await amount('a').press('Enter');
+  await expect(tile('a')).not.toHaveClass(/bad/);
+
+  // An E minimum hides what is cheaper.
+  await amount('e').fill('0.1');
+  await amount('e').press('Enter');
+  await expect(page.locator('#s-tierprice-hide')).toHaveText(/^Cheaper than E: hidden · \d+ items?$/);
+
+  // The Currency tab has the same prices.
+  await page.locator('#s-price-all').click();
+  await expect(page.locator('#cx-min-s')).toHaveValue('20');
+  await expect(page.locator('#cx-unit-s')).toHaveValue('exalted');
+  await expect(page.locator('#cx-min-e')).toHaveValue('0.1');
+  await page.locator('#mode-toggle').click();
+  await expect(page.locator('body')).toHaveClass(/mode-simple/);
+
+  // Reset brings the defaults back.
+  await page.locator('#s-tierprice-reset').click();
+  await expect(amount('s')).toHaveValue('1');
+  await expect(tile('s').locator('.s-seg-btn.active')).toHaveText('div');
+  await expect(amount('e')).toHaveValue('0');
+  await expect(page.locator('#s-price-count')).toHaveText(String(before));
+});
+
+test('sounds: one sound for a whole tier', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await openSimple(join(fixtures, 'currency-tiers.filter'));
+  await page.locator('.s-rail-btn[data-page="sounds"]').click();
+  const s = page.locator('.s-sound-select[data-tier="s"]');
+  await s.selectOption('5');
+  await expect(page.locator('#status')).toContainText('S tier plays sound 5');
+  await expect(page.locator('.s-sound-select[data-tier="s"]')).toHaveValue('5');
+  await page.locator('.s-sound-select[data-tier="e"]').selectOption('none');
+  await expect(page.locator('.s-sound-select[data-tier="e"]')).toHaveValue('none');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  expect(saved()).toMatch(/\$tier->s [^\n]*\n(?:\t[^\n]*\n)*?\tPlayAlertSound 5 /);
+});
+
+test('setup: a Voice step switches spoken names on and picks the voice for every filter', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await launch(join(fixtures, 'currency-tiers.filter'), makeVoices());
+  const wiz = page.locator('#s-wizard');
+  await expect(wiz).toBeVisible();
+  const steps = await page.locator('.s-stepper li').allTextContents();
+  expect(steps.slice(-2).map((s) => s.replace(/^\d+/, ''))).toEqual(['Voice', 'Play']);
+  for (let i = 0; i < steps.length && (await page.locator('.s-wizard-title').textContent()) !== 'Pick a voice'; i++) {
+    await page.locator('#s-wiz-next').click();
+  }
+  await expect(page.locator('.s-wizard-title')).toHaveText('Pick a voice');
+
+  // On by default, in the first pack; each card says how many items it would name here.
+  await expect(wiz.locator('#s-wiz-voice-on')).toBeChecked();
+  await expect(wiz.locator('.s-voice-card')).toHaveCount(2);
+  await expect(wiz.locator('.s-voice-card.active')).toHaveAttribute('data-voice', 'arena');
+  await expect(wiz.locator('.s-voice-card[data-voice="arena"] .s-voice-count')).toHaveText('Names 2 items');
+  await expect(wiz.locator('.s-voice-card[data-voice="shipai"] .s-voice-count')).toHaveText('Names 1 item');
+
+  // A preview plays without picking the voice.
+  await wiz.locator('.s-voice-card[data-voice="shipai"] .s-voice-intro').click();
+  await expect(wiz.locator('.s-voice-card.active')).toHaveAttribute('data-voice', 'arena');
+  await expect(page.locator('#status')).not.toContainText('Could not play');
+
+  await wiz.locator('.s-voice-card[data-voice="shipai"]').click();
+  await expect(wiz.locator('.s-voice-card.active')).toHaveAttribute('data-voice', 'shipai');
+  await expect(wiz.locator('#s-wiz-voice-on-state')).toHaveText('1 item · Ship AI');
+
+  // Saving copies the pack into the game folder and the spoken rule plays it from there.
+  await page.locator('#s-wiz-next').click();
+  await expect(page.locator('.s-wizard-title')).toHaveText('Ready to play');
+  await wiz.locator('.s-play-save').click();
+  await expect(wiz.locator('.s-play-save')).toHaveText('Saved');
+  expect(saved()).toContain('CustomAlertSound "voices/shipai/Divine Orb.wav" 300');
+  expect(existsSync(join(filterDir, 'voices', 'shipai', 'Divine Orb.wav'))).toBe(true);
+  expect(existsSync(join(filterDir, 'voices', 'shipai', '_Woah Jackpot.wav'))).toBe(true);
+  expect(existsSync(join(filterDir, 'voices', 'shipai', 'preview-intro.wav'))).toBe(false);
+  expect(existsSync(join(filterDir, 'voices', 'arena'))).toBe(false);
+
+  // The wizard's pick is the default for every filter.
+  const settings = JSON.parse(readFileSync(join(userData, 'filter-designer', 'tts-settings.json'), 'utf8'));
+  expect(settings.voice).toBe('shipai');
+  expect(settings.voiceFor).toBeUndefined();
+});
+
+test('voice page: names on and off, a voice for this filter, tiers that speak, and the same voice in Advanced', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await openSimple(join(fixtures, 'currency-tiers.filter'), makeVoices());
+  await expect(page.locator('.s-tile[data-page="voice"] .s-tile-value')).toHaveText('Arena Announcer');
+  await page.locator('.s-rail-btn[data-page="voice"]').click();
+  await expect(page.locator('.s-head h1')).toHaveText('Voice');
+  await expect(page.locator('#s-voice-on')).toBeChecked();
+  await expect(page.locator('#s-voice-on-state')).toHaveText('2 items · Arena Announcer');
+
+  // Tiers that speak: S off keeps its alert sound, then back on.
+  const tierS = () => page.locator('.s-voice-tier[data-tier="s"]');
+  await expect(tierS()).toHaveAttribute('aria-pressed', 'true');
+  await tierS().click();
+  await expect(tierS()).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#s-voice-on-state')).toHaveText('0 items · Arena Announcer');
+  await tierS().click();
+  await expect(page.locator('#s-voice-on-state')).toHaveText('2 items · Arena Announcer');
+
+  // A voice for this filter, with its Divine Orb previewed.
+  await page.locator('.s-voice-card[data-voice="shipai"]').click();
+  await expect(page.locator('.s-voice-card.active')).toHaveAttribute('data-voice', 'shipai');
+  await page.locator('.s-voice-card[data-voice="shipai"] .s-voice-item').click();
+  await expect(page.locator('#status')).not.toContainText('Could not play');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  expect(saved()).toContain('CustomAlertSound "voices/shipai/Divine Orb.wav" 300');
+  expect(saved()).not.toContain('voices/arena');
+  const settings = JSON.parse(readFileSync(join(userData, 'filter-designer', 'tts-settings.json'), 'utf8'));
+  expect(settings.voiceFor).toEqual({ 'My filter.filter': 'shipai' });
+
+  // Advanced shows the same voice next to its switch; picking there rewrites the spoken rules.
+  await page.locator('#mode-toggle').click();
+  await expect(page.locator('#tts-voice')).toBeVisible();
+  await expect(page.locator('#tts-voice')).toHaveValue('shipai');
+  await page.locator('#tts-voice').selectOption('arena');
+  await expect(page.locator('#tts-count')).toHaveText('2 items');
+  await page.locator('#save').click();
+  await expect.poll(() => saved()).toContain('CustomAlertSound "voices/arena/Mirror of Kalandra.wav" 300');
+  expect(saved()).not.toContain('voices/shipai');
+
+  // Off: the spoken rules come out on save.
+  await page.locator('#mode-toggle').click();
+  await expect(page.locator('.s-head h1')).toHaveText('Voice');
+  await expect(page.locator('.s-voice-card.active')).toHaveAttribute('data-voice', 'arena');
+  await page.locator('label.switch:has(#s-voice-on)').click();
+  await expect(page.locator('#s-voice-on')).not.toBeChecked();
+  await expect(page.locator('#s-voice-on-state')).toHaveText('Off');
+  await expect(page.locator('.s-voice-card.active')).toHaveCount(0);
+  await expect(page.locator('.s-voice-tier')).toHaveCount(0);
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  expect(saved()).not.toContain('[SAY]');
+});
+
+test('voice screenshots: the Voice page and the wizard step', async () => {
+  test.skip(!process.env.POE2PC_VOICE_SHOTS, 'Set POE2PC_VOICE_SHOTS=1 (with POE2PC_DESIGNER_FIXTURE, POE2PC_VOICE_PACKS and POE2PC_VOICE_CLIPS for real ones).');
+  const page = await launch(realFilter ?? join(fixtures, 'currency-tiers.filter'), process.env.POE2PC_VOICE_PACKS || makeVoices(), process.env.POE2PC_VOICE_CLIPS);
+  await expect(page.locator('#s-wizard')).toBeVisible();
+  for (let i = 0; i < 8 && (await page.locator('.s-wizard-title').textContent()) !== 'Pick a voice'; i++) await page.locator('#s-wiz-next').click();
+  await expect(page.locator('.s-wizard-title')).toHaveText('Pick a voice');
+  await shot(page, 'voice-wizard-step');
+  await page.locator('#s-wiz-close').click();
+  await page.locator('.s-rail-btn[data-page="voice"]').click();
+  await expect(page.locator('.s-voice-card').first()).toBeVisible();
+  await shot(page, 'voice-page');
+});
+
+test('screenshots of every page', async () => {
+  const page = await launch(realFilter ?? join(fixtures, 'build-strictness.filter'));
+  const tag = realFilter ? 'real' : 'fixture';
+  await expect(page.locator('#s-wizard')).toBeVisible();
+  await shot(page, `simple-wizard-1-filter-${tag}`);
+  await page.locator('#s-wiz-next').click();
+  await page.locator('.s-class[data-class="Shadow"]').click();
+  await shot(page, `simple-wizard-2-class-${tag}`);
+  await page.locator('#s-wiz-next').click();
+  await page.locator('#s-wizard .ch-search').fill('warmonger');
+  await page.locator('#s-wizard .ch-search').press('Enter');
+  await expect(page.locator('#s-wizard .ch-row')).toHaveCount(1);
+  await shot(page, `simple-wizard-3-chase-${tag}`);
+  await page.locator('#s-wiz-next').click();
+  await page.locator('.s-bar[data-level="4"]').hover();
+  await shot(page, `simple-wizard-4-loot-${tag}`);
+  await page.mouse.move(5, 5);
+  await page.locator('#s-wiz-next').click();
+  await shot(page, `simple-wizard-5-style-${tag}`);
+  await page.locator('#s-wiz-next').click();
+  await shot(page, `simple-wizard-6-play-${tag}`);
+  await page.locator('#s-wiz-next').click();
+  await expect(page.locator('#s-wizard')).toHaveCount(0);
+  await shot(page, `simple-home-${tag}`);
+  for (const p of ['loot', 'class', 'chase', 'prices', 'sounds'] as const) {
+    await page.locator(`.s-rail-btn[data-page="${p}"]`).click();
+    if (p === 'prices') await expect(page.locator('#s-price-count, .s-note').first()).toBeVisible();
+    if (p === 'loot') await page.locator('.s-bar[data-level="1"]').hover();
+    await shot(page, `simple-${p}-${tag}`);
+    if (p === 'loot') {
+      await page.locator('.s-seg-btn[data-scene="maps"]').click();
+      await page.locator('.s-bar[data-level="5"]').hover();
+      await shot(page, `simple-loot-maps-${tag}`);
+      await page.locator('.s-seg-btn[data-scene="campaign"]').click();
+    }
+  }
+  await page.locator('.s-rail-btn[data-page="items"]').click();
+  await shot(page, `simple-items-start-${tag}`);
+  await page.locator('#s-search').fill('Exalted');
+  await page.locator('.s-result').first().click();
+  await shot(page, `simple-items-${tag}`);
+});

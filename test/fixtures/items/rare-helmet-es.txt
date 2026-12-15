@@ -1,0 +1,22 @@
+Item Class: Helmets
+Rarity: Rare
+Blood Veil
+Twilight Tiara
+--------
+Energy Shield: 178 (augmented)
+--------
+Requires: Level 75, 101 Int
+--------
+Sockets: S
+--------
+Item Level: 81
+--------
++18% to Fire Resistance (rune)
+--------
+83% increased Energy Shield
+29% increased Energy Shield
++31 to maximum Life
++327 to Accuracy Rating
++34 to Intelligence
++19% to Fire Resistance
++31% to Cold Resistance (crafted)

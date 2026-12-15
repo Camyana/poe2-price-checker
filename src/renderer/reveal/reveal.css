@@ -1,0 +1,110 @@
+/*
+ * Well of Souls reveal badges: a full-screen, click-through layer with one
+ * glass badge to the right of each option. Palette and pills come from
+ * ../styles.css.
+ */
+html, body { height: 100%; }
+.layer { position: fixed; inset: 0; }
+
+.reveal-badge {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 10px;
+  background: var(--glass);
+  border: 1px solid rgba(243, 207, 122, 0.45);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+
+.reveal-badge .tier {
+  min-width: 46px;
+  padding: 3px 6px 2px;
+  border-radius: 7px;
+  border: 1px solid currentColor;
+  text-align: center;
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1.1;
+  background: rgba(0, 0, 0, 0.3);
+}
+.reveal-badge .tier small { font-family: var(--sans); font-size: 10px; font-weight: 600; color: var(--muted); margin-left: 1px; }
+
+.tier-1 { color: var(--gold-1); box-shadow: 0 0 12px rgba(243, 207, 122, 0.35); }
+.tier-high { color: #7fdc8c; }
+.tier-mid { color: var(--accent); }
+.tier-low { color: var(--muted); }
+.tier-unknown { color: var(--offline); }
+
+.reveal-badge .info { display: grid; gap: 1px; font-size: 11.5px; color: var(--muted); }
+.reveal-badge .info b { color: var(--text); font-weight: 600; }
+.reveal-badge .pill { font-size: 9px; padding: 1px 6px; }
+.pill.lord-amanamu { color: #ff8a5c; }
+.pill.lord-ulaman { color: #7cc8ff; }
+.pill.lord-kurgal { color: #b6e36a; }
+.reveal-badge .warn { color: var(--warning); }
+
+.reveal-caption {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--line-strong);
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.reveal-caption b { color: var(--text); font-weight: 600; }
+
+.reveal-message {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  max-width: 420px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--glass);
+  border: 1px solid rgba(243, 207, 122, 0.45);
+  color: var(--text);
+  text-align: center;
+  line-height: 1.4;
+}
+
+/* In progress: a small pill beside the cursor while the screen is read and priced. */
+.reveal-busy {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 9px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid rgba(243, 207, 122, 0.45);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  animation: reveal-busy-in 120ms ease-out;
+}
+.reveal-busy b { color: var(--text); font-weight: 600; }
+.reveal-busy .spinner { width: 13px; height: 13px; }
+@keyframes reveal-busy-in { from { opacity: 0; transform: translateY(-3px); } }
+
+/* ---------- Reward prices (Runes of Aldur and other reward lists) ---------- */
+
+.reveal-badge.reward { padding: 4px 10px; }
+.reveal-badge .price {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.reveal-badge .price.best { color: var(--gold-1); }
+.reveal-badge.is-best { border-color: var(--gold-1); box-shadow: 0 0 14px rgba(243, 207, 122, 0.35), 0 4px 18px rgba(0, 0, 0, 0.45); }
+.reveal-caption.warn { color: var(--warning); }
+.reveal-caption.reward-caption { transform: translate(0, -100%); }

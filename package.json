@@ -1,0 +1,103 @@
+{
+  "name": "poe2-price-checker",
+  "version": "0.1.0",
+  "description": "A modular Path of Exile 2 price-check overlay.",
+  "main": "dist/main/index.js",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && node scripts/electron-dev.mjs .",
+    "dev": "npm run build && node scripts/electron-dev.mjs . --dev",
+    "designer": "npm run build && node scripts/electron-dev.mjs . --filter-designer",
+    "guides": "npm run build && node scripts/electron-dev.mjs . --money-guides",
+    "sales": "npm run build && node scripts/electron-dev.mjs . --sales",
+    "mod-data": "node scripts/build-mod-data.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "voice-pack": "node scripts/voice-pack.mjs",
+    "voices": "node scripts/voices.mjs",
+    "dist:win": "npm run build && node scripts/voice-pack.mjs && node scripts/voices.mjs && electron-builder --win nsis",
+    "dist:portable": "npm run build && node scripts/voices.mjs && electron-builder --win portable",
+    "release": "node scripts/release.mjs",
+    "install-shortcut": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-shortcut.ps1",
+    "uninstall-shortcut": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-shortcut.ps1 -Remove",
+    "test:e2e": "npm run build && playwright test"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "uiohook-napi": "^1.5.5"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^22.10.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.0.0",
+    "esbuild": "^0.28.2",
+    "rcedit": "^5.0.2",
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0"
+  },
+  "build": {
+    "appId": "dev.local.poe2-price-checker",
+    "productName": "PoE2 Price Checker",
+    "files": [
+      "dist/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "shortcutName": "PoE2 Price Checker",
+      "artifactName": "PoE2-Price-Checker-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "PoE2-Price-Checker-${version}-portable.${ext}"
+    },
+    "directories": {
+      "output": "release"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Camyana",
+        "repo": "poe2-price-checker",
+        "releaseType": "release"
+      }
+    ],
+    "extraResources": [
+      {
+        "from": "build/voices",
+        "to": "voices",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "asarUnpack": [
+      "assets/ocr.ps1",
+      "assets/foreground.ps1"
+    ],
+    "npmRebuild": false
+  },
+  "allowScripts": {
+    "electron": true,
+    "esbuild": true,
+    "uiohook-napi": true,
+    "electron-winstaller": true
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

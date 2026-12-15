@@ -1,0 +1,2690 @@
+import {
+  ALERT_SOUND_IDS,
+  applyStyle,
+  baseTypes,
+  blocks,
+  canReceive,
+  categories,
+  categoryKey,
+  categoryLabel,
+  EFFECT_COLORS,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
+  hexToRgba,
+  mergeCatalogs,
+  MINIMAP_SHAPES,
+  MINIMAP_SIZES,
+  moveItem,
+  namedItems,
+  otherConditions,
+  parentTierOf,
+  parentTiers,
+  PARENT_TIER_NAMES,
+  parseFilter,
+  placeItem,
+  readChase,
+  readStyle,
+  rgbaToHex,
+  searchCatalog,
+  serializeFilter,
+  setVisibility,
+  shadows,
+  isCurrencyLike,
+  planTts,
+  clipFileName,
+  clipVoice,
+  isReactionClip,
+  isTtsClipFile,
+  ORIGINAL_VOICE,
+  VOICES_FOLDER,
+  voiceClipPath,
+  voiceClips,
+  withVoiceReactions,
+  type VoicePackInfo,
+  tierLabel,
+  tierTag,
+  addCustomRule,
+  deleteCustomRule,
+  filterClasses,
+  isCustomRule,
+  RARITIES,
+  readRuleSpec,
+  updateCustomRule,
+  PARENT_TIERS,
+  itemRules,
+  itemClassOf,
+  type ItemRarity,
+  type ItemRule,
+  type RuleSpec,
+  withoutTts,
+  withTts,
+  type CatalogItem,
+  type FilterBlock,
+  type FilterDocument,
+  type FilterStyle,
+  type ParentTier,
+  type ParentTierGroup,
+  type Rgba,
+  type TierCategory,
+  type TtsClip,
+  type TtsPlanEntry,
+  type TtsStatus,
+  type Visibility,
+} from '../../core/filter';
+import type {
+  AlertSoundsResult,
+  FilterDesignerBridge,
+  FilterListing,
+  LoadedFilter,
+  TtsSettings,
+} from '../../shared/filter-designer-ipc';
+import * as preview from './preview';
+import { buildNavButton, renderBuildView, RELOAD_COMMAND } from './build-view';
+// Currency tab
+import { marketCount, renderCurrencyView, type CurrencyHost } from './currency-view';
+import { chaseCard } from './chase-view';
+// Simple mode: setup wizard and plain pages for new players
+import { icon as uiIcon } from './icons';
+import { closeWizardIfOpen, openWizard, renderSimple, setupPending, showPage, simplePage, type SimpleHost } from './simple-view';
+import { beam, clearClips, h, hasGameSounds, itemLabel, loadGameSounds, minimapIcon, playAlert, playClip, styleBadges } from './preview';
+
+declare global {
+  interface Window {
+    filterDesigner: FilterDesignerBridge;
+  }
+}
+
+const api = window.filterDesigner;
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** How many item chips a tier shows before "+N more". */
+const CHIP_LIMIT = 36;
+
+interface State {
+  doc: FilterDocument | null;
+  file: LoadedFilter | null;
+  /** The editable filter as last loaded or saved, without spoken-name rules. */
+  savedText: string;
+  /** The file as it is on disk (or as last saved), to tell whether saving would change it. */
+  diskText: string;
+  /** Goes up on every change to `doc`, so derived data can be cached. */
+  version: number;
+  /**
+   * What the middle column shows: one parent tier (S, A… across every tier
+   * list), one detailed tier list, or the spoken names.
+   */
+  view: 'parent' | 'tiers' | 'tts' | 'item' | 'currency' | 'build' | 'chase';
+  /** The item view's filters: rarity, where it drops, and the item's class. */
+  itemView: { rarity: ItemRarity | ''; area: 'maps' | 'campaign' | 'any'; classFor?: string; itemClass?: string; showGeneral: boolean };
+  parentTier?: ParentTier;
+  /** Whether the sidebar lists every detailed tier list (remembered). */
+  showLists: boolean;
+  tts: {
+    /** The filter folder, where the clips sit. */
+    folder: string;
+    /** Clip files in that folder. */
+    files: string[];
+    settings: TtsSettings;
+    /** Item-name clips, matched to items. */
+    clips: TtsClip[];
+    /** Clips starting with "_" that name no item. */
+    reactions: string[];
+    /** Voice packs the app ships (the filter folder's own clips are the "original" voice). */
+    packs: VoicePackInfo[];
+  };
+  undo: string[];
+  redo: string[];
+  /** Consecutive edits with the same key (e.g. dragging a slider) make one undo step. */
+  lastEditKey?: string;
+  listing: FilterListing | null;
+  tradeCatalog: CatalogItem[];
+  catalog: CatalogItem[];
+  icons: Map<string, string>;
+  categoryKey?: string;
+  blockId?: number;
+  item?: string;
+  expanded: Set<number>;
+  /** Where alert sound previews come from: the game, or why not. */
+  soundNote: string;
+  /** Simple mode (wizard and plain pages) or the full editor. Remembered. */
+  mode: 'simple' | 'advanced';
+}
+
+/** Tests open a mode with ?mode=; otherwise the last one used, simple the first time. */
+function initialMode(): 'simple' | 'advanced' {
+  const asked = new URLSearchParams(location.search).get('mode') ?? localStorage.getItem('fd.mode');
+  return asked === 'advanced' ? 'advanced' : 'simple';
+}
+
+const state: State = {
+  doc: null,
+  file: null,
+  savedText: '',
+  diskText: '',
+  version: 0,
+  view: 'tiers',
+  showLists: localStorage.getItem('fd.showLists') === '1',
+  // General rules (by class, rarity…) are hidden from the item view unless asked for (remembered).
+  itemView: { rarity: '', area: 'maps', showGeneral: localStorage.getItem('fd.showGeneral') === '1' },
+  tts: { folder: '', files: [], settings: { offFor: [], muted: [], offTiers: {}, voiceFor: {} }, clips: [], reactions: [], packs: [] },
+  undo: [],
+  redo: [],
+  listing: null,
+  tradeCatalog: [],
+  catalog: [],
+  icons: new Map(),
+  expanded: new Set(),
+  soundNote: 'Loading the game\'s alert sounds…',
+  mode: initialMode(),
+};
+
+// ---------------------------------------------------------------------------
+// Document lifecycle
+
+function loadDocument(file: LoadedFilter): void {
+  state.file = file;
+  state.diskText = file.text;
+  // Spoken-name rules are generated, not edited: they come off here and are written fresh on save.
+  state.doc = parseFilter(withoutTts(file.text));
+  state.savedText = serializeFilter(state.doc);
+  state.version++;
+  state.undo = [];
+  state.redo = [];
+  state.lastEditKey = undefined;
+  state.item = undefined;
+  state.blockId = undefined;
+  state.expanded.clear();
+  const cats = categories(state.doc);
+  state.categoryKey =
+    cats.find((c) => c.key === state.categoryKey)?.key ?? cats.find((c) => c.key === 'currency')?.key ?? cats[0]?.key;
+  // Filters with S/A/B… tiers open on the simple view: the top tier across every list.
+  const groups = parentGroups();
+  if (groups.length) {
+    // Start on the top tier that has a rule switched on (S can be all commented out).
+    if (!groups.some((g) => g.key === state.parentTier)) state.parentTier = (groups.find((g) => g.rules.some((r) => r.enabled)) ?? groups[0]!).key;
+    if (state.view !== 'tts' && state.view !== 'currency' && state.view !== 'build' && state.view !== 'chase') state.view = 'parent';
+  } else if (state.view === 'parent') {
+    state.view = 'tiers';
+  }
+  rebuildCatalog();
+  const count = blocks(state.doc).length;
+  status(state.mode === 'simple' ? `Opened ${file.name}.` : `Opened ${file.name}: ${count} rules in ${cats.length} tier lists.${ttsLoadNote()}`);
+  renderAll();
+}
+
+function currentText(): string {
+  return state.doc ? serializeFilter(state.doc) : '';
+}
+
+/**
+ * Runs an edit and records an undo step if the text changed. Edits that
+ * share `key` with the previous one fold into its undo step.
+ */
+function edit(change: (doc: FilterDocument) => void, key?: string, options: { inspector?: boolean } = {}): void {
+  const doc = state.doc;
+  if (!doc) return;
+  const before = serializeFilter(doc);
+  change(doc);
+  const after = serializeFilter(doc);
+  if (before === after) return;
+  state.version++;
+  if (!key || key !== state.lastEditKey) state.undo.push(before);
+  state.lastEditKey = key;
+  state.redo = [];
+  if (state.undo.length > 200) state.undo.shift();
+  renderAll(options);
+}
+
+function undo(): void {
+  const prev = state.undo.pop();
+  if (prev === undefined || !state.doc) return;
+  state.redo.push(currentText());
+  state.doc = parseFilter(prev);
+  state.version++;
+  state.lastEditKey = undefined;
+  renderAll();
+  status('Undone.');
+}
+
+function redo(): void {
+  const next = state.redo.pop();
+  if (next === undefined || !state.doc) return;
+  state.undo.push(currentText());
+  state.doc = parseFilter(next);
+  state.version++;
+  state.lastEditKey = undefined;
+  renderAll();
+  status('Redone.');
+}
+
+/** Whether there are edits to the rules that are not saved yet. */
+const isDirty = () => !!state.doc && currentText() !== state.savedText;
+
+/** Whether saving would change the file (edits, or spoken-name rules to add or take out). */
+function fileDirty(): boolean {
+  if (!state.doc) return false;
+  return isDirty() || output().text !== state.diskText;
+}
+
+async function save(): Promise<boolean> {
+  if (!state.doc || !state.file) return false;
+  const out = output();
+  if (!(await installVoice())) return false;
+  try {
+    const result = await api.saveFilter(state.file.path, out.text);
+    state.savedText = currentText();
+    state.diskText = out.text;
+    renderAll({ inspector: false });
+    if (state.mode === 'simple') {
+      status(`Saved. In game: ${RELOAD_COMMAND}`);
+      return true;
+    }
+    status(
+      `Saved ${state.file.name}.` +
+        (out.rules ? ` ${items(out.items)} say their name (${out.rules} spoken rules).` : '') +
+        (result.backup ? ` The original is kept as ${basename(result.backup)}.` : '') +
+        ` In game, type ${RELOAD_COMMAND} to load it.`,
+    );
+    return true;
+  } catch (err) {
+    status(`Could not save: ${(err as Error).message}`, true);
+    return false;
+  }
+}
+
+async function saveAs(): Promise<void> {
+  if (!state.doc || !state.file) return;
+  const wasOn = ttsOn();
+  const wasOffTiers = [...offTiers()].sort();
+  const wasVoice = state.tts.settings.voiceFor?.[state.file.name];
+  const text = output().text;
+  const suggested = state.file.name.replace(/\.filter$/i, '') + ' (custom).filter';
+  if (!(await installVoice())) return;
+  const result = await api.saveAs(text, suggested);
+  if (!result) return;
+  state.file = { name: basename(result.path), path: result.path, text };
+  state.savedText = currentText();
+  state.diskText = text;
+  // The copy keeps the spoken-names settings of the filter it came from.
+  if (wasOn !== ttsOn()) await setTtsOff(state.file.name, !wasOn);
+  if (wasOffTiers.length) {
+    state.tts.settings.offTiers = { ...(state.tts.settings.offTiers ?? {}), [state.file.name]: wasOffTiers };
+    await persistTtsSettings();
+  }
+  if (wasVoice) {
+    state.tts.settings.voiceFor = { ...(state.tts.settings.voiceFor ?? {}), [state.file.name]: wasVoice };
+    await persistTtsSettings();
+  }
+  await refreshListing();
+  status(`Saved as ${state.file.name}.`);
+}
+
+async function refreshListing(): Promise<void> {
+  state.listing = await api.listFilters();
+  renderHeader();
+}
+
+async function openPath(path: string): Promise<void> {
+  if (isDirty() && !confirm('Discard your unsaved changes to this filter?')) {
+    renderHeader();
+    return;
+  }
+  try {
+    loadDocument(await api.readFilter(path));
+  } catch (err) {
+    status(`Could not open the filter: ${(err as Error).message}`, true);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Catalog: trade site items plus every item the filter names
+
+function rebuildCatalog(): void {
+  const fromFilter: CatalogItem[] = [];
+  if (state.doc) {
+    for (const [name, key] of namedItems(state.doc)) fromFilter.push({ name, category: categoryLabel(key) });
+  }
+  state.catalog = mergeCatalogs(state.tradeCatalog, fromFilter);
+  state.icons = new Map(state.catalog.filter((i) => i.icon).map((i) => [i.name, i.icon!]));
+  matchTtsClips();
+}
+
+// ---------------------------------------------------------------------------
+// Spoken item names: clips in the filter folder named after items. While on,
+// saving writes a "[SAY]" rule per item above the tier it lands on.
+
+async function loadTts(): Promise<void> {
+  try {
+    const [listing, settings, voices] = await Promise.all([
+      api.ttsClips(),
+      api.ttsSettings(),
+      api.voicePacks().catch(() => ({ folder: '', packs: [] as VoicePackInfo[] })),
+    ]);
+    state.tts.folder = listing.folder;
+    state.tts.files = listing.files;
+    state.tts.settings = settings;
+    state.tts.packs = voices.packs;
+  } catch {
+    // No clips: the designer works as before.
+  }
+  matchTtsClips();
+}
+
+/** Picks up clips added or removed while the designer is open. */
+async function refreshTtsClips(): Promise<void> {
+  const listing = await api.ttsClips().catch(() => null);
+  if (!listing || listing.files.join('|') === state.tts.files.join('|')) return;
+  state.tts.files = listing.files;
+  clearClips();
+  matchTtsClips();
+  renderAll({ inspector: false });
+}
+
+function matchTtsClips(): void {
+  const voice = currentVoice();
+  const match = voiceClips(voice, voiceFiles(voice), state.catalog.map((i) => i.name));
+  state.tts.clips = match.clips;
+  state.tts.reactions = match.reactions;
+}
+
+// ---------------------------------------------------------------------------
+// Voices: the clips in the filter folder ("original"), or a pack the app
+// ships. Saving with a pack copies it into the game folder (installVoice).
+
+/** A voice the player can pick. Preview paths are clip paths (voiceClipPath). */
+interface VoiceChoice {
+  id: string;
+  name: string;
+  blurb: string;
+  files: string[];
+  preview: { intro?: string; item?: string };
+}
+
+let choicesCache: { files: string[]; packs: VoicePackInfo[]; choices: VoiceChoice[] } | undefined;
+
+/** Voices that have item clips: the filter folder's own first, then the packs. */
+function voiceChoices(): VoiceChoice[] {
+  if (choicesCache && choicesCache.files === state.tts.files && choicesCache.packs === state.tts.packs) return choicesCache.choices;
+  const choices: VoiceChoice[] = [];
+  const own = state.tts.files.filter(isTtsClipFile);
+  if (own.some((f) => !isReactionClip(f))) {
+    const named = (file: string) => (own.includes(file) ? file : undefined);
+    choices.push({
+      id: ORIGINAL_VOICE,
+      name: 'Original',
+      blurb: 'The clips in your filter folder.',
+      files: own,
+      preview: {
+        intro: named('_Woah Jackpot.mp3') ?? own.find(isReactionClip),
+        item: named('Divine Orb.mp3') ?? own.find((f) => !isReactionClip(f)),
+      },
+    });
+  }
+  for (const p of state.tts.packs) {
+    if (!p.files.some((f) => !isReactionClip(f))) continue;
+    choices.push({
+      id: p.id,
+      name: p.name,
+      blurb: p.blurb,
+      files: p.files,
+      preview: {
+        intro: p.preview.intro ? voiceClipPath(p.id, p.preview.intro) : undefined,
+        item: p.preview.item ? voiceClipPath(p.id, p.preview.item) : undefined,
+      },
+    });
+  }
+  choicesCache = { files: state.tts.files, packs: state.tts.packs, choices };
+  return choices;
+}
+
+/** The voice this filter speaks in: its own pick, else the default, else the first one there is. */
+function currentVoice(): string {
+  const choices = voiceChoices();
+  const settings = state.tts.settings;
+  const wanted = (state.file && settings.voiceFor?.[state.file.name]) || settings.voice;
+  if (wanted && choices.some((v) => v.id === wanted)) return wanted;
+  return choices[0]?.id ?? ORIGINAL_VOICE;
+}
+
+function voiceFiles(id: string): string[] {
+  return voiceChoices().find((v) => v.id === id)?.files ?? [];
+}
+
+function voiceName(id: string): string {
+  return voiceChoices().find((v) => v.id === id)?.name ?? id;
+}
+
+/**
+ * Picks the voice for the open filter, or (`everywhere`) the default for
+ * every filter. Picking a voice switches spoken names on for the filter.
+ */
+async function setVoice(id: string, everywhere = false): Promise<void> {
+  if (!voiceChoices().some((v) => v.id === id)) return;
+  const settings = state.tts.settings;
+  const voiceFor = { ...(settings.voiceFor ?? {}) };
+  const name = state.file?.name;
+  if (everywhere || !name) {
+    settings.voice = id;
+    if (name) delete voiceFor[name];
+  } else {
+    voiceFor[name] = id;
+  }
+  settings.voiceFor = voiceFor;
+  if (name) settings.offFor = settings.offFor.filter((f) => f !== name);
+  await persistTtsSettings();
+  matchTtsClips();
+  renderAll({ inspector: !!state.item });
+  status(`${voiceName(id)}: ${items(ttsCounts().spoken)} say their name.${fileDirty() ? ' Save to hear it in game.' : ''}`);
+}
+
+let voiceCountCache: { key: string; counts: Map<string, number> } | undefined;
+
+/** How many items would say their name in this filter with voice `id`. */
+function voiceItems(id: string): number {
+  if (!state.doc) return 0;
+  if (id === currentVoice()) return ttsCounts().spoken;
+  const key = `${state.version}#${state.tts.settings.muted.join('|')}#${[...offTiers()].join('')}#${state.catalog.length}#${state.tts.files.length}`;
+  if (voiceCountCache?.key !== key) voiceCountCache = { key, counts: new Map() };
+  let n = voiceCountCache.counts.get(id);
+  if (n === undefined) {
+    const clips = voiceClips(id, voiceFiles(id), state.catalog.map((i) => i.name)).clips;
+    n = planTts(state.doc, clips, new Set(state.tts.settings.muted), { offTiers: offTiers() }).filter((e) => e.status === 'spoken').length;
+    voiceCountCache.counts.set(id, n);
+  }
+  return n;
+}
+
+/** Reads a clip by the path a filter line uses: the filter folder's own, or a pack's. */
+function loadClip(path: string): Promise<Uint8Array> {
+  const voice = clipVoice(path);
+  return voice === ORIGINAL_VOICE ? api.ttsClip(path) : api.voiceClip(voice, clipFileName(path));
+}
+
+function playVoiceClip(path: string, volume = 300): void {
+  void playClip(path, () => loadClip(path), volume).then((ok) => ok || status(`Could not play ${clipFileName(path)}.`, true));
+}
+
+/** Before a save that speaks with a pack: copies the pack into the game folder, where its lines point. */
+async function installVoice(): Promise<boolean> {
+  const voice = currentVoice();
+  if (!ttsOn() || voice === ORIGINAL_VOICE) return true;
+  try {
+    await api.installVoice(voice);
+    return true;
+  } catch (err) {
+    status(`Could not copy the ${voiceName(voice)} voice into the game folder: ${(err as Error).message}`, true);
+    return false;
+  }
+}
+
+const ttsAvailable = () => state.tts.clips.length > 0;
+
+/** "1 item", "3 items". */
+const items = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
+
+/** Spoken names are on unless switched off for this filter. */
+function ttsOn(): boolean {
+  return !!state.file && ttsAvailable() && !state.tts.settings.offFor.includes(state.file.name);
+}
+
+/** Parent tiers whose items keep their tier sound in this filter. */
+function offTiers(): Set<ParentTier> {
+  const list = state.file ? (state.tts.settings.offTiers?.[state.file.name] ?? []) : [];
+  return new Set(list.filter((t): t is ParentTier => t in PARENT_TIER_NAMES));
+}
+
+const ttsKey = () =>
+  `${currentVoice()}#${state.tts.clips.map((c) => `${c.file}=${c.item}`).join('|')}#${state.tts.settings.muted.join('|')}#${[...offTiers()].join('')}`;
+
+let planCache: { version: number; key: string; plan: TtsPlanEntry[]; byItem: Map<string, TtsPlanEntry> } | undefined;
+
+/** Which items say their name, and on which rules. */
+function ttsPlan(): { plan: TtsPlanEntry[]; byItem: Map<string, TtsPlanEntry> } {
+  if (!state.doc || !ttsAvailable()) return { plan: [], byItem: new Map() };
+  const key = ttsKey();
+  if (!planCache || planCache.version !== state.version || planCache.key !== key) {
+    const plan = planTts(state.doc, state.tts.clips, new Set(state.tts.settings.muted), { offTiers: offTiers() });
+    planCache = { version: state.version, key, plan, byItem: new Map(plan.map((p) => [p.item, p])) };
+  }
+  return planCache;
+}
+
+let outputCache: { version: number; key: string; out: { text: string; rules: number; items: number } } | undefined;
+
+/**
+ * The text Save writes: the rules, plus fresh spoken-name rules while those
+ * are on, with reaction sounds in the chosen voice. Off, reactions go back to
+ * the filter folder's own clips where it has them.
+ */
+function output(): { text: string; rules: number; items: number } {
+  const text = currentText();
+  const on = ttsOn();
+  const key = `${on}#${on ? ttsKey() : ''}#${state.file?.name}`;
+  if (!outputCache || outputCache.version !== state.version || outputCache.key !== key) {
+    let out: { text: string; rules: number; items: number };
+    if (!on) {
+      out = { text: text.includes(`${VOICES_FOLDER}/`) ? withVoiceReactions(text, ORIGINAL_VOICE, state.tts.files) : text, rules: 0, items: 0 };
+    } else {
+      const voice = currentVoice();
+      out = withTts(withVoiceReactions(text, voice, voiceFiles(voice)), state.tts.clips, new Set(state.tts.settings.muted), { offTiers: offTiers() });
+    }
+    outputCache = { version: state.version, key, out };
+  }
+  return outputCache.out;
+}
+
+function ttsCounts(): Record<TtsStatus, number> {
+  const counts: Record<TtsStatus, number> = { spoken: 0, muted: 0, tierOff: 0, quiet: 0, hidden: 0, unlisted: 0 };
+  for (const entry of ttsPlan().plan) counts[entry.status]++;
+  return counts;
+}
+
+/** A line for the status bar after opening a filter. */
+function ttsLoadNote(): string {
+  if (!ttsOn()) return '';
+  const out = output();
+  if (!out.items) return '';
+  return out.text === state.diskText
+    ? ` ${items(out.items)} say their name.`
+    : ` Spoken names: ${items(out.items)} will say their name once you save.`;
+}
+
+async function setTtsOff(fileName: string, off: boolean): Promise<void> {
+  const set = new Set(state.tts.settings.offFor);
+  if (off) set.add(fileName);
+  else set.delete(fileName);
+  state.tts.settings.offFor = [...set].sort();
+  await persistTtsSettings();
+}
+
+async function persistTtsSettings(): Promise<void> {
+  try {
+    await api.saveTtsSettings(state.tts.settings);
+  } catch (err) {
+    status(`Could not remember the spoken-name setting: ${(err as Error).message}`, true);
+  }
+}
+
+async function toggleTts(on: boolean): Promise<void> {
+  if (!state.file) return;
+  await setTtsOff(state.file.name, !on);
+  renderAll({ inspector: !!state.item });
+  const name = state.file.name;
+  if (on) {
+    const out = output();
+    status(
+      out.items
+        ? `Spoken names on: ${items(out.items)} say their name (${out.rules} rules). Save to write them into ${name}.`
+        : 'Spoken names on, but no item with a clip lands on a tier that plays a sound.',
+    );
+  } else {
+    status(`Spoken names off: ${name} keeps its tier sounds.${fileDirty() ? ' Save to take the spoken rules out of the file.' : ''}`);
+  }
+}
+
+async function setMuted(item: string, muted: boolean): Promise<void> {
+  const set = new Set(state.tts.settings.muted);
+  if (muted) set.add(item);
+  else set.delete(item);
+  state.tts.settings.muted = [...set].sort((a, b) => a.localeCompare(b));
+  await persistTtsSettings();
+  renderAll();
+  status(muted ? `${item} keeps its tier sound instead of saying its name.` : `${item} says its name again.`);
+}
+
+/** Switches spoken names on or off for a whole parent tier of this filter. */
+async function setTierTts(tier: ParentTier, on: boolean): Promise<void> {
+  if (!state.file) return;
+  const name = state.file.name;
+  const set = offTiers();
+  if (on) set.delete(tier);
+  else set.add(tier);
+  const all = { ...(state.tts.settings.offTiers ?? {}) };
+  if (set.size) all[name] = [...set].sort();
+  else delete all[name];
+  state.tts.settings.offTiers = all;
+  await persistTtsSettings();
+  renderAll({ inspector: !!state.item });
+  const label = PARENT_TIER_NAMES[tier];
+  status(
+    on
+      ? `${label} says item names again.${fileDirty() ? ' Save to write it into the filter.' : ''}`
+      : `${label} keeps its alert sounds: no spoken names on it.${fileDirty() ? ' Save to write it into the filter.' : ''}`,
+  );
+}
+
+/** File name to give a clip so the designer matches it to the item. */
+function suggestedClipName(item: string): string {
+  return `${item.replace(/'/g, '_').replace(/[\\/:*?"<>|]/g, '')}.mp3`;
+}
+
+function playButton(file: string, volume = 300): HTMLElement {
+  return h(
+    'button',
+    {
+      class: 'btn ghost icon tts-play',
+      title: `Play ${clipFileName(file)}`,
+      onclick: (e: Event) => {
+        e.stopPropagation();
+        playVoiceClip(file, volume);
+      },
+    },
+    '▶',
+  );
+}
+
+/** The volume a spoken copy plays at: the alert volume of the first rule it copies. */
+function clipVolume(entry: TtsPlanEntry): number {
+  const rule = entry.rules[0];
+  const s = rule ? readStyle(rule) : {};
+  const alert = s.alertSound && s.alertSound !== 'none' ? s.alertSound.volume : s.customSound && s.customSound !== 'none' ? s.customSound.volume : undefined;
+  return alert ?? 300;
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+
+function renderAll(options: { inspector?: boolean } = {}): void {
+  renderHeader();
+  if (state.mode === 'simple') {
+    renderSimple($('simple'), simpleHost);
+    return;
+  }
+  renderCategories();
+  renderSearch();
+  renderTiers();
+  if (options.inspector !== false) renderInspector();
+  else refreshInspectorPreview();
+}
+
+function renderHeader(): void {
+  const select = $<HTMLSelectElement>('file-select');
+  select.replaceChildren();
+  const files = state.listing?.files ?? [];
+  if (!files.length && !state.file) select.append(h('option', { value: '' }, 'No filters found in the game folder'));
+  const current = state.file?.path;
+  if (current && !files.some((f) => f.path === current)) {
+    select.append(h('option', { value: current }, state.file!.name));
+  }
+  for (const f of files) select.append(h('option', { value: f.path }, f.name));
+  if (!current) select.prepend(h('option', { value: '', selected: true }, 'Choose a filter…'));
+  select.value = current ?? '';
+
+  const edited = isDirty();
+  const dirty = fileDirty();
+  const label = $('dirty');
+  label.textContent = state.doc ? (edited ? 'Unsaved changes' : dirty ? 'Spoken names not saved' : 'Saved') : '';
+  label.title = !edited && dirty
+    ? ttsOn()
+      ? 'Save to write the spoken-name rules into the filter.'
+      : 'Save to take the spoken-name rules out of the filter.'
+    : '';
+  label.classList.toggle('is-dirty', dirty);
+  $<HTMLButtonElement>('undo').disabled = !state.undo.length;
+  $<HTMLButtonElement>('redo').disabled = !state.redo.length;
+  $<HTMLButtonElement>('save').disabled = !dirty;
+  renderModeControls(dirty);
+  $<HTMLButtonElement>('save-as').disabled = !state.doc;
+  document.title = state.file ? `${dirty ? '• ' : ''}${state.file.name} - Loot Filter Designer` : 'Loot Filter Designer';
+  renderTtsControl();
+}
+
+function renderTtsControl(): void {
+  const on = ttsOn();
+  const input = $<HTMLInputElement>('tts-toggle');
+  input.checked = on;
+  input.disabled = !state.doc || !ttsAvailable();
+  const control = $('tts-control');
+  control.classList.toggle('on', on);
+  control.classList.toggle('unavailable', !ttsAvailable());
+  const counts = ttsCounts();
+  $('tts-count').textContent = !ttsAvailable() ? 'no clips' : on ? items(counts.spoken) : 'off';
+  // The voice: only worth a menu when there is more than one.
+  const voice = $<HTMLSelectElement>('tts-voice');
+  const choices = voiceChoices();
+  const current = currentVoice();
+  voice.hidden = choices.length < 2;
+  voice.disabled = !state.doc;
+  voice.replaceChildren(...choices.map((v) => h('option', { value: v.id, title: v.blurb }, v.name)));
+  voice.value = current;
+  voice.title = `Voice for ${state.file?.name ?? 'this filter'}`;
+  control.title = !ttsAvailable()
+    ? `No sound clips named after items in ${state.tts.folder || 'the filter folder'}. Put clips like "Divine Orb.mp3" there.`
+    : on
+      ? `${items(counts.spoken)} say their name instead of their tier's alert sound. Saving writes one rule per item. Switch off to keep the tier sounds.`
+      : 'Spoken names are off for this filter: items keep their tier sounds.';
+}
+
+/** The mode switch; in simple mode also the filter pill, and Save/Undo with icons. */
+function renderModeControls(dirty: boolean): void {
+  const simple = state.mode === 'simple';
+  document.body.classList.toggle('mode-simple', simple);
+  document.body.classList.toggle('mode-advanced', !simple);
+  const toggle = $('mode-toggle');
+  toggle.replaceChildren(uiIcon(simple ? 'gear' : 'wand', 16), simple ? 'Advanced' : 'Simple');
+  toggle.title = simple ? 'The full editor: every rule, colour and condition' : 'Back to the simple pages';
+  // Both modes share the look of the top bar: the filter pill, and buttons with icons.
+  $('save').replaceChildren(uiIcon(dirty || !simple ? 'download' : 'check', 16), dirty || !simple ? 'Save' : 'Saved');
+  $('undo').replaceChildren(uiIcon('undo', 16), 'Undo');
+  $('redo').replaceChildren(uiIcon('redo', 16), 'Redo');
+  $('save-as').replaceChildren(uiIcon('saveAs', 16), 'Save as…');
+  const pill = $('file-pill');
+  pill.replaceChildren(uiIcon('file', 16), h('span', {}, state.file ? state.file.name.replace(/\.filter$/i, '') : 'No filter'));
+  if (!simple) pill.append(uiIcon('chevronDown', 14));
+  pill.title = simple ? 'Change filter' : 'Filters in your game folder';
+}
+
+// ---------------------------------------------------------------------------
+// Advanced mode's filter menu: the filters in the game folder, Open file, Show folder
+
+function fileMenuOpen(): boolean {
+  return !$('file-menu').hidden;
+}
+
+function toggleFileMenu(open = !fileMenuOpen()): void {
+  const menu = $('file-menu');
+  menu.hidden = !open;
+  $('file-pill').setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (!open) return;
+  const list = $('file-menu-list');
+  const files = state.listing?.files ?? [];
+  list.replaceChildren(
+    ...(files.length
+      ? files.map((f) =>
+          h(
+            'button',
+            {
+              class: `file-menu-item${f.path === state.file?.path ? ' active' : ''}`,
+              'data-path': f.path,
+              onclick: () => {
+                toggleFileMenu(false);
+                if (f.path !== state.file?.path) void openPath(f.path);
+              },
+            },
+            uiIcon('file', 16),
+            h('span', {}, f.name.replace(/\.filter$/i, '')),
+            f.path === state.file?.path ? uiIcon('check', 16) : null,
+          ),
+        )
+      : [h('div', { class: 'file-menu-empty' }, 'No filters in the game folder')]),
+  );
+}
+
+function setMode(mode: 'simple' | 'advanced', view?: 'currency'): void {
+  state.mode = mode;
+  localStorage.setItem('fd.mode', mode);
+  if (mode === 'advanced' && view) {
+    state.view = view;
+    state.blockId = undefined;
+  }
+  renderAll();
+}
+
+/** Parent tiers of the open filter, without the generated spoken-name rules. */
+let groupsCache: { doc: FilterDocument; version: number; groups: ParentTierGroup[] } | undefined;
+function parentGroups(): ParentTierGroup[] {
+  if (!state.doc) return [];
+  if (!groupsCache || groupsCache.doc !== state.doc || groupsCache.version !== state.version) {
+    groupsCache = { doc: state.doc, version: state.version, groups: parentTiers(state.doc) };
+  }
+  return groupsCache.groups;
+}
+
+function currentGroup(): ParentTierGroup | undefined {
+  return parentGroups().find((g) => g.key === state.parentTier);
+}
+
+function renderCategories(): void {
+  const nav = $('categories');
+  nav.replaceChildren();
+  if (!state.doc) return;
+  const groups = parentGroups();
+  // Build & strictness: class, gear and the strictness slider.
+  const buildButton = buildNavButton(state.doc, state.view === 'build', () => {
+    state.view = 'build';
+    state.blockId = undefined;
+    renderAll();
+  });
+  buildButton.prepend(uiIcon('loot', 18));
+  nav.append(buildButton);
+  // Chase bases: gear bases picked to stand out at any strictness.
+  const chased = readChase(state.doc).length;
+  nav.append(
+    h(
+      'button',
+      {
+        class: `category chase-entry${state.view === 'chase' ? ' active' : ''}`,
+        id: 'chase-view',
+        title: 'Gear bases you want to stand out, at any strictness',
+        onclick: () => {
+          state.view = 'chase';
+          state.blockId = undefined;
+          renderAll();
+        },
+      },
+      uiIcon('target', 18),
+      h('span', { class: 'category-name' }, 'Chase bases'),
+      h('span', { class: 'category-count' }, chased ? String(chased) : ''),
+    ),
+  );
+  if (groups.length) {
+    const off = offTiers();
+    nav.append(h('div', { class: 'category-group' }, 'Tiers'));
+    for (const group of groups) {
+      const muted = ttsOn() && off.has(group.key);
+      nav.append(
+        h(
+          'div',
+          { class: `tier-row tier-${group.key}` },
+          h(
+          'button',
+          {
+            class: `category parent-tier tier-${group.key}${state.view === 'parent' && state.parentTier === group.key ? ' active' : ''}`,
+            'data-tier': group.key,
+            title: `${group.rules.length} rules in ${group.lists.length} tier lists, ${group.items} named items`,
+            onclick: () => {
+              state.view = 'parent';
+              state.parentTier = group.key;
+              state.blockId = undefined;
+              renderAll();
+            },
+          },
+          h('span', { class: 'tier-letter' }, group.key.toUpperCase()),
+          h('span', { class: 'category-name' }, group.label),
+          muted ? h('span', { class: 'tier-mute', title: 'Spoken names are off for this tier' }, uiIcon('mute', 14)) : null,
+          h('span', { class: 'category-count' }, String(group.rules.length)),
+          ),
+          tierEye(group),
+        ),
+      );
+    }
+  }
+  // Currency tab: every Currency Exchange item, its tier and value.
+  nav.append(
+    h('div', { class: 'category-group' }, 'Prices'),
+    h(
+      'button',
+      {
+        class: `category cx-entry${state.view === 'currency' ? ' active' : ''}`,
+        id: 'currency-view',
+        title: 'Every item sold on the Currency Exchange: its tier and value, and auto-tiering by value',
+        onclick: () => {
+          state.view = 'currency';
+          state.blockId = undefined;
+          renderAll();
+        },
+      },
+      uiIcon('coin', 18),
+      h('span', { class: 'category-name' }, 'Currency'),
+      h('span', { class: 'category-count' }, String(marketCount() ?? '')),
+    ),
+  );
+  if (ttsAvailable()) {
+    const counts = ttsCounts();
+    nav.append(
+      h('div', { class: 'category-group' }, 'Sounds'),
+      h(
+        'button',
+        {
+          class: `category tts-entry${state.view === 'tts' ? ' active' : ''}`,
+          id: 'tts-view',
+          onclick: () => {
+            state.view = 'tts';
+            renderAll({ inspector: false });
+          },
+        },
+        uiIcon('sound', 18),
+        h('span', { class: 'category-name' }, 'Spoken names'),
+        h(
+          'span',
+          { class: 'category-count', title: `${state.tts.clips.length} clips, ${counts.spoken} items say their name` },
+          ttsOn() ? `${counts.spoken}/${state.tts.clips.length}` : 'off',
+        ),
+      ),
+    );
+  }
+  const q = $<HTMLInputElement>('category-filter').value.trim().toLowerCase();
+  // The lists' filter box only shows with the detailed lists.
+  const listsOpen = !groups.length || state.showLists || !!q || state.view === 'tiers';
+  nav.closest('.sidebar')?.classList.toggle('lists-open', listsOpen);
+  // With parent tiers, the detailed lists fold away unless asked for (or searched).
+  if (groups.length) {
+    const open = listsOpen;
+    nav.append(
+      h(
+        'button',
+        {
+          class: `category-group lists-toggle${open ? ' open' : ''}`,
+          id: 'lists-toggle',
+          title: open ? 'Hide the detailed tier lists' : 'Show every tier list (currency, omens, essences…)',
+          onclick: () => {
+            state.showLists = !open;
+            localStorage.setItem('fd.showLists', state.showLists ? '1' : '0');
+            if (!state.showLists && state.view === 'tiers') state.view = 'parent';
+            renderAll({ inspector: false });
+          },
+        },
+        uiIcon('list', 16),
+        h('span', { class: 'category-name' }, 'Detailed tier lists'),
+        h('span', { class: 'lists-caret' }, open ? '▾' : '▸'),
+      ),
+    );
+    if (!open) return;
+  }
+  const all = categories(state.doc).filter((c) => !q || c.label.toLowerCase().includes(q));
+  const currency = all.filter((c) => isCurrencyLike(c.key));
+  const rest = all.filter((c) => !isCurrencyLike(c.key));
+  const sections: [string, TierCategory[]][] = currency.length && rest.length
+    ? [['Currency & stackables', currency], ['Everything else', rest]]
+    : [['', all]];
+  for (const [title, cats] of sections) {
+    if (title) nav.append(h('div', { class: 'category-group' }, title));
+    for (const cat of cats) renderCategory(nav, cat);
+  }
+}
+
+/**
+ * The rules of a tier that a whole-tier switch may touch: the ones that are
+ * on, and switched-off ones that name items. A switched-off rule that names
+ * nothing (NeverSink keeps empty tiers like that) would catch every item
+ * once on, so it stays off.
+ */
+function liveRules(rules: FilterBlock[]): FilterBlock[] {
+  return rules.filter((b) => b.enabled || baseTypes(b).length > 0);
+}
+
+/** How many of a parent tier's live rules show an item. */
+function tierShown(group: ParentTierGroup): number {
+  return liveRules(group.rules).filter((b) => b.enabled && b.visibility !== 'Hide').length;
+}
+
+/** Sets a whole tier to Show, Minimal or Hide, as one undo step. */
+function setTierVisibility(rules: FilterBlock[], visibility: Visibility): number {
+  const ids = new Set(liveRules(rules).filter((b) => b.enabled || visibility !== 'Hide').map((b) => b.id));
+  edit((doc) => {
+    for (const b of blocks(doc)) {
+      if (!ids.has(b.id)) continue;
+      b.enabled = true;
+      setVisibility(b, visibility);
+    }
+  });
+  return ids.size;
+}
+
+/** Hides or shows a whole tier in one click, in every tier list. */
+function setTierShown(group: ParentTierGroup, show: boolean): void {
+  const n = setTierVisibility(group.rules, show ? 'Show' : 'Hide');
+  status(`${group.label} ${show ? 'shown' : 'hidden'}: ${n} rule${n === 1 ? '' : 's'}.`);
+}
+
+function tierEye(group: ParentTierGroup): HTMLElement {
+  const shown = tierShown(group);
+  const total = liveRules(group.rules).length;
+  const state_ = shown === 0 ? 'hidden' : shown < total ? 'part' : 'shown';
+  return h(
+    'button',
+    {
+      class: `tier-eye ${state_}`,
+      'data-tier': group.key,
+      'aria-pressed': shown === 0 ? 'true' : 'false',
+      title:
+        shown === 0
+          ? `${group.label} is hidden. Click to show it.`
+          : `${group.label}: ${shown} of ${total} rules show. Click to hide the whole tier.`,
+      onclick: () => setTierShown(group, shown === 0),
+    },
+    uiIcon(shown === 0 ? 'eyeOff' : 'eye', 16),
+  );
+}
+
+function renderCategory(nav: HTMLElement, cat: TierCategory): void {
+  const named = cat.tiers.reduce((n, b) => n + baseTypes(b).length, 0);
+  nav.append(
+    h(
+      'button',
+      {
+        class: `category${cat.key === state.categoryKey && state.view === 'tiers' ? ' active' : ''}`,
+        'data-key': cat.key,
+        onclick: () => {
+          state.categoryKey = cat.key;
+          state.view = 'tiers';
+          state.blockId = undefined;
+          renderAll();
+        },
+      },
+      h('span', { class: 'category-name' }, cat.label),
+      h('span', { class: 'category-count', title: `${cat.tiers.length} rules, ${named} named items · $type->${cat.key}` }, String(cat.tiers.length)),
+    ),
+  );
+}
+
+function renderSearch(): void {
+  const box = $('search-results');
+  box.replaceChildren();
+  const q = $<HTMLInputElement>('search').value;
+  if (!q.trim()) return;
+  const results = searchCatalog(state.catalog, q, 40);
+  if (!results.length) {
+    box.append(h('div', { class: 'empty small' }, 'No item matches that name.'));
+    return;
+  }
+  for (const item of results) {
+    const placement = state.doc ? placeItem(state.doc, item.name) : undefined;
+    const block = placement?.block;
+    const style = block ? readStyle(block) : {};
+    box.append(
+      h(
+        'button',
+        {
+          class: `result${state.item === item.name ? ' active' : ''}`,
+          onclick: () => openItem(item.name),
+        },
+        icon(item.name),
+        h('span', { class: 'result-text' }, h('span', { class: 'result-name' }, item.name), h('span', { class: 'result-cat' }, item.category)),
+        block
+          ? h('span', { class: 'result-tier' }, itemLabel(style, tierShort(block), effectiveVisibility(block), 0.32))
+          : h('span', { class: 'result-tier none', title: 'No rule names this item' }, '—'),
+      ),
+    );
+  }
+}
+
+function currentCategory(): TierCategory | undefined {
+  return state.doc ? categories(state.doc).find((c) => c.key === state.categoryKey) : undefined;
+}
+
+function renderTiers(): void {
+  const main = $('tiers');
+  main.replaceChildren();
+  if (!state.doc) {
+    main.append(
+      h(
+        'div',
+        { class: 'welcome' },
+        h('span', { class: 'head-icon big' }, uiIcon('file', 40)),
+        h('h1', {}, 'Open a loot filter'),
+        h('p', {}, 'Pick one of your filters at the top, or use Open… to load any .filter file. Then search for an item to see its tier, drag items between tiers, and restyle any tier.'),
+      ),
+    );
+    return;
+  }
+  if (state.view === 'tts' && ttsAvailable()) {
+    renderTtsView(main);
+    return;
+  }
+  if (state.view === 'item' && state.item) {
+    renderItemView(main, state.item);
+    return;
+  }
+  if (state.view === 'build') {
+    renderBuildView(main, { doc: state.doc, edit: (change) => edit(change), save: async () => void (await save()), status });
+    return;
+  }
+  if (state.view === 'currency') {
+    renderCurrencyView(main, currencyHost);
+    return;
+  }
+  if (state.view === 'chase') {
+    main.append(
+      h(
+        'div',
+        { class: 'bx bx-chase' },
+        h('div', { class: 'tiers-head' }, h('span', { class: 'head-icon' }, uiIcon('target', 22)), h('h1', {}, 'Chase bases')),
+        h('section', { class: 'bx-card' }, chaseCard({ doc: () => state.doc, edit: (change) => edit(change), status })),
+      ),
+    );
+    return;
+  }
+  const group = state.view === 'parent' ? currentGroup() : undefined;
+  if (group) {
+    renderParentView(main, group);
+    return;
+  }
+  const cat = currentCategory();
+  if (!cat) return;
+  main.append(
+    h(
+      'div',
+      { class: 'tiers-head' },
+      h('span', { class: 'head-icon' }, uiIcon('list', 22)),
+      h('h1', {}, cat.label),
+      h('span', { class: 'muted', title: 'Drag an item onto another tier to move it' }, `${cat.tiers.length} rules`),
+      newRuleButton(cat.key),
+    ),
+  );
+  for (const block of cat.tiers) main.append(tierCard(block));
+}
+
+/**
+ * One parent tier: its tier-wide overrides on top, then its rules from every
+ * tier list, grouped by list.
+ */
+function renderParentView(main: HTMLElement, group: ParentTierGroup): void {
+  main.append(
+    h(
+      'div',
+      { class: 'tiers-head' },
+      h('span', { class: `head-icon tier-${group.key}` }, h('span', { class: 'tier-letter' }, group.key.toUpperCase())),
+      h('h1', {}, group.label),
+      h('span', { class: 'muted' }, `${group.rules.length} rules across ${group.lists.length} tier lists · ${items(group.items)}`),
+      newRuleButton(group.lists[0], group.key),
+    ),
+    overridesPanel(group),
+  );
+  for (const list of group.lists) {
+    main.append(h('h3', { class: 'list-head', title: `$type->${list}` }, categoryLabel(list)));
+    for (const block of group.rules) if (categoryKey(block) === list) main.append(tierCard(block));
+  }
+}
+
+/** The value every rule shares, or undefined when they differ. */
+function shared<T>(values: T[], key: (v: T) => string = (v) => JSON.stringify(v ?? null)): { mixed: boolean; value: T | undefined } {
+  const first = values[0];
+  const mixed = values.some((v) => key(v) !== key(first as T));
+  return { mixed, value: mixed ? undefined : first };
+}
+
+/**
+ * Tier-wide overrides: each control rewrites that one setting on every rule
+ * of the parent tier, as a single undo step. Spoken names are a switch kept
+ * with the designer's settings, not in the filter.
+ */
+function overridesPanel(group: ParentTierGroup): HTMLElement {
+  const rules = group.rules;
+  const ids = new Set(rules.map((b) => b.id));
+  const styles = rules.map(readStyle);
+  const panel = h('section', { class: 'overrides', id: 'tier-overrides', 'data-tier': group.key });
+  panel.append(h('div', { class: 'overrides-head' }, h('h2', {}, `Whole ${group.label}`), h('span', { class: 'muted', title: 'Each change here rewrites that setting on every rule below' }, `${rules.length} rules`)));
+  const grid = h('div', { class: 'overrides-grid' });
+  panel.append(grid);
+  const field = (label: string, ...controls: (HTMLElement | null)[]) =>
+    grid.append(h('div', { class: 'override' }, h('div', { class: 'field-label' }, label), h('div', { class: 'row' }, ...controls)));
+
+  /** Edits every rule of the tier; `key` folds a slider drag into one undo step. */
+  const each = (change: (b: FilterBlock, i: number) => void, key?: string) =>
+    edit(
+      (doc) => {
+        let i = 0;
+        for (const b of blocks(doc)) if (ids.has(b.id)) change(b, i++);
+      },
+      key ? `tier:${group.key}:${key}` : undefined,
+      { inspector: !key },
+    );
+
+  // Spoken names
+  if (ttsAvailable()) {
+    const on = !offTiers().has(group.key);
+    const plan = ttsPlan().plan;
+    const here = plan.filter((e) => e.rules.some((r) => ids.has(r.id)));
+    const speaking = here.filter((e) => e.status === 'spoken').length;
+    const input = h('input', { type: 'checkbox', id: 'tier-tts-toggle', checked: on, disabled: !ttsOn() });
+    input.addEventListener('change', () => void setTierTts(group.key, input.checked));
+    field(
+      'Spoken names',
+      h('label', { class: 'switch' }, input, h('span', { class: 'slider' })),
+      h(
+        'span',
+        { class: 'muted', id: 'tier-tts-note' },
+        !ttsOn()
+          ? 'Off for this whole filter'
+          : on
+            ? `${items(speaking)} say their name`
+            : `Off: ${items(here.length)} keep the tier sound`,
+      ),
+    );
+  }
+
+  // Visibility
+  const vis = shared(liveRules(rules).map(effectiveVisibility));
+  field(
+    'Visibility',
+    h(
+      'div',
+      { class: 'segmented', id: 'tier-visibility' },
+      ...(['Show', 'Minimal', 'Hide'] as const).map((v) =>
+        h(
+          'button',
+          {
+            class: vis.value === v ? 'active' : '',
+            onclick: () => setTierVisibility(rules, v),
+          },
+          v,
+        ),
+      ),
+    ),
+    vis.mixed ? h('span', { class: 'mixed' }, 'mixed') : null,
+  );
+
+  // Font size
+  const size = shared(styles.map((st) => st.fontSize));
+  const sizeRange = h('input', { type: 'range', id: 'tier-font-size', min: FONT_SIZE_MIN, max: FONT_SIZE_MAX, value: size.value ?? 40 });
+  const sizeValue = h('span', { class: 'value' }, size.mixed ? 'mixed' : size.value === undefined ? 'default' : String(size.value));
+  sizeRange.addEventListener('input', () => {
+    sizeValue.textContent = sizeRange.value;
+    each((b) => applyStyle(b, { fontSize: Number(sizeRange.value) }), 'fontSize');
+  });
+  field('Font size', sizeRange, sizeValue);
+
+  // Alert sound
+  const sounds = styles.map((st) => st.alertSound);
+  const snd = shared(sounds, (v) => (v === undefined ? '' : v === 'none' ? 'None' : v.id));
+  const sndSelect = optionSelect(
+    'tier-sound',
+    ['', 'None', ...ALERT_SOUND_IDS.map(String)],
+    snd.mixed ? '' : snd.value === undefined ? '' : snd.value === 'none' ? 'None' : snd.value.id,
+    { '': snd.mixed ? 'Mixed (keep)' : 'Not set', None: 'Silent' },
+  );
+  const firstVolume = sounds.find((v) => v && v !== 'none') as { volume?: number } | undefined;
+  const volume = h('input', { type: 'range', id: 'tier-volume', min: 0, max: 300, value: firstVolume?.volume ?? 300, title: 'Volume' });
+  const volumeValue = h('span', { class: 'value' }, volume.value);
+  sndSelect.addEventListener('change', () => {
+    const v = sndSelect.value;
+    if (v === '') return;
+    each((b) => {
+      const old = readStyle(b).alertSound;
+      const keep = old && old !== 'none' ? old : undefined;
+      applyStyle(b, { alertSound: v === 'None' ? 'none' : { id: v, volume: keep?.volume ?? Number(volume.value), positional: keep?.positional } });
+    });
+    if (/^\d+$/.test(v)) playAlert(v, Number(volume.value));
+  });
+  volume.addEventListener('input', () => {
+    volumeValue.textContent = volume.value;
+    each((b) => {
+      const old = readStyle(b).alertSound;
+      if (old && old !== 'none') applyStyle(b, { alertSound: { ...old, volume: Number(volume.value) } });
+    }, 'volume');
+  });
+  field('Alert sound', sndSelect, h('button', {
+    class: 'btn ghost icon',
+    title: 'Preview',
+    onclick: () => /^\d+$/.test(sndSelect.value) && playAlert(sndSelect.value, Number(volume.value)),
+  }, '▶'));
+  field('Alert volume', volume, volumeValue);
+
+  // Light beam
+  const effects = styles.map((st) => st.effect);
+  const fx = shared(effects, (v) => (v === undefined ? '' : v === 'none' ? 'None' : v.color));
+  const beamSelect = optionSelect('tier-beam', ['', 'None', ...EFFECT_COLORS], fx.mixed || fx.value === undefined ? '' : fx.value === 'none' ? 'None' : fx.value.color, {
+    '': fx.mixed ? 'Mixed (keep)' : 'Not set',
+    None: 'No beam',
+  });
+  beamSelect.addEventListener('change', () => {
+    const v = beamSelect.value;
+    if (v === '') return;
+    each((b) => {
+      const old = readStyle(b).effect;
+      applyStyle(b, { effect: v === 'None' ? 'none' : { color: v, temp: !!old && old !== 'none' && old.temp } });
+    });
+  });
+  field('Light beam', beamSelect);
+
+  // Minimap icon
+  const icons = styles.map((st) => st.minimapIcon);
+  const mm = shared(icons, (v) => (v === undefined ? '' : v === 'none' ? 'None' : v.color));
+  const mmSelect = optionSelect('tier-minimap', ['', 'None', ...EFFECT_COLORS], mm.mixed || mm.value === undefined ? '' : mm.value === 'none' ? 'None' : mm.value.color, {
+    '': mm.mixed ? 'Mixed (keep)' : 'Not set',
+    None: 'No icon',
+  });
+  mmSelect.addEventListener('change', () => {
+    const v = mmSelect.value;
+    if (v === '') return;
+    each((b) => {
+      const old = readStyle(b).minimapIcon;
+      const keep = old && old !== 'none' ? old : { shape: 'Star', size: 1 };
+      applyStyle(b, { minimapIcon: v === 'None' ? 'none' : { color: v, shape: keep.shape, size: keep.size } });
+    });
+  });
+  field('Minimap icon colour', mmSelect);
+
+  // Copy one rule's whole look onto the tier
+  if (rules.length > 1) {
+    const from = h('select', { id: 'tier-copy-style' }, h('option', { value: '' }, 'Pick a rule…'));
+    for (const b of rules) from.append(h('option', { value: b.id }, tierShort(b)));
+    from.addEventListener('change', () => {
+      const src = rules.find((b) => b.id === Number(from.value));
+      if (!src) return;
+      const st = readStyle(src);
+      const keys: (keyof FilterStyle)[] = ['fontSize', 'textColor', 'borderColor', 'backgroundColor', 'alertSound', 'customSound', 'effect', 'minimapIcon', 'dropSound'];
+      each((b) => applyStyle(b, Object.fromEntries(keys.map((k) => [k, st[k]]))));
+      status(`Every ${group.label} rule now looks like ${tierShort(src)}.`);
+    });
+    field('Same look for all', from);
+  }
+  return panel;
+}
+
+// ---------------------------------------------------------------------------
+// Rule builder: make your own rule inside a tier list without writing filter syntax
+
+function newRuleButton(listKey: string | undefined, parent?: ParentTier): HTMLElement {
+  return h(
+    'button',
+    {
+      class: 'btn small new-rule',
+      id: 'new-rule',
+      title: 'Make your own rule in this tier list: pick items and conditions, then style it',
+      onclick: () => openRuleBuilder({ listKey, parent }),
+    },
+    '+ New rule',
+  );
+}
+
+/**
+ * Applies a change that adds or removes rules, then re-reads the filter so
+ * every rule gets a fresh id in file order (ids also decide which rule comes first).
+ */
+function editStructure(change: (doc: FilterDocument) => void): boolean {
+  const doc = state.doc;
+  if (!doc) return false;
+  const before = serializeFilter(doc);
+  change(doc);
+  const after = serializeFilter(doc);
+  if (before === after) return false;
+  state.doc = parseFilter(after);
+  state.version++;
+  state.undo.push(before);
+  state.redo = [];
+  state.lastEditKey = undefined;
+  return true;
+}
+
+interface BuilderOptions {
+  listKey?: string;
+  /** Prefill: items and classes to match. */
+  items?: string[];
+  classes?: string[];
+  /** Prefill: the rule to sit above and the rule to look like. */
+  aboveId?: number;
+  lookId?: number;
+  parent?: ParentTier;
+  /** A custom rule to edit instead of making a new one. */
+  editing?: FilterBlock;
+}
+
+function openRuleBuilder(options: BuilderOptions): void {
+  const doc = state.doc;
+  if (!doc) return;
+  document.getElementById('rule-builder')?.remove();
+  const editing = options.editing;
+  const spec: RuleSpec = editing
+    ? readRuleSpec(editing)
+    : {
+        name: '',
+        type: options.listKey,
+        parent: options.parent,
+        visibility: 'Show',
+        items: [...(options.items ?? [])],
+        classes: [...(options.classes ?? [])],
+        rarity: [],
+      };
+  const cats = categories(doc);
+  const listOf = (key: string | undefined) => cats.find((c) => c.key === key)?.tiers.filter((b) => b !== editing) ?? [];
+
+  const dialog = h('dialog', { id: 'rule-builder', class: 'rule-builder' });
+  const form = h('form', { method: 'dialog' });
+  dialog.append(form);
+  const row = (label: string, ...controls: (HTMLElement | string | null)[]) =>
+    h('label', { class: 'rb-row' }, h('span', { class: 'field-label' }, label), h('span', { class: 'rb-controls' }, ...controls));
+
+  // Name
+  const name = h('input', { type: 'text', id: 'rb-name', value: spec.name, placeholder: 'e.g. Rattling Sceptres for crafting' });
+
+  // Tier list, parent tier, place above, look
+  const list = h('select', { id: 'rb-list' }, h('option', { value: '' }, 'No tier list (shows under Other rules)'));
+  for (const c of cats) if (!c.key.startsWith('class:') && c.key !== 'other') list.append(h('option', { value: c.key, selected: c.key === spec.type }, c.label));
+  const parent = h('select', { id: 'rb-parent' }, h('option', { value: '' }, 'None'));
+  for (const t of PARENT_TIERS) parent.append(h('option', { value: t, selected: t === spec.parent }, PARENT_TIER_NAMES[t]));
+  const above = h('select', { id: 'rb-above' });
+  const look = h('select', { id: 'rb-look' });
+  const fillPlacement = () => {
+    const rules = listOf(list.value || undefined);
+    const fallback = rules.length ? rules : blocks(doc).filter((b) => b !== editing);
+    above.replaceChildren(h('option', { value: '' }, 'The bottom of the filter'));
+    look.replaceChildren(h('option', { value: '' }, 'Plain (style it afterwards)'));
+    const selected = selectedBlock();
+    for (const b of fallback) {
+      const label = `${tierLabel(b)}${b.enabled ? '' : ' (off)'}`;
+      above.append(h('option', { value: b.id, selected: b === selected }, label));
+      look.append(h('option', { value: b.id, selected: b === selected }, label));
+    }
+    if (!fallback.includes(selected!) && fallback[0]) {
+      above.value = String(fallback[0].id);
+      look.value = String(fallback[0].id);
+    }
+  };
+  list.addEventListener('change', fillPlacement);
+  fillPlacement();
+  if (options.aboveId !== undefined && above.querySelector(`option[value="${options.aboveId}"]`)) above.value = String(options.aboveId);
+  if (options.lookId !== undefined && look.querySelector(`option[value="${options.lookId}"]`)) look.value = String(options.lookId);
+
+  // Visibility
+  let visibility = spec.visibility;
+  const vis = h(
+    'div',
+    { class: 'segmented', id: 'rb-visibility' },
+    ...(['Show', 'Minimal', 'Hide'] as const).map((v) =>
+      h('button', {
+        type: 'button',
+        class: v === visibility ? 'active' : '',
+        onclick: (e: Event) => {
+          visibility = v;
+          vis.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === e.currentTarget));
+        },
+      }, v),
+    ),
+  );
+
+  // Items and classes: type a name, pick it from the list, Enter adds it.
+  const chipPicker = (id: string, values: string[], options: string[], placeholder: string) => {
+    const box = h('div', { class: 'rb-chips', id });
+    const datalist = h('datalist', { id: `${id}-list` }, ...options.map((o) => h('option', { value: o })));
+    const input = h('input', { type: 'text', list: `${id}-list`, placeholder, id: `${id}-input` });
+    const draw = () => {
+      box.replaceChildren(
+        ...values.map((v) =>
+          h('span', { class: 'chip rb-chip' }, h('span', { class: 'chip-name' }, v), h('button', {
+            type: 'button',
+            class: 'rb-remove',
+            title: `Remove ${v}`,
+            onclick: () => {
+              values.splice(values.indexOf(v), 1);
+              draw();
+            },
+          }, '×')),
+        ),
+        input,
+        datalist,
+      );
+    };
+    const add = () => {
+      const v = input.value.trim();
+      if (!v) return;
+      const match = options.find((o) => o.toLowerCase() === v.toLowerCase()) ?? v;
+      if (!values.includes(match)) values.push(match);
+      input.value = '';
+      draw();
+      input.focus();
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        add();
+      }
+    });
+    // Picking from the suggestions fires "change" without Enter.
+    input.addEventListener('change', () => {
+      if (options.some((o) => o === input.value)) add();
+    });
+    draw();
+    return box;
+  };
+  const itemNames = [...new Set(state.catalog.map((i) => i.name))];
+  const itemsBox = chipPicker('rb-items', spec.items, itemNames, 'Type an item name…');
+  const classBox = chipPicker('rb-classes', spec.classes, filterClasses(doc), 'Any class');
+
+  // Rarity
+  const rarity = h('span', { class: 'rb-rarity', id: 'rb-rarity' }, ...RARITIES.map((r) => {
+    const cb = h('input', { type: 'checkbox', value: r, checked: spec.rarity.includes(r) });
+    return h('label', { class: 'check' }, cb, r);
+  }));
+
+  // Numbers: blank means "any".
+  const num = (id: string, value: number | undefined, max: number) =>
+    h('input', { type: 'number', id, min: 0, max, value: value ?? '', placeholder: 'any', class: 'rb-num' });
+  const quality = num('rb-quality', spec.quality, 30);
+  const sockets = num('rb-sockets', spec.sockets, 6);
+  const itemLevel = num('rb-ilvl', spec.itemLevel, 100);
+  const areaLevel = num('rb-alvl', spec.areaLevel, 100);
+  const stack = num('rb-stack', spec.stackSize, 100000);
+  const corrupted = optionSelect('rb-corrupted', ['', 'yes', 'no'], spec.corrupted === undefined ? '' : spec.corrupted ? 'yes' : 'no', {
+    '': 'Either',
+    yes: 'Only corrupted',
+    no: 'Not corrupted',
+  });
+
+  const error = h('div', { class: 'rb-error', id: 'rb-error' });
+  const save = h('button', { type: 'submit', class: 'btn primary', id: 'rb-save' }, editing ? 'Save rule' : 'Add rule');
+  const cancel = h('button', { type: 'button', class: 'btn', onclick: () => dialog.close() }, 'Cancel');
+
+  form.append(
+    h('h2', {}, editing ? 'Edit your rule' : 'New rule'),
+    h('div', { class: 'muted rb-intro' }, 'Items matching every condition get this look. It sits above the rule you pick, so it wins.'),
+    row('Name', name),
+    h('div', { class: 'rb-section' }, 'Which items'),
+    row('Items', itemsBox),
+    row('Item class', classBox),
+    row('Rarity', rarity),
+    h(
+      'div',
+      { class: 'rb-grid' },
+      row('Min quality', quality),
+      row('Min sockets', sockets),
+      row('Min item level', itemLevel),
+      row('Min area level', areaLevel),
+      row('Min stack size', stack),
+      row('Corrupted', corrupted),
+    ),
+    h('div', { class: 'rb-section' }, 'Where and how'),
+    row('Tier list', list),
+    row('Parent tier', parent),
+    ...(editing ? [] : [row('Place it above', above), row('Look like', look)]),
+    row('Visibility', vis),
+    error,
+    h('div', { class: 'rb-buttons' }, cancel, save),
+  );
+
+  const read = (): RuleSpec => {
+    const n = (el: HTMLInputElement) => (el.value === '' ? undefined : Math.max(0, Math.round(Number(el.value))));
+    return {
+      name: name.value.trim(),
+      type: list.value || undefined,
+      parent: (parent.value || undefined) as ParentTier | undefined,
+      visibility,
+      items: spec.items,
+      classes: spec.classes,
+      rarity: [...rarity.querySelectorAll('input')].filter((c) => c.checked).map((c) => c.value),
+      quality: n(quality),
+      sockets: n(sockets),
+      itemLevel: n(itemLevel),
+      areaLevel: n(areaLevel),
+      stackSize: n(stack),
+      corrupted: corrupted.value === '' ? undefined : corrupted.value === 'yes',
+    };
+  };
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const next = read();
+    try {
+      let tier: string | undefined;
+      if (editing) {
+        const id = editing.id;
+        editStructure((d) => updateCustomRule(blocks(d).find((b) => b.id === id)!, next));
+        tier = editing.tier;
+      } else {
+        editStructure((d) => {
+          const all = blocks(d);
+          const before = all.find((b) => b.id === Number(above.value));
+          const lookOf = all.find((b) => b.id === Number(look.value));
+          tier = addCustomRule(d, next, before, lookOf);
+        });
+      }
+      const made = blocks(state.doc!).find((b) => b.tier === tier);
+      dialog.close();
+      if (made) {
+        state.blockId = made.id;
+        state.categoryKey = categoryKey(made);
+        if (state.view !== 'item') state.item = undefined;
+        // Show it where it now lives: its parent tier in the simple view, else its tier list.
+        const p = parentTierOf(made);
+        if (state.view === 'item') {
+          // Stay on the item: the new rule now heads its list.
+        } else if (p && state.view !== 'tiers') {
+          state.view = 'parent';
+          state.parentTier = p;
+        } else {
+          state.view = 'tiers';
+        }
+      }
+      renderAll();
+      document.querySelector(`[data-block="${state.blockId}"]`)?.scrollIntoView({ block: 'nearest' });
+      status(editing ? `Updated "${tierLabel(made!)}".` : `Added "${tierLabel(made!)}". Style it on the right; Save writes it into the filter.`);
+    } catch (err) {
+      error.textContent = (err as Error).message;
+    }
+  });
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  name.focus();
+}
+
+function deleteRule(block: FilterBlock): void {
+  const id = block.id;
+  const label = tierLabel(block);
+  editStructure((d) => deleteCustomRule(d, blocks(d).find((b) => b.id === id)!));
+  state.blockId = undefined;
+  renderAll();
+  status(`Deleted "${label}". Undo brings it back.`);
+}
+
+// ---------------------------------------------------------------------------
+// Item view: every rule an item can land on
+
+const AREAS = { maps: [65, 83], campaign: [1, 64], any: undefined } as const;
+
+function openItem(name: string): void {
+  state.view = 'item';
+  selectItem(name);
+}
+
+function currentItemClass(name: string): string | undefined {
+  if (state.itemView.classFor !== name) {
+    state.itemView.classFor = name;
+    state.itemView.itemClass = state.doc ? itemClassOf(state.doc, name) : undefined;
+  }
+  return state.itemView.itemClass;
+}
+
+function segmented<T extends string>(id: string, options: [T, string][], value: T, change: (v: T) => void): HTMLElement {
+  return h(
+    'div',
+    { class: 'segmented small', id },
+    ...options.map(([v, label]) => h('button', { class: v === value ? 'active' : '', 'data-value': v, onclick: () => change(v) }, label)),
+  );
+}
+
+function renderItemView(main: HTMLElement, name: string): void {
+  const doc = state.doc!;
+  const view = state.itemView;
+  const itemClass = currentItemClass(name);
+  const area = AREAS[view.area];
+  const rules = itemRules(doc, name, {
+    itemClass,
+    rarity: view.rarity || undefined,
+    area: area ? [area[0], area[1]] : undefined,
+  });
+  const general = rules.filter((r) => !r.specific).length;
+  const shown = view.showGeneral ? rules : rules.filter((r) => r.specific);
+  const end = rules.find((r) => r.match === 'always' && !r.continues);
+  const first = rules.find((r) => !r.continues) ?? rules[0];
+  const named = rules.find((r) => r.named && !r.continues);
+
+  const classSelect = h('select', { id: 'item-class', title: 'The item class decides which general rules can catch it' }, h('option', { value: '' }, 'Class unknown'));
+  for (const c of filterClasses(doc)) classSelect.append(h('option', { value: c, selected: c === itemClass }, c));
+  classSelect.addEventListener('change', () => {
+    view.itemClass = classSelect.value || undefined;
+    renderTiers();
+  });
+
+  main.append(
+    h(
+      'div',
+      { class: 'tiers-head item-head-main' },
+      icon(name),
+      h('h1', {}, name),
+      classSelect,
+      h(
+        'button',
+        {
+          class: 'btn small new-rule',
+          id: 'item-new-rule',
+          title: `Make a rule just for ${name}, above every rule below`,
+          onclick: () =>
+            openRuleBuilder({
+              listKey: (first?.block.type ?? undefined),
+              items: [name],
+              classes: itemClass ? [itemClass] : [],
+              aboveId: first?.block.id,
+              lookId: (named ?? first)?.block.id,
+            }),
+        },
+        '+ New rule for this item',
+      ),
+    ),
+    h(
+      'div',
+      { class: 'item-filters' },
+      segmented<ItemRarity | ''>('item-rarity', [['', 'Any rarity'], ['Normal', 'Normal'], ['Magic', 'Magic'], ['Rare', 'Rare'], ['Unique', 'Unique']], view.rarity, (v) => {
+        view.rarity = v;
+        renderTiers();
+      }),
+      segmented<'maps' | 'campaign' | 'any'>('item-area', [['maps', 'In maps'], ['campaign', 'Campaign'], ['any', 'Anywhere']], view.area, (v) => {
+        view.area = v;
+        renderTiers();
+      }),
+      h(
+        'label',
+        { class: 'check general-toggle', title: 'Rules that can also catch it but aren\'t about this item: by class, rarity, quality, sockets, mod tier, or long lists of bases' },
+        (() => {
+          const cb = h('input', { type: 'checkbox', id: 'item-general', checked: view.showGeneral });
+          cb.addEventListener('change', () => {
+            view.showGeneral = cb.checked;
+            localStorage.setItem('fd.showGeneral', cb.checked ? '1' : '0');
+            renderTiers();
+          });
+          return cb;
+        })(),
+        `General rules (${general})`,
+      ),
+    ),
+    h(
+      'div',
+      { class: 'item-summary', id: 'item-summary' },
+      !rules.length
+        ? 'No rule can catch it here: the game shows it plainly.'
+        : shown.length
+          ? `${shown.length} rule${shown.length === 1 ? '' : 's'}${view.showGeneral ? '' : ' for this item'}, top to bottom. The first one that fits wins.`
+          : 'No rule is just for this item. Add one with "+ New rule for this item", or tick General rules to see what catches it now.',
+      !view.showGeneral || end ? '' : ' None is certain, so it may fall through to the game default.',
+    ),
+  );
+  const list = h('div', { class: 'item-rules', id: 'item-rules' });
+  for (const rule of shown) list.append(itemRuleRow(name, rule));
+  main.append(list);
+}
+
+function itemRuleRow(name: string, rule: ItemRule): HTMLElement {
+  const b = rule.block;
+  const vis = effectiveVisibility(b);
+  const row = h(
+    'div',
+    {
+      class: `item-rule${b.id === state.blockId ? ' selected' : ''}${rule.match === 'always' ? ' always' : ''}${rule.continues ? ' continues' : ''}`,
+      'data-block': b.id,
+      onclick: () => {
+        state.blockId = b.id;
+        state.categoryKey = categoryKey(b);
+        renderAll();
+      },
+    },
+    h('div', { class: 'item-rule-look' }, itemLabel(readStyle(b), name, vis, 0.3)),
+    h(
+      'div',
+      { class: 'item-rule-text' },
+      h('div', { class: 'item-rule-name', title: tierTag(b) }, tierLabel(b), h('span', { class: 'item-rule-list' }, categoryLabel(categoryKey(b)))),
+      h(
+        'div',
+        { class: 'cond-chips' },
+        ...(rule.match === 'always' ? [h('span', { class: 'cond-chip sure' }, rule.continues ? 'always adds this look' : 'always catches it')] : []),
+        ...rule.conditions.map((c) => h('span', { class: 'cond-chip' }, c)),
+        ...(rule.continues && rule.match !== 'always' ? [h('span', { class: 'cond-chip keeps', title: 'Adds its look, then the game keeps looking for a rule' }, 'adds look, keeps going')] : []),
+        ...(rule.named && !rule.specific ? [h('span', { class: 'cond-chip named', title: 'Named among many bases' }, 'in its base list')] : []),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'item-rule-actions' },
+      h('span', { class: `vis vis-${vis.toLowerCase()}` }, vis),
+      h('button', {
+        class: 'btn ghost small',
+        title: 'Open this rule in its tier list',
+        onclick: (e: Event) => {
+          e.stopPropagation();
+          state.blockId = b.id;
+          state.categoryKey = categoryKey(b);
+          const p = parentTierOf(b);
+          if (p && !state.showLists) {
+            state.view = 'parent';
+            state.parentTier = p;
+          } else {
+            state.view = 'tiers';
+          }
+          renderAll();
+          document.querySelector(`.tier[data-block="${b.id}"]`)?.scrollIntoView({ block: 'nearest' });
+        },
+      }, 'Go to'),
+      h('button', {
+        class: 'btn ghost small',
+        title: `New rule for ${name}, just above this one`,
+        onclick: (e: Event) => {
+          e.stopPropagation();
+          openRuleBuilder({
+            listKey: b.type,
+            items: [name],
+            classes: state.itemView.itemClass ? [state.itemView.itemClass] : [],
+            aboveId: b.id,
+            lookId: b.id,
+          });
+        },
+      }, '+ Rule above'),
+    ),
+  );
+  return row;
+}
+
+const TTS_GROUPS: { status: TtsStatus | 'unknown'; title: string; hint: string }[] = [
+  { status: 'spoken', title: 'Saying their name', hint: 'The clip plays instead of the tier\'s alert sound. Switch one off to keep its tier sound.' },
+  { status: 'muted', title: 'Switched off', hint: 'These keep their tier\'s alert sound.' },
+  { status: 'tierOff', title: 'Tier switched off', hint: 'Spoken names are off for their tier (S, A…), so they keep its alert sound. Switch the tier back on in its tier view.' },
+  { status: 'quiet', title: 'On a silent tier', hint: 'Their tier plays no alert sound, so they stay quiet. Move one to a louder tier to hear its name.' },
+  { status: 'hidden', title: 'Hidden by the filter', hint: 'Hidden items make no sound.' },
+  { status: 'unlisted', title: 'Not named by any rule', hint: 'A general rule (by class) shows these, so they keep its sound. Move one into a tier to give it its name.' },
+  { status: 'unknown', title: 'No item by this name', hint: 'No item in this filter or on the trade site has this name (an item from an older league, or a typo in the file name).' },
+];
+
+/** Every clip in the filter folder, the item it names and whether it plays. */
+function renderTtsView(main: HTMLElement): void {
+  const { plan } = ttsPlan();
+  const on = ttsOn();
+  const known = new Map(state.tts.clips.map((c) => [c.item, c.known]));
+  const counts = ttsCounts();
+  main.append(
+    h(
+      'div',
+      { class: 'tiers-head' },
+      h('span', { class: 'head-icon' }, uiIcon('sound', 22)),
+      h('h1', {}, 'Spoken names'),
+      h(
+        'span',
+        { class: 'muted' },
+        currentVoice() === ORIGINAL_VOICE
+          ? `${state.tts.clips.length} item clips in ${state.tts.folder} · ${counts.spoken} say their name`
+          : `${voiceName(currentVoice())} voice: ${state.tts.clips.length} item clips · ${counts.spoken} say their name`,
+      ),
+    ),
+  );
+  if (!on) {
+    main.append(
+      h(
+        'div',
+        { class: 'tts-banner' },
+        `Spoken names are off for ${state.file?.name ?? 'this filter'}, so every item keeps its tier sound. Switch on "Speak item names" at the top to use the clips.`,
+      ),
+    );
+  }
+  for (const group of TTS_GROUPS) {
+    // "No item by this name" only holds clips no rule picks up; a clip a rule does match is listed by status.
+    const unknown = (e: TtsPlanEntry) => e.status === 'unlisted' && !known.get(e.item);
+    const entries = plan.filter((e) => (group.status === 'unknown' ? unknown(e) : e.status === group.status && !unknown(e)));
+    if (!entries.length) continue;
+    main.append(
+      h(
+        'section',
+        { class: 'tts-group', 'data-status': group.status },
+        h('h2', {}, `${group.title} (${entries.length})`),
+        h('div', { class: 'hint' }, group.hint),
+        ...entries.map(ttsRow),
+      ),
+    );
+  }
+  if (state.tts.reactions.length) {
+    main.append(
+      h(
+        'section',
+        { class: 'tts-group', 'data-status': 'reactions' },
+        h('h2', {}, `Reaction clips (${state.tts.reactions.length})`),
+        h('div', { class: 'hint' }, 'Clips whose name starts with "_" name no item, so they are left for you to use on a tier.'),
+        ...state.tts.reactions.map((file) =>
+          h('div', { class: 'tts-row' }, playButton(file), h('span', { class: 'item-icon placeholder' }, '♪'), h('span', { class: 'tts-item' }, clipFileName(file).replace(/^_|\.[^.]+$/g, '')), h('span', { class: 'tts-file' }, file)),
+        ),
+      ),
+    );
+  }
+}
+
+function ttsRow(entry: TtsPlanEntry): HTMLElement {
+  const rule = entry.rules[0] ?? entry.decidedBy;
+  const more = entry.rules.length > 1 ? ` +${entry.rules.length - 1} more` : '';
+  const switchable = entry.status === 'spoken' || entry.status === 'muted';
+  return h(
+    'div',
+    { class: `tts-row${state.item === entry.item ? ' active' : ''}`, 'data-item': entry.item },
+    playButton(entry.file, clipVolume(entry)),
+    icon(entry.item),
+    h('button', { class: 'tts-item', title: 'Show this item', onclick: () => selectItem(entry.item) }, entry.item),
+    h('span', { class: 'tts-file', title: entry.file }, entry.file),
+    h('span', { class: 'tts-tier', title: rule ? tierShort(rule) + more : '' }, rule ? tierShort(rule) + more : '—'),
+    switchable
+      ? h('span', { title: entry.status === 'muted' ? 'Say its name' : 'Keep the tier sound instead' }, toggle(entry.status === 'spoken', (say) => void setMuted(entry.item, !say)))
+      : h('span'),
+  );
+}
+
+function tierCard(block: FilterBlock): HTMLElement {
+  const style = readStyle(block);
+  const names = baseTypes(block);
+  const receives = canReceive(block);
+  const vis = effectiveVisibility(block);
+  const card = h('section', {
+    class: `tier${block.id === state.blockId ? ' selected' : ''}${block.enabled ? '' : ' off'}${receives ? ' receives' : ''}`,
+    'data-block': block.id,
+    onclick: (e) => {
+      if ((e.target as HTMLElement).closest('.chip, .more')) return;
+      state.blockId = block.id;
+      state.categoryKey = categoryKey(block);
+      state.item = undefined;
+      renderAll();
+    },
+  });
+
+  const sample = names[0] ?? classSample(block);
+  card.append(
+    h(
+      'div',
+      { class: 'tier-head' },
+      h('span', { class: 'tier-name', title: tierTag(block) || undefined }, tierLabel(block)),
+      itemLabel(style, sample, vis, 0.42),
+      styleBadges(style),
+      h('span', { class: `vis vis-${vis.toLowerCase()}` }, vis === 'Off' ? 'Off' : vis),
+    ),
+  );
+  const conditions = otherConditions(block);
+  if (conditions.length) card.append(h('div', { class: 'conditions' }, conditions.join(' · ')));
+
+  if (names.length) {
+    const chips = h('div', { class: 'chips' });
+    const expanded = state.expanded.has(block.id);
+    const shown = expanded ? names : names.slice(0, CHIP_LIMIT);
+    for (const name of shown) chips.append(chip(name, block));
+    if (names.length > shown.length || expanded) {
+      chips.append(
+        h(
+          'button',
+          {
+            class: 'more',
+            onclick: () => {
+              if (expanded) state.expanded.delete(block.id);
+              else state.expanded.add(block.id);
+              renderTiers();
+            },
+          },
+          expanded ? 'Show less' : `+${names.length - shown.length} more`,
+        ),
+      );
+    }
+    card.append(chips);
+  } else if (!receives) {
+    card.append(h('div', { class: 'conditions', title: 'This rule matches by class or other conditions, not by item name, so items cannot be dragged onto it.' }, 'Matches by class'));
+  } else {
+    card.append(h('div', { class: 'conditions' }, 'Empty tier. Drop an item here to use it.'));
+  }
+
+  if (receives) {
+    card.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      card.classList.add('drop');
+    });
+    card.addEventListener('dragleave', () => card.classList.remove('drop'));
+    card.addEventListener('drop', (e) => {
+      e.preventDefault();
+      card.classList.remove('drop');
+      const name = e.dataTransfer?.getData('text/plain');
+      if (name) move(name, block);
+    });
+  }
+  return card;
+}
+
+function chip(name: string, block: FilterBlock): HTMLElement {
+  const placed = state.doc ? placeItem(state.doc, name).block : undefined;
+  const shadowed = !!placed && shadows(placed, block);
+  const tts = ttsOn() ? ttsPlan().byItem.get(name) : undefined;
+  const speaks = tts?.status === 'spoken' && tts.rules.includes(block);
+  const el = h(
+    'button',
+    {
+      class: `chip${state.item === name ? ' active' : ''}${shadowed ? ' shadowed' : ''}${speaks ? ' spoken' : ''}`,
+      draggable: 'true',
+      title: shadowed
+        ? `${name}: an earlier rule (${tierLabel(placed)}) decides this item`
+        : speaks
+          ? `${name}: says its name (${tts!.file})`
+          : name,
+      onclick: () => selectItem(name),
+    },
+    icon(name),
+    h('span', { class: 'chip-name' }, name),
+    speaks ? h('span', { class: 'chip-tts', 'aria-label': 'says its name' }, '🔊') : null,
+  );
+  el.addEventListener('dragstart', (e) => e.dataTransfer?.setData('text/plain', name));
+  return el;
+}
+
+function icon(name: string): HTMLElement {
+  const src = state.icons.get(name);
+  return src ? h('img', { class: 'item-icon', src, alt: '', loading: 'lazy' }) : h('span', { class: 'item-icon placeholder' }, name[0] ?? '?');
+}
+
+function classSample(block: FilterBlock): string {
+  const cls = block.lines.find((l) => l.keyword === 'Class')?.values[0];
+  return cls ?? 'Item';
+}
+
+function tierShort(block: FilterBlock): string {
+  return `${categoryLabel(categoryKey(block))} · ${tierLabel(block)}`;
+}
+
+function effectiveVisibility(block: FilterBlock): Visibility | 'Off' {
+  return block.enabled ? block.visibility : 'Off';
+}
+
+// ---------------------------------------------------------------------------
+// Currency tab (currency-view.ts): what it needs from the designer
+
+const currencyHost: CurrencyHost = {
+  doc: () => state.doc,
+  version: () => state.version,
+  edit: (change) => edit(change),
+  status,
+  icon: (name) => {
+    const src = state.icons.get(name);
+    return src ? (h('img', { class: 'item-icon', src, alt: '', loading: 'lazy' }) as HTMLImageElement) : null;
+  },
+  select: (name) => selectItem(name),
+  selected: () => state.item,
+  rerender: () => {
+    if (state.view !== 'currency') return;
+    const main = $('tiers');
+    const scroll = main.scrollTop;
+    main.replaceChildren();
+    renderCurrencyView(main, currencyHost);
+    main.scrollTop = scroll;
+    renderCategories();
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Simple mode (simple-view.ts): what it needs from the designer
+
+let simpleRenderQueued = false;
+/** Redraws simple mode once the current call is done (prices start loading while a page draws). */
+function queueSimpleRender(): void {
+  if (simpleRenderQueued) return;
+  simpleRenderQueued = true;
+  queueMicrotask(() => {
+    simpleRenderQueued = false;
+    if (state.mode === 'simple') renderAll();
+  });
+}
+
+async function openFromDialog(): Promise<void> {
+  if (isDirty() && !confirm('Discard your unsaved changes to this filter?')) return;
+  const file = await api.openDialog();
+  if (file) loadDocument(file);
+}
+
+const simpleHost: SimpleHost = {
+  doc: () => state.doc,
+  file: () => state.file,
+  listing: () => state.listing,
+  dirty: fileDirty,
+  edit: (change, key) => edit(change, key),
+  save,
+  status,
+  openPath,
+  openDialog: openFromDialog,
+  starter: async () => {
+    if (isDirty() && !confirm('Discard your unsaved changes to this filter?')) return;
+    try {
+      const file = await api.starterFilter();
+      await refreshListing();
+      loadDocument(file);
+      status(`Downloaded NeverSink's filter as ${file.name}.`);
+    } catch (err) {
+      status(`Could not download NeverSink's filter: ${(err as Error).message}`, true);
+    }
+  },
+  catalog: () => state.catalog,
+  itemIcon: icon,
+  guessList: (name) => (state.doc ? guessCategory(state.catalog.find((i) => i.name === name)?.category, categories(state.doc)) : undefined),
+  groups: parentGroups,
+  tts: {
+    available: ttsAvailable,
+    on: ttsOn,
+    setOn: toggleTts,
+    tierOn: (tier) => !offTiers().has(tier),
+    setTierOn: setTierTts,
+    speaking: () => ttsCounts().spoken,
+    item: (name) => {
+      const entry = ttsPlan().byItem.get(name);
+      return entry ? { file: entry.file, status: entry.status } : undefined;
+    },
+    setMuted,
+    play: (file) => playVoiceClip(file),
+    voices: () => voiceChoices().map((v) => ({ ...v, items: voiceItems(v.id) })),
+    voice: currentVoice,
+    setVoice,
+  },
+  currency: { ...currencyHost, rerender: queueSimpleRender },
+  advanced: (view) => setMode('advanced', view),
+  rerender: () => renderAll(),
+};
+
+// ---------------------------------------------------------------------------
+// Inspector: item placement and tier style
+
+function selectItem(name: string): void {
+  state.item = name;
+  const placement = state.doc ? placeItem(state.doc, name) : undefined;
+  if (placement?.block) {
+    state.blockId = placement.block.id;
+    state.categoryKey = categoryKey(placement.block);
+    // The spoken-names list stays put; otherwise show the item in the simple tier view when it has a parent tier.
+    const tier = parentTierOf(placement.block);
+    if (state.view !== 'tts' && state.view !== 'item' && state.view !== 'currency') {
+      if (tier && (state.view === 'parent' || !state.showLists)) {
+        state.view = 'parent';
+        state.parentTier = tier;
+      } else {
+        state.view = 'tiers';
+      }
+    }
+  }
+  renderAll();
+  document.querySelector(`[data-block="${state.blockId}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function selectedBlock(): FilterBlock | undefined {
+  return state.doc ? blocks(state.doc).find((b) => b.id === state.blockId) : undefined;
+}
+
+function move(name: string, target: FilterBlock): void {
+  try {
+    let result: ReturnType<typeof moveItem> | undefined;
+    edit((doc) => {
+      const live = blocks(doc).find((b) => b.id === target.id)!;
+      result = moveItem(doc, name, live);
+    });
+    state.item = name;
+    state.blockId = target.id;
+    renderAll();
+    const r = result!;
+    let msg = `Moved ${name} to ${tierShort(target)}.`;
+    if (r.disabled.length) msg += ` ${r.disabled.map(tierLabel).join(', ')} is now empty and switched off.`;
+    if (r.shadowedBy) msg += ` Note: ${tierShort(r.shadowedBy)} comes earlier in the filter and still decides it.`;
+    status(msg, !!r.shadowedBy);
+  } catch (err) {
+    status((err as Error).message, true);
+  }
+}
+
+function renderInspector(): void {
+  const panel = $('inspector');
+  panel.replaceChildren();
+  if (!state.doc) return;
+  if (state.item) panel.append(itemSection(state.item));
+  const block = selectedBlock();
+  if (block) panel.append(styleSection(block));
+  else if (!state.item) {
+    panel.append(h('div', { class: 'empty' }, state.view === 'build' || state.view === 'chase' ? 'Every change here is one undo step (Ctrl+Z). Save writes the filter; then type /reloaditemfilter in game.' : state.view === 'parent' ? 'The Whole tier panel changes every rule at once. Pick one rule to fine-tune just that one.' : 'Select a tier to edit its style, or search for an item to see where it lands.'));
+  }
+}
+
+function itemSection(name: string): HTMLElement {
+  const doc = state.doc!;
+  const placement = placeItem(doc, name);
+  const catalogItem = state.catalog.find((i) => i.name === name);
+  const section = h(
+    'section',
+    { class: 'panel-section item-section' },
+    h('div', { class: 'item-head' }, icon(name), h('div', {}, h('h2', {}, name), h('div', { class: 'muted' }, catalogItem?.category ?? ''))),
+  );
+
+  // The item view already lists every rule in the middle, so the panel keeps only the essentials.
+  if (placement.block && state.view === 'item') {
+    // nothing: the list in the middle says it all
+  } else if (placement.block) {
+    section.append(
+      h('div', { class: 'field-label' }, 'Shown by'),
+      h('div', { class: 'placement' }, itemLabel(readStyle(placement.block), name, effectiveVisibility(placement.block), 0.5), h('span', { title: tierShort(placement.block) }, tierLabel(placement.block))),
+    );
+    if (placement.conditions.length) {
+      section.append(h('div', { class: 'cond-chips', title: 'This rule only catches the item when all of these hold' }, ...placement.conditions.map((c) => h('span', { class: 'cond-chip' }, c))));
+    }
+    const others = placement.listedIn.filter((b) => b !== placement.block);
+    if (others.length) {
+      section.append(
+        h(
+          'details',
+          { class: 'more-info', id: 'also-named' },
+          h('summary', {}, `Also in ${others.length} other rule${others.length === 1 ? '' : 's'}`),
+          h('ul', {}, ...others.map((b) => h('li', {}, `${tierShort(b)}${b.enabled ? ' ' : ' (off)'}`))),
+        ),
+      );
+    }
+  } else {
+    section.append(h('div', { class: 'conditions', title: 'A general rule (by class) decides how it shows. Move it into a tier to style it.' }, 'Not named by any rule'));
+  }
+
+  const spoken = ttsField(name);
+  if (spoken) section.append(spoken);
+
+  // Move-to picker: tiers that list items by name, current tier list first.
+  const select = h('select', { id: 'move-target' });
+  const cats = categories(doc);
+  const preferred = placement.block ? categoryKey(placement.block) : guessCategory(catalogItem?.category, cats);
+  const ordered = [...cats.filter((c) => c.key === preferred), ...cats.filter((c) => c.key !== preferred)];
+  for (const cat of ordered) {
+    const group = h('optgroup', { label: cat.label });
+    for (const b of cat.tiers) {
+      if (!canReceive(b)) continue;
+      group.append(h('option', { value: b.id, selected: b === placement.block, title: tierTag(b) }, `${tierLabel(b)}${b.enabled ? '' : ' (off)'}${b.visibility === 'Hide' ? ' · hidden' : ''}`));
+    }
+    if (group.children.length) select.append(group);
+  }
+  section.append(
+    h('div', { class: 'field-label' }, 'Move to tier'),
+    h(
+      'div',
+      { class: 'row' },
+      select,
+      h(
+        'button',
+        {
+          class: 'btn primary',
+          id: 'move-button',
+          onclick: () => {
+            const target = blocks(doc).find((b) => b.id === Number(select.value));
+            if (target) move(name, target);
+          },
+        },
+        'Move',
+      ),
+    ),
+  );
+  return section;
+}
+
+/** The item's spoken name: its clip, whether it plays, and a switch. */
+function ttsField(name: string): HTMLElement | null {
+  if (!ttsAvailable()) return null;
+  const entry = ttsPlan().byItem.get(name);
+  const field = h('div', { class: 'tts-field', id: 'item-tts' }, h('div', { class: 'field-label' }, 'Spoken name'));
+  if (!entry) {
+    field.append(h('div', { class: 'conditions', title: `Put "${suggestedClipName(name)}" in the filter folder to give it one.` }, 'No clip'));
+    return field;
+  }
+  const on = ttsOn();
+  const notes: Record<TtsStatus, string> = {
+    spoken: on
+      ? `Says its name instead of the tier's alert sound${entry.rules.length > 1 ? ` (in ${entry.rules.length} rules)` : ''}.`
+      : 'Spoken names are off for this filter.',
+    muted: 'Switched off: it keeps the tier\'s alert sound.',
+    tierOff: `Spoken names are off for ${entry.rules[0] ? (PARENT_TIER_NAMES[parentTierOf(entry.rules[0])!] ?? 'its tier') : 'its tier'}, so it keeps the tier's alert sound.`,
+    quiet: 'Its tier plays no alert sound, so it stays quiet.',
+    hidden: 'The filter hides it, so it makes no sound.',
+    unlisted: 'No rule names it, so it keeps the sound of the general rule that shows it. Move it into a tier to give it its name.',
+  };
+  const check = h('input', { type: 'checkbox', id: 'item-tts-toggle', checked: entry.status !== 'muted' });
+  check.addEventListener('change', () => void setMuted(name, !check.checked));
+  field.append(
+    h(
+      'div',
+      { class: 'row' },
+      playButton(entry.file, clipVolume(entry)),
+      h('span', { class: 'tts-file' }, entry.file),
+      entry.status === 'spoken' || entry.status === 'muted' ? h('label', { class: 'check' }, check, 'Say its name') : null,
+    ),
+    h('div', { class: 'conditions', id: 'item-tts-note' }, notes[entry.status]),
+  );
+  return field;
+}
+
+/** Best tier list for an item no rule names yet, from its trade category. */
+function guessCategory(category: string | undefined, cats: TierCategory[]): string | undefined {
+  const c = (category ?? '').toLowerCase();
+  const hints: [RegExp, string][] = [
+    [/omen/, 'omen'],
+    [/essence/, 'essence'],
+    [/catalyst|breach/, 'catalyst'],
+    [/emotion|delirium/, 'emotion'],
+    [/rune|socket|soul core|talisman/, 'socket'],
+    [/fragment|splinter|tablet/, 'fragment'],
+    [/currency/, 'currency'],
+  ];
+  for (const [re, word] of hints) {
+    if (!re.test(c)) continue;
+    const hit = cats.find((k) => k.key === word || k.key.endsWith(`->${word}`) || k.key.includes(word));
+    if (hit) return hit.key;
+  }
+  return cats.find((k) => k.key === 'currency')?.key;
+}
+
+function styleSection(block: FilterBlock): HTMLElement {
+  const style = readStyle(block);
+  const id = block.id;
+  const names = baseTypes(block);
+  const section = h('section', { class: 'panel-section style-section' });
+  section.append(
+    h('h2', {}, tierLabel(block)),
+    h('div', { class: 'muted' }, `${categoryLabel(categoryKey(block))} · ${names.length ? `${names.length} items` : 'matches by class'}`),
+    h(
+      'details',
+      { class: 'more-info' },
+      h('summary', {}, 'In the file'),
+      h('div', { class: 'raw-tag', id: 'raw-tag' }, `Line ${block.line}${tierTag(block) ? ` · ${tierTag(block)}` : ''}`),
+    ),
+    ...(isCustomRule(block)
+      ? [h(
+          'div',
+          { class: 'row rb-actions' },
+          h('button', { class: 'btn small', id: 'edit-rule', onclick: () => openRuleBuilder({ editing: block }) }, 'Edit conditions'),
+          h('button', { class: 'btn small ghost danger', id: 'delete-rule', onclick: () => deleteRule(block) }, 'Delete rule'),
+        )]
+      : []),
+    h('div', { id: 'style-preview', class: 'big-preview' }),
+  );
+
+  /** Applies a style patch to the live block; sliders pass a key so a drag is one undo step. */
+  const apply = (patch: Partial<Record<keyof FilterStyle, unknown>>, key?: string) =>
+    edit((doc) => applyStyle(blocks(doc).find((b) => b.id === id)!, patch), key ? `${id}:${key}` : undefined, { inspector: !key });
+
+  // Visibility
+  const vis = effectiveVisibility(block);
+  section.append(
+    h('div', { class: 'field-label' }, 'Visibility'),
+    h(
+      'div',
+      { class: 'segmented', id: 'visibility' },
+      ...(['Show', 'Minimal', 'Hide', 'Off'] as const).map((v) =>
+        h(
+          'button',
+          {
+            class: v === vis ? 'active' : '',
+            title: v === 'Off' ? 'Comment the rule out so it does nothing' : v === 'Minimal' ? 'Show a compact label (PoE2)' : undefined,
+            onclick: () =>
+              edit((doc) => {
+                const b = blocks(doc).find((x) => x.id === id)!;
+                if (v === 'Off') b.enabled = false;
+                else {
+                  b.enabled = true;
+                  setVisibility(b, v);
+                }
+              }),
+          },
+          v,
+        ),
+      ),
+    ),
+  );
+
+  // Font size
+  const size = style.fontSize;
+  const sizeValue = h('span', { class: 'value' }, size === undefined ? 'default' : String(size));
+  const sizeRange = h('input', {
+    type: 'range',
+    id: 'font-size',
+    min: FONT_SIZE_MIN,
+    max: FONT_SIZE_MAX,
+    value: size ?? 32,
+    disabled: size === undefined,
+  });
+  sizeRange.addEventListener('input', () => {
+    sizeValue.textContent = sizeRange.value;
+    apply({ fontSize: Number(sizeRange.value) }, 'fontSize');
+  });
+  section.append(
+    h('div', { class: 'field-label' }, 'Font size'),
+    h('div', { class: 'row' }, toggle(size !== undefined, (on) => apply({ fontSize: on ? 32 : undefined })), sizeRange, sizeValue),
+  );
+
+  // Colours
+  section.append(colorField('Text', 'textColor', style.textColor, apply));
+  section.append(colorField('Border', 'borderColor', style.borderColor, apply));
+  section.append(colorField('Background', 'backgroundColor', style.backgroundColor, apply));
+
+  // Beam
+  const effect = style.effect;
+  const beamSelect = optionSelect('beam-color', ['', 'None', ...EFFECT_COLORS], effect === undefined ? '' : effect === 'none' ? 'None' : effect.color, {
+    '': 'Not set',
+    None: 'No beam',
+  });
+  const temp = h('input', { type: 'checkbox', id: 'beam-temp', checked: !!effect && effect !== 'none' && effect.temp });
+  const applyBeam = () => {
+    const v = beamSelect.value;
+    apply({ effect: v === '' ? undefined : v === 'None' ? 'none' : { color: v, temp: temp.checked } });
+  };
+  beamSelect.addEventListener('change', applyBeam);
+  temp.addEventListener('change', applyBeam);
+  section.append(
+    h('div', { class: 'field-label' }, 'Light beam'),
+    h('div', { class: 'row' }, beamSelect, h('label', { class: 'check' }, temp, 'Only while dropping')),
+  );
+
+  // Minimap icon
+  const mm = style.minimapIcon;
+  const mmColor = optionSelect('minimap-color', ['', 'None', ...EFFECT_COLORS], mm === undefined ? '' : mm === 'none' ? 'None' : mm.color, {
+    '': 'Not set',
+    None: 'No icon',
+  });
+  const mmShape = optionSelect('minimap-shape', [...MINIMAP_SHAPES], mm && mm !== 'none' ? mm.shape : 'Circle', {
+    UpsideDownHouse: 'House',
+  });
+  const mmSize = optionSelect('minimap-size', MINIMAP_SIZES.map(String), mm && mm !== 'none' ? String(mm.size) : '1', {
+    '0': 'Large',
+    '1': 'Medium',
+    '2': 'Small',
+  });
+  const applyMinimap = () => {
+    const c = mmColor.value;
+    apply({ minimapIcon: c === '' ? undefined : c === 'None' ? 'none' : { color: c, shape: mmShape.value, size: Number(mmSize.value) } });
+  };
+  [mmColor, mmShape, mmSize].forEach((s) => s.addEventListener('change', applyMinimap));
+  const iconOn = !!mm && mm !== 'none';
+  mmShape.disabled = !iconOn;
+  mmSize.disabled = !iconOn;
+  section.append(h('div', { class: 'field-label' }, 'Minimap icon'), h('div', { class: 'row' }, mmColor, mmShape, mmSize));
+
+  // Alert sound
+  const snd = style.alertSound;
+  const sndSelect = optionSelect('sound-id', ['', 'None', ...ALERT_SOUND_IDS.map(String)], snd === undefined ? '' : snd === 'none' ? 'None' : snd.id, {
+    '': 'Not set',
+    None: 'Silent',
+  });
+  const volume = h('input', { type: 'range', id: 'sound-volume', min: 0, max: 300, value: snd && snd !== 'none' ? (snd.volume ?? 100) : 100, disabled: !snd || snd === 'none' });
+  const volumeValue = h('span', { class: 'value' }, volume.value);
+  const positional = h('input', { type: 'checkbox', id: 'sound-positional', checked: !!snd && snd !== 'none' && !!snd.positional });
+  const soundPatch = () => {
+    const v = sndSelect.value;
+    return { alertSound: v === '' ? undefined : v === 'None' ? 'none' : { id: v, volume: Number(volume.value), positional: positional.checked } };
+  };
+  sndSelect.addEventListener('change', () => {
+    apply(soundPatch());
+    if (/^\d+$/.test(sndSelect.value)) playAlert(sndSelect.value, Number(volume.value));
+  });
+  positional.addEventListener('change', () => apply(soundPatch()));
+  volume.addEventListener('input', () => {
+    volumeValue.textContent = volume.value;
+    apply(soundPatch(), 'volume');
+  });
+  const play = h('button', {
+    class: 'btn ghost icon',
+    id: 'sound-play',
+    title: hasGameSounds() ? 'Preview the game sound' : 'Preview (a stand-in chime: the game sounds are not loaded)',
+    disabled: !snd || snd === 'none',
+    onclick: () => snd && snd !== 'none' && playAlert(sndSelect.value, Number(volume.value)),
+  }, '▶');
+  section.append(
+    h('div', { class: 'field-label' }, 'Alert sound'),
+    h('div', { class: 'row' }, sndSelect, play, h('label', { class: 'check' }, positional, 'Positional')),
+    h('div', { class: 'row' }, h('span', { class: 'sub-label' }, 'Volume'), volume, volumeValue),
+    h(
+      'div',
+      { class: 'sound-source', id: 'sound-source' },
+      h('span', {}, state.soundNote),
+      hasGameSounds() ? null : h('button', { class: 'btn ghost small', onclick: () => void findGame() }, 'Find PoE2…'),
+    ),
+  );
+  const custom = style.customSound;
+  if (custom && custom !== 'none') section.append(h('div', { class: 'conditions' }, `Custom sound file: ${custom.file}`));
+  if (ttsOn()) {
+    const speaking = ttsPlan().plan.filter((e) => e.status === 'spoken' && e.rules.includes(block)).map((e) => e.item);
+    if (speaking.length) {
+      const list = speaking.length > 4 ? `${speaking.slice(0, 4).join(', ')} and ${speaking.length - 4} more` : speaking.join(', ');
+      section.append(h('div', { class: 'conditions', id: 'tier-tts' }, `🔊 ${list} ${speaking.length === 1 ? 'says its' : 'say their'} name instead.`));
+    }
+  }
+
+  // Drop sound
+  const drop = optionSelect('drop-sound', ['', 'enabled', 'disabled'], style.dropSound ?? '', {
+    '': 'Not set',
+    enabled: 'Play the normal drop sound',
+    disabled: 'Mute the normal drop sound',
+  });
+  drop.addEventListener('change', () => apply({ dropSound: drop.value || undefined }));
+  section.append(h('div', { class: 'field-label' }, 'Drop sound'), drop);
+
+  // Copy style from another tier
+  const cat = currentCategory();
+  if (cat && cat.tiers.length > 1) {
+    const from = h('select', { id: 'copy-style' }, h('option', { value: '' }, 'Copy style from…'));
+    for (const b of cat.tiers) if (b.id !== id) from.append(h('option', { value: b.id }, tierLabel(b)));
+    from.addEventListener('change', () => {
+      const src = blocks(state.doc!).find((b) => b.id === Number(from.value));
+      if (!src) return;
+      const s = readStyle(src);
+      const keys: (keyof FilterStyle)[] = ['fontSize', 'textColor', 'borderColor', 'backgroundColor', 'alertSound', 'customSound', 'effect', 'minimapIcon', 'dropSound'];
+      apply(Object.fromEntries(keys.map((k) => [k, s[k]])));
+      status(`Copied the style of ${tierLabel(src)}.`);
+    });
+    section.append(h('div', { class: 'field-label' }, 'Shortcuts'), from);
+  }
+
+  queueMicrotask(refreshInspectorPreview);
+  return section;
+}
+
+/** Redraws only the big preview, so sliders keep focus while dragging. */
+function refreshInspectorPreview(): void {
+  const box = document.getElementById('style-preview');
+  const block = selectedBlock();
+  if (!box || !block) return;
+  const style = readStyle(block);
+  const sample = state.item && baseTypes(block).includes(state.item) ? state.item : (baseTypes(block)[0] ?? classSample(block));
+  const m = style.minimapIcon;
+  box.replaceChildren(
+    h('div', { class: 'ground' }, beam(style, true), itemLabel(style, sample, effectiveVisibility(block), 0.62)),
+    h('div', { class: 'preview-meta' }, m && m !== 'none' ? minimapIcon(m.color, m.shape, m.size) : h('span', { class: 'muted' }, 'No minimap icon')),
+  );
+}
+
+function colorField(
+  label: string,
+  key: 'textColor' | 'borderColor' | 'backgroundColor',
+  value: Rgba | undefined,
+  apply: (patch: Partial<Record<keyof FilterStyle, unknown>>, key?: string) => void,
+): HTMLElement {
+  const color = h('input', { type: 'color', id: `${key}-color`, value: value ? rgbaToHex(value) : '#ffffff', disabled: !value });
+  const alpha = h('input', { type: 'range', id: `${key}-alpha`, min: 0, max: 255, value: value?.a ?? 255, disabled: !value, title: 'Opacity' });
+  const read = (): Rgba => hexToRgba(color.value, Number(alpha.value));
+  color.addEventListener('input', () => apply({ [key]: read() }, key));
+  alpha.addEventListener('input', () => apply({ [key]: read() }, key));
+  return h(
+    'div',
+    { class: 'color-field' },
+    h('div', { class: 'field-label' }, label),
+    h('div', { class: 'row' }, toggle(!!value, (on) => apply({ [key]: on ? read() : undefined })), color, alpha),
+  );
+}
+
+function toggle(on: boolean, change: (on: boolean) => void): HTMLElement {
+  const input = h('input', { type: 'checkbox', checked: on, title: on ? 'Set by this rule' : 'Not set: uses the game default' });
+  input.addEventListener('change', () => change(input.checked));
+  return h('label', { class: 'switch' }, input, h('span', { class: 'slider' }));
+}
+
+function optionSelect(id: string, values: string[], selected: string, labels: Record<string, string> = {}): HTMLSelectElement {
+  const select = h('select', { id });
+  for (const v of values) select.append(h('option', { value: v, selected: v === selected }, labels[v] ?? v));
+  return select;
+}
+
+// ---------------------------------------------------------------------------
+
+async function applySounds(result: AlertSoundsResult | null): Promise<void> {
+  if (!result) return;
+  if (result.source === 'game') {
+    const n = await loadGameSounds(result.sounds);
+    state.soundNote = n ? `Previews use the game's own sounds (${n} found).` : 'Could not decode the game sounds, so previews use stand-in chimes.';
+  } else {
+    state.soundNote = `Previews use stand-in chimes. ${result.reason}`;
+  }
+  if (state.doc) renderInspector();
+}
+
+async function findGame(): Promise<void> {
+  const result = await api.locateGame();
+  await applySounds(result);
+  if (result?.source === 'none') status(result.reason, true);
+  else if (result) status('Found Path of Exile 2. Alert previews now use the game\'s sounds.');
+}
+
+let statusTimer: number | undefined;
+function status(message: string, warn = false): void {
+  const el = $('status');
+  el.textContent = message;
+  el.classList.toggle('warn', warn);
+  window.clearTimeout(statusTimer);
+  statusTimer = window.setTimeout(() => el.classList.add('fade'), 9000);
+  el.classList.remove('fade');
+}
+
+function basename(path: string): string {
+  return path.split(/[\\/]/).pop() ?? path;
+}
+
+async function init(): Promise<void> {
+  $('file-select').addEventListener('change', (e) => {
+    const path = (e.target as HTMLSelectElement).value;
+    if (path) void openPath(path);
+  });
+  $('open-file').addEventListener('click', () => {
+    toggleFileMenu(false);
+    void openFromDialog();
+  });
+  $('mode-toggle').addEventListener('click', () => setMode(state.mode === 'simple' ? 'advanced' : 'simple'));
+  $('file-pill').addEventListener('click', () => (state.mode === 'simple' ? openWizard(simpleHost, 'filter') : toggleFileMenu()));
+  document.addEventListener('mousedown', (e) => {
+    if (fileMenuOpen() && !(e.target as HTMLElement).closest('.file-wrap')) toggleFileMenu(false);
+  });
+  $('open-folder').addEventListener('click', () => {
+    toggleFileMenu(false);
+    void api.openFolder();
+  });
+  $('undo').addEventListener('click', undo);
+  $('redo').addEventListener('click', redo);
+  $('save').addEventListener('click', () => void save());
+  $('save-as').addEventListener('click', () => void saveAs());
+  $('search').addEventListener('input', renderSearch);
+  $('tts-toggle').addEventListener('change', (e) => void toggleTts((e.target as HTMLInputElement).checked));
+  $('tts-voice').addEventListener('change', (e) => void setVoice((e.target as HTMLSelectElement).value));
+  window.addEventListener('focus', () => void refreshTtsClips());
+  $('category-filter').addEventListener('input', renderCategories);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.mode === 'simple' && closeWizardIfOpen(simpleHost)) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'Escape' && fileMenuOpen()) {
+      e.preventDefault();
+      toggleFileMenu(false);
+      return;
+    }
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const k = e.key.toLowerCase();
+    const typing = (e.target as HTMLElement).matches('input[type="search"], input[type="text"]');
+    if (k === 's') {
+      e.preventDefault();
+      void save();
+    } else if (k === 'f') {
+      e.preventDefault();
+      if (state.mode === 'simple') {
+        if (simplePage() !== 'items') showPage('items', simpleHost);
+        document.getElementById('s-search')?.focus();
+      } else {
+        $<HTMLInputElement>('search').focus();
+      }
+    } else if (!typing && k === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      undo();
+    } else if (!typing && (k === 'y' || (k === 'z' && e.shiftKey))) {
+      e.preventDefault();
+      redo();
+    }
+  });
+
+  renderAll();
+  await loadTts();
+  await refreshListing();
+  const newest = state.listing?.files[0];
+  if (newest) await openPath(newest.path);
+  else status(state.mode === 'simple' ? 'No filter yet.' : `No .filter files in ${state.listing?.folder}. Use Open… to load one.`);
+  // The first time in simple mode, setup walks through filter, class, loot level and loading it in game.
+  if (state.mode === 'simple' && setupPending()) openWizard(simpleHost);
+
+  // The game's alert sounds and the trade site's item list arrive in the background.
+  api.alertSounds().then(applySounds).catch(() => undefined);
+  (window as unknown as { __designerPreview: typeof preview }).__designerPreview = preview;
+
+  api
+    .catalog()
+    .then((items) => {
+      state.tradeCatalog = items;
+      rebuildCatalog();
+      renderAll({ inspector: false });
+    })
+    .catch(() => undefined);
+}
+
+void init();

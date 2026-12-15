@@ -1,0 +1,92 @@
+import type { AppConfig } from '../config';
+import type { ParsedItem } from '../item/types';
+import type { TradeApi } from '../trade/trade-api';
+import type { MarketSource } from './currency-market';
+import { currencyIcons } from './currency-icons';
+import { ExchangeProvider } from './exchange-provider';
+import { SearchProvider } from './search-provider';
+import { TradeData } from './trade-data';
+import type { UniqueArt } from './unique-art';
+import type { ExchangeDraft, HistoryRange, PriceHistory, PriceProvider, PriceResult, PricingContext, QueryDraft } from './types';
+
+/**
+ * Entry point of the pricing layer: picks a provider for an item, builds its
+ * draft query, and runs it. Knows nothing about Electron.
+ */
+export class PriceChecker {
+  readonly data: TradeData;
+  private readonly providers: PriceProvider[];
+
+  constructor(
+    private readonly api: TradeApi,
+    private readonly getConfig: () => AppConfig,
+    providers?: PriceProvider[],
+    /** In-game Currency Exchange prices (poe.ninja), for bulk items. */
+    private readonly market?: MarketSource,
+    /** Unique art for the unidentified unique picker, kept across checkers. */
+    private readonly art?: UniqueArt,
+  ) {
+    this.data = new TradeData(api);
+    // Order matters: the first provider that can handle an item wins.
+    this.providers = providers ?? [new ExchangeProvider(), new SearchProvider()];
+  }
+
+  async context(): Promise<PricingContext> {
+    const config = this.getConfig();
+    const league = await this.data.resolveLeague(config.league);
+    return { api: this.api, data: this.data, config, league, market: this.market, art: this.art };
+  }
+
+  /** `excludeAccount`: leave this seller's listings out (the sale tracker pricing Cam's own). */
+  async check(item: ParsedItem, options: { excludeAccount?: string } = {}): Promise<PriceResult> {
+    const ctx = await this.context();
+    for (const provider of this.providers) {
+      if (await provider.canHandle(item, ctx)) {
+        const draft = await provider.createDraft(item, ctx);
+        if (options.excludeAccount && draft.kind === 'search') draft.excludeAccount = options.excludeAccount;
+        return withIcons(await provider.run(draft, ctx), ctx);
+      }
+    }
+    throw new Error('No price provider can handle this item');
+  }
+
+  /** Currency Exchange price history for a bulk item, for the overlay's chart. */
+  async history(draft: ExchangeDraft, range: HistoryRange, currency: string): Promise<PriceHistory | null> {
+    const provider = this.providers.find((p) => p.id === draft.provider);
+    if (!(provider instanceof ExchangeProvider)) return null;
+    const ctx = await this.context();
+    return provider.history({ ...draft, league: ctx.league }, range, currency, ctx);
+  }
+
+  /**
+   * Looks up the art the unidentified unique picker is missing, calling
+   * `onArt` as each is found (see unique-art.ts). Runs after the result is
+   * shown, and only while it leaves rate limit room for price checks.
+   */
+  async findUniqueArt(draft: QueryDraft, onArt: (name: string, icon: string) => void): Promise<void> {
+    const type = draft.kind === 'search' ? draft.type : undefined;
+    if (draft.kind !== 'search' || !type || !this.art) return;
+    const missing = (draft.uniques ?? []).filter((u) => !u.icon);
+    if (!missing.length) return;
+    const ctx = await this.context();
+    // Standard too, for a unique nobody sells in the current league.
+    const leagues = [...new Set([ctx.league, 'Standard'])];
+    await this.art.lookup(this.api, leagues, missing.map((u) => ({ name: u.name, type })), onArt);
+  }
+
+  /** Re-runs an edited draft (the overlay sends these back). */
+  async rerun(draft: QueryDraft): Promise<PriceResult> {
+    const provider = this.providers.find((p) => p.id === draft.provider);
+    if (!provider) throw new Error(`Unknown price provider: ${draft.provider}`);
+    // Search the current league, not the one the draft was made in: a new
+    // league may have started since the overlay opened.
+    const ctx = await this.context();
+    return withIcons(await provider.run({ ...draft, league: ctx.league }, ctx), ctx);
+  }
+}
+
+/** Adds the art for the currencies the result shows. */
+async function withIcons(result: PriceResult, ctx: PricingContext): Promise<PriceResult> {
+  const icons = await currencyIcons(result, ctx);
+  return Object.keys(icons).length ? { ...result, currencyIcons: icons } : result;
+}

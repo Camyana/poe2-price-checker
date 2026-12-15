@@ -1,0 +1,22 @@
+Item Class: Bows
+Rarity: Rare
+Armageddon Horn
+Double Limb Bow
+--------
+Physical Damage: 68-101 (augmented)
+Cold Damage: 19-28 (augmented)
+Lightning Damage: 3-74 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.15
+--------
+Requires: Level 52, 89 Dex
+--------
+Item Level: 57
+--------
+Repeatable Attacks have 24% chance to Repeat an additional time (implicit)
+--------
+84% increased Physical Damage
+Adds 19 to 28 Cold Damage
+Adds 3 to 74 Lightning Damage
+Leeches 7.57% of Physical Damage as Life
+Gain 17 Life per enemy killed

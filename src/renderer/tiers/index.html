@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'" />
+    <title>Mod tiers</title>
+    <!-- The price checker's theme (palette, glass panel, gold frame, pills, cards), then the tier checker's own layout. -->
+    <link rel="stylesheet" href="../styles.css" />
+    <link rel="stylesheet" href="tiers.css" />
+  </head>
+  <body>
+    <main id="panel" class="panel">
+      <header id="titlebar" class="titlebar">
+        <div class="item-icon tier-icon" aria-hidden="true">T</div>
+        <div class="item-heading">
+          <div id="item-name" class="item-name">Mod tiers</div>
+          <div class="item-meta-row">
+            <span id="item-meta" class="item-meta"></span>
+            <span id="item-tags" class="item-tags"></span>
+          </div>
+        </div>
+        <button id="close" class="icon-button" title="Close (Esc)" aria-label="Close">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </button>
+      </header>
+      <section id="content" class="content"></section>
+    </main>
+    <script src="tiers.js"></script>
+  </body>
+</html>

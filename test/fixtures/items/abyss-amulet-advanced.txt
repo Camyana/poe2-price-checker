@@ -1,0 +1,20 @@
+Item Class: Amulets
+Rarity: Rare
+Doom Clasp
+Gold Amulet
+--------
+Requires: Level 60
+--------
+Item Level: 82
+--------
+{ Implicit Modifier — Drop }
+12(12-20)% increased Rarity of Items found (implicit)
+--------
+{ Prefix Modifier "Robust" (Tier: 4) — Life }
++82(70-84) to maximum Life
+{ Suffix Modifier "of the Gorilla" (Tier: 4) — Attribute }
++22(21-24) to Strength
+{ Suffix Modifier "of the Volcano" (Tier: 3) — Elemental, Fire, Resistance }
++33(31-35)% to Fire Resistance
+{ Desecrated Prefix Modifier "Amanamu's" — Defences }
+21(15-25)% increased Global Armour, Evasion and Energy Shield (desecrated)

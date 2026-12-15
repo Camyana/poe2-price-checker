@@ -1,0 +1,151 @@
+/*
+ * Campaign guide overlay. The look (palette, glass panel, gold frame, serif
+ * headings, pills, cards, buttons) comes from the price checker's
+ * ../styles.css; this file only lays out the guide and keeps it compact.
+ */
+
+/* The window fits its content, so the panel sizes to it instead of the window. */
+html, body { height: auto; }
+.panel { height: auto; }
+
+/* Click-through by default; the header only drags while unlocked. */
+.titlebar { -webkit-app-region: no-drag; padding: 12px 14px 10px; }
+body.unlocked .titlebar { -webkit-app-region: drag; cursor: move; }
+
+/* Corner move button: the one spot that takes a click while locked. */
+.move { -webkit-app-region: no-drag; opacity: 0.55; margin: -4px -6px 0 0; }
+.move:hover { opacity: 1; color: var(--gold-1); }
+body.unlocked .move { opacity: 1; color: var(--accent); background: rgba(245, 165, 36, 0.1); }
+
+.act-icon {
+  width: 40px;
+  height: 40px;
+  font-size: 17px;
+  color: var(--gold-1);
+}
+.item-name { font-size: 19px; }
+.act-line { margin-top: 2px; }
+.tags-line { margin-top: 5px; flex-wrap: wrap; }
+.item-tags .pill.accent { color: var(--accent); }
+
+.content { gap: 8px; padding-bottom: 12px; }
+
+.where {
+  margin: -2px 2px 0;
+  font-size: 12px;
+  color: var(--warning);
+}
+
+/* ---------- Objectives ---------- */
+
+.objectives-card { padding: 10px 12px; }
+
+.objectives {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.objective {
+  position: relative;
+  padding-left: 16px;
+  line-height: 1.35;
+}
+
+/* A small gold lozenge, like the overlay's accents. */
+.objective::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.48em;
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  background: var(--accent);
+  box-shadow: 0 0 6px rgba(245, 165, 36, 0.55);
+}
+.objective.optional { color: var(--muted); }
+.objective.optional::before { background: transparent; border: 1px solid var(--muted); box-shadow: none; }
+.note { color: var(--muted); font-style: italic; }
+
+/* Lines with more detail: a dotted underline, gold while the mouse rests on it. */
+.has-info .text {
+  text-decoration: underline dotted rgba(243, 207, 122, 0.4);
+  text-underline-offset: 3px;
+}
+.has-info:hover .text { text-decoration-color: var(--gold-1); }
+.info {
+  display: none;
+  margin: 5px 0 1px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--gold-2);
+  background: rgba(245, 165, 36, 0.06);
+  color: var(--text);
+  font-size: 12px;
+  font-style: normal;
+  line-height: 1.4;
+}
+.info-line + .info-line { margin-top: 4px; }
+.has-info.open .info { display: block; }
+
+/* ---------- Optional: side tasks here and side zones coming up ---------- */
+
+.optional-card { padding: 8px 12px 10px; }
+.optional-card[hidden] { display: none; }
+.section-label {
+  margin-bottom: 6px;
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--text);
+}
+.side-zone { color: var(--text); font-weight: 600; }
+.side-zone::after { content: ' \00B7  '; color: var(--gold-2); font-weight: 400; }
+
+.rewards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+.rewards[hidden] { display: none; }
+/* Rewards reuse the price checker's pill, in its gold. */
+.rewards .pill { color: var(--gold-1); border-color: rgba(243, 207, 122, 0.45); background: rgba(245, 165, 36, 0.07); text-transform: none; letter-spacing: 0.02em; font-size: 11px; }
+
+.tip { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
+.tip[hidden], .where[hidden], .log[hidden] { display: none; }
+
+/* ---------- Next zones and controls ---------- */
+
+.upcoming {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 6px;
+  margin: 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.upcoming .then {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--text);
+  margin-right: 2px;
+}
+.next-zone + .next-zone::before { content: '\203A  '; color: var(--gold-2); }
+.next-zone.town { color: var(--currency); }
+.next-zone.optional { font-style: italic; }
+
+.controls { display: flex; align-items: center; gap: 6px; }
+.keys { flex: 1; text-align: center; font-size: 11px; color: var(--muted); opacity: 0.75; }
+.nav { -webkit-app-region: no-drag; visibility: hidden; align-self: center; }
+body.unlocked .nav { visibility: visible; }
+.lock { -webkit-app-region: no-drag; width: auto; padding: 5px 12px; font-size: 12px; }
+.lock[hidden] { display: none; }
+
+.log { font-size: 11px; color: var(--warning); margin: 0 2px; }

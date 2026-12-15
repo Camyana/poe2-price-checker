@@ -1,0 +1,18 @@
+Item Class: Gloves
+Rarity: Rare
+Pandemonium Claw
+Secured Wraps
+--------
+Evasion Rating: 120 (augmented)
+Energy Shield: 40 (augmented)
+--------
+Requires: Level 65, 50 Dex, 50 Int
+--------
+Item Level: 81
+--------
+Adds 2 to 46 Lightning damage to Attacks
++113 to maximum Life
+79% increased Evasion and Energy Shield
++35% to Cold Resistance
+Leech 8.73% of Physical Attack Damage as Mana
++22% to Chaos Resistance

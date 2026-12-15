@@ -1,0 +1,16 @@
+Item Class: Rings
+Rarity: Rare
+Gloom Loop
+Sapphire Ring
+--------
+Requires: Level 40
+--------
+Item Level: 79
+--------
+{ Implicit Modifier — Elemental, Cold, Resistance }
++20(20-30)% to Cold Resistance (implicit)
+--------
+{ Prefix Modifier "Virile" (Tier: 3) — Life }
++82(70-84) to maximum Life
+{ Suffix Modifier "of the Furnace" (Tier: 4) — Elemental, Fire, Resistance }
++35(31-35)% to Fire Resistance

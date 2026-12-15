@@ -1,0 +1,41 @@
+# Parent tiers: the same letter in several tier lists
+
+Show # %D5 $type->currency $tier->s !apex_stier
+	Class == "Stackable Currency"
+	BaseType == "Divine Orb" "Mirror of Kalandra"
+	SetFontSize 45
+	PlayAlertSound 6 300
+	PlayEffect Red
+
+Show # $type->currency $tier->a !currency_a
+	Class == "Stackable Currency"
+	BaseType == "Exalted Orb"
+	SetFontSize 42
+	PlayAlertSound 1 250
+
+Show # $type->currency->omen $tier->s !apex_stier
+	Class == "Omen"
+	BaseType == "Omen of Light"
+	SetFontSize 45
+	PlayAlertSound 6 300
+
+Show # $type->currency->omen $tier->b !currency_b
+	Class == "Omen"
+	BaseType == "Omen of Refreshment"
+	SetFontSize 38
+	PlayAlertSound 2 200
+
+Show # $type->uniques $tier->t1 !apex_stier
+	Rarity Unique
+	BaseType == "Heavy Belt"
+	SetFontSize 45
+	PlayAlertSound 6 300
+
+Show # $type->rr->jewellery $tier->t1 !gear_jewellery1
+	Rarity Rare
+	BaseType == "Gold Ring"
+	SetFontSize 40
+
+Show
+	Class "Waystones"
+	SetFontSize 35

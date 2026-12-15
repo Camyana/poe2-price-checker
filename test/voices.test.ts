@@ -1,0 +1,121 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  clipFileName,
+  clipVoice,
+  isVoiceId,
+  ORIGINAL_VOICE,
+  parseFilter,
+  serializeFilter,
+  useVoiceReactions,
+  voiceClipPath,
+  voiceClips,
+  withTts,
+  withVoiceReactions,
+} from '../src/core/filter';
+
+const tiered = readFileSync(join(__dirname, 'fixtures/filters/tiered.filter'), 'utf8');
+
+/** A pack's clip files, as the app lists them (no preview clips). */
+const arena = ['Divine Orb.mp3', 'Mirror of Kalandra.mp3', 'Perfect Jeweller_s Orb.mp3', '_Ooh Valuable.mp3', '_Woah Jackpot.mp3'];
+
+/** Two tiers playing reaction clips from the filter folder, one playing a game alert. */
+const reactions = `Show # $type->currency $tier->s
+	BaseType == "Chaos Orb"
+	CustomAlertSound "_Woah Jackpot.mp3" 300
+
+Show # $type->currency $tier->a
+	BaseType == "Regal Orb"
+	CustomAlertSound "_Something Good.mp3" 100
+
+Show # $type->currency $tier->b
+	BaseType == "Vaal Orb"
+	CustomAlertSoundOptional "_Ooh Valuable.mp3" 200
+
+Show # $type->currency $tier->c
+	BaseType == "Orb of Alchemy"
+	PlayAlertSound 3 300
+`;
+
+describe('pack clip paths', () => {
+  it('keeps the original voice in the filter folder and puts a pack in its own folder', () => {
+    expect(voiceClipPath(ORIGINAL_VOICE, 'Divine Orb.mp3')).toBe('Divine Orb.mp3');
+    expect(voiceClipPath('arena', 'Divine Orb.mp3')).toBe('voices/arena/Divine Orb.mp3');
+    expect(voiceClipPath('arena', "Perfect Jeweller_s Orb.mp3")).toBe('voices/arena/Perfect Jeweller_s Orb.mp3');
+  });
+
+  it('reads the voice and file back from a path', () => {
+    expect(clipVoice('voices/arena/Divine Orb.mp3')).toBe('arena');
+    expect(clipVoice('Divine Orb.mp3')).toBe(ORIGINAL_VOICE);
+    expect(clipVoice('voices/arena/sub/Divine Orb.mp3')).toBe(ORIGINAL_VOICE);
+    expect(clipFileName('voices/arena/_Woah Jackpot.mp3')).toBe('_Woah Jackpot.mp3');
+    expect(clipFileName('Divine Orb.mp3')).toBe('Divine Orb.mp3');
+  });
+
+  it('only takes folder-safe pack ids, never "original"', () => {
+    expect(isVoiceId('arena')).toBe(true);
+    expect(isVoiceId('ship-ai2')).toBe(true);
+    expect(isVoiceId('original')).toBe(false);
+    expect(isVoiceId('../x')).toBe(false);
+    expect(isVoiceId('Arena')).toBe(false);
+    expect(isVoiceId('')).toBe(false);
+  });
+});
+
+describe('matching a pack to items', () => {
+  it('matches by the pack\'s own files and gives each the path the filter uses', () => {
+    const { clips, reactions: r } = voiceClips('arena', arena, ['Divine Orb', "Perfect Jeweller's Orb", 'Mirror of Kalandra', 'Exalted Orb']);
+    expect(clips).toEqual([
+      { file: 'voices/arena/Divine Orb.mp3', item: 'Divine Orb', known: true },
+      { file: 'voices/arena/Mirror of Kalandra.mp3', item: 'Mirror of Kalandra', known: true },
+      { file: 'voices/arena/Perfect Jeweller_s Orb.mp3', item: "Perfect Jeweller's Orb", known: true },
+    ]);
+    // Exalted Orb has no clip in this pack, so it does not speak.
+    expect(clips.some((c) => c.item === 'Exalted Orb')).toBe(false);
+    expect(r).toEqual(['voices/arena/_Ooh Valuable.mp3', 'voices/arena/_Woah Jackpot.mp3']);
+  });
+
+  it('leaves the original voice\'s files as they are', () => {
+    const { clips } = voiceClips(ORIGINAL_VOICE, ['Divine Orb.mp3'], ['Divine Orb']);
+    expect(clips).toEqual([{ file: 'Divine Orb.mp3', item: 'Divine Orb', known: true }]);
+  });
+
+  it('writes [SAY] rules that play the pack\'s clip', () => {
+    const { clips } = voiceClips('arena', arena, ['Divine Orb', 'Mirror of Kalandra']);
+    const out = withTts(tiered, clips);
+    expect(out.items).toBe(2);
+    expect(out.text).toContain('CustomAlertSound "voices/arena/Divine Orb.mp3" 300');
+    expect(out.text).toContain('CustomAlertSound "voices/arena/Mirror of Kalandra.mp3" 300');
+    // Switching voice rewrites them: the old [SAY] rules come out first.
+    const again = withTts(out.text, voiceClips(ORIGINAL_VOICE, ['Divine Orb.mp3'], ['Divine Orb']).clips);
+    expect(again.text).not.toContain('voices/arena');
+    expect(again.text).toContain('CustomAlertSound "Divine Orb.mp3" 300');
+  });
+});
+
+describe('reaction sounds in a voice', () => {
+  it('points reactions the pack has at the pack, and leaves the rest', () => {
+    const doc = parseFilter(reactions);
+    expect(useVoiceReactions(doc, 'arena', arena)).toBe(2);
+    const text = serializeFilter(doc);
+    expect(text).toContain('CustomAlertSound "voices/arena/_Woah Jackpot.mp3" 300');
+    expect(text).toContain('CustomAlertSoundOptional "voices/arena/_Ooh Valuable.mp3" 200');
+    // The pack has no "_Something Good", so that tier keeps the folder's own clip.
+    expect(text).toContain('CustomAlertSound "_Something Good.mp3" 100');
+    expect(text).toContain('PlayAlertSound 3 300');
+  });
+
+  it('moves them from one pack to another, and back to the filter folder', () => {
+    const inArena = withVoiceReactions(reactions, 'arena', arena);
+    const inShip = withVoiceReactions(inArena, 'shipai', ['Divine Orb.mp3', '_Woah Jackpot.mp3']);
+    expect(inShip).toContain('"voices/shipai/_Woah Jackpot.mp3"');
+    expect(inShip).toContain('"voices/arena/_Ooh Valuable.mp3"');
+    const back = withVoiceReactions(inShip, ORIGINAL_VOICE, ['_Woah Jackpot.mp3', '_Ooh Valuable.mp3', 'Divine Orb.mp3']);
+    expect(back).toBe(reactions);
+  });
+
+  it('changes nothing when the voice has no reactions', () => {
+    expect(withVoiceReactions(reactions, 'quiet', ['Divine Orb.mp3'])).toBe(reactions);
+  });
+});

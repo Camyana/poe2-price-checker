@@ -1,0 +1,32 @@
+Item Class: Crossbows
+Rarity: Rare
+Wrath Core
+Cannonade Crossbow
+--------
+Quality: +20% (augmented)
+Physical Damage: 77-253 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.65
+Reload Time: 0.75
+--------
+Requires: Level 59, 56 (augmented) Str, 56 (augmented) Dex
+--------
+Sockets: S S 
+--------
+Item Level: 81
+--------
+Gain 30 Mana per enemy killed (rune)
+Recover 5% of maximum Life on Kill (rune)
+--------
+{ Implicit Modifier }
+Grenade Skills Fire an additional Projectile
+--------
+{ Prefix Modifier "Gleaming" (Tier: 5) — Damage, Physical, Attack }
+Adds 14(14-21) to 32(25-37) Physical Damage
+{ Prefix Modifier "Emperor's" (Tier: 2) — Damage, Physical, Attack }
+73(65-74)% increased Physical Damage
++154(150-174) to Accuracy Rating
+{ Suffix Modifier "of Absorption" (Tier: 8) — Mana }
+Gain 3(2-3) Mana per enemy killed
+{ Suffix Modifier "of the Sharpshooter" (Tier: 3) }
++3 to Level of all Projectile Skills

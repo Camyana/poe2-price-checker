@@ -1,0 +1,16 @@
+Item Class: Rings
+Rarity: Rare
+Gloom Loop
+Sapphire Ring
+--------
+Requires: Level 40
+--------
+Item Level: 79
+--------
++20% to Cold Resistance (implicit)
+--------
++82 to maximum Life
++35% to Fire Resistance
++12% to Lightning Resistance
+Adds 4 to 9 Physical Damage to Attacks
+8% reduced Mana Cost of Skills

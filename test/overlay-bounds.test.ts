@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { MIN_OVERLAY_HEIGHT, overlayBounds } from '../src/main/overlay-bounds';
+import { DEFAULT_CONFIG } from '../src/core/config';
+
+const display = { x: 0, y: 0, width: 2560, height: 1440 };
+const workArea = { x: 0, y: 0, width: 2560, height: 1400 };
+const scale = DEFAULT_CONFIG.overlay.scale;
+
+describe('overlayBounds', () => {
+  it('docks left of the inventory panel, top-aligned', () => {
+    const b = overlayBounds(DEFAULT_CONFIG.overlay, display, workArea, { x: 2000, y: 700 }, 600);
+    const panel = Math.round(1440 * DEFAULT_CONFIG.overlay.inventoryWidthRatio); // 887
+    expect(b.y).toBe(0);
+    expect(b.width).toBe(Math.round(500 * scale));
+    expect(b.x + b.width).toBe(2560 - panel);
+  });
+
+  it('fits the height to the content, scaled by the zoom', () => {
+    const b = overlayBounds(DEFAULT_CONFIG.overlay, display, workArea, { x: 2000, y: 700 }, 600);
+    expect(b.height).toBe(Math.round(600 * scale));
+    const big = overlayBounds({ ...DEFAULT_CONFIG.overlay, scale: 1.5 }, display, workArea, { x: 2000, y: 700 }, 600);
+    expect(big.height).toBe(900);
+  });
+
+  it('caps the height at the work area', () => {
+    const b = overlayBounds(DEFAULT_CONFIG.overlay, display, workArea, { x: 2000, y: 700 }, 5000);
+    expect(b.height).toBe(1400);
+    const c = overlayBounds({ ...DEFAULT_CONFIG.overlay, position: 'cursor' }, display, workArea, { x: 2000, y: 1300 }, 5000);
+    expect(c.height).toBe(1400);
+    expect(c.y).toBe(0);
+  });
+
+  it('keeps a minimum height for the loading state and before the first measurement', () => {
+    const tiny = overlayBounds(DEFAULT_CONFIG.overlay, display, workArea, { x: 2000, y: 700 }, 40);
+    expect(tiny.height).toBe(Math.round(MIN_OVERLAY_HEIGHT * scale));
+    const unmeasured = overlayBounds(DEFAULT_CONFIG.overlay, display, workArea, { x: 2000, y: 700 });
+    expect(unmeasured.height).toBe(Math.round(MIN_OVERLAY_HEIGHT * scale));
+  });
+
+  it('respects a display offset (second monitor)', () => {
+    const b = overlayBounds(DEFAULT_CONFIG.overlay, { ...display, x: 2560 }, { ...workArea, x: 2560 }, { x: 4000, y: 10 }, 600);
+    expect(b.x).toBeGreaterThan(2560);
+  });
+
+  it('floats beside the cursor in cursor mode and stays on screen', () => {
+    const b = overlayBounds({ ...DEFAULT_CONFIG.overlay, position: 'cursor' }, display, workArea, { x: 2000, y: 1350 }, 800);
+    expect(b.x + b.width).toBeLessThan(2000);
+    expect(b.height).toBe(Math.round(800 * scale));
+    expect(b.y + b.height).toBeLessThanOrEqual(1400);
+  });
+});

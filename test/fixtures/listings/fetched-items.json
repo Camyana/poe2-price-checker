@@ -1,0 +1,1785 @@
+{
+ "staff": [
+  {
+   "realm": "poe2",
+   "verified": true,
+   "w": 1,
+   "h": 4,
+   "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvV2VhcG9ucy9Ud29IYW5kV2VhcG9ucy9TdGF2ZXMvQmFzZXR5cGVzL1N0YWZmMDYiLCJ3IjoxLCJoIjo0LCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/7df6587cac/Staff06.png",
+   "league": "Conquerors of Wraeclast",
+   "id": "2ea6e5e06a48a5c5ef036bdbfee424117a304329a8839aaff803caae0cb545c8",
+   "sockets": [],
+   "name": "Onslaught Chant",
+   "typeLine": "Chiming Staff",
+   "baseType": "Chiming Staff",
+   "rarity": "Rare",
+   "ilvl": 52,
+   "identified": true,
+   "properties": [
+    {
+     "name": "[Staff]",
+     "values": [],
+     "displayMode": 0,
+     "type": 109
+    }
+   ],
+   "requirements": [
+    {
+     "name": "Level",
+     "values": [
+      [
+       "36",
+       0
+      ]
+     ],
+     "displayMode": 0,
+     "type": 62
+    },
+    {
+     "name": "[Intelligence|Int]",
+     "values": [
+      [
+       "46",
+       0
+      ]
+     ],
+     "displayMode": 1,
+     "type": 65
+    }
+   ],
+   "grantedSkills": [
+    {
+     "name": "Grants Skill",
+     "values": [
+      [
+       "Level 13 Sigil of Power",
+       25
+      ]
+     ],
+     "displayMode": 0,
+     "icon": "https://web.poecdn.com/gen/image/WzIxLDE0LHsiayI6IjJEQXJ0L1NraWxsSWNvbnMvU2lnaWxvZlBvd2VyV2VhcG9uU2tpbGwiLCJyZWFsbSI6InBvZTIifV0/5b743215eb/SigilofPowerWeaponSkill.png",
+     "domain": "skill",
+     "hash": "stat.skill.sigil_of_power"
+    }
+   ],
+   "explicitMods": [
+    {
+     "description": "+108 to maximum Mana",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_1050105434",
+     "mods": [
+      {
+       "name": "Sapphire",
+       "tier": "P8",
+       "level": 25,
+       "magnitudes": [
+        {
+         "min": "69",
+         "max": "108"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "+2 to Level of all [Chaos|Chaos] [Spell|Spell] Skills",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_4226189338",
+     "mods": [
+      {
+       "name": "Ruinous",
+       "tier": "P4",
+       "level": 18,
+       "magnitudes": [
+        {
+         "min": "2",
+         "max": "2"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "+22 to [Intelligence|Intelligence]",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_328541901",
+     "mods": [
+      {
+       "name": "of the Philosopher",
+       "tier": "S4",
+       "level": 44,
+       "magnitudes": [
+        {
+         "min": "21",
+         "max": "24"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "36% increased Mana Regeneration Rate",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_789117908",
+     "mods": [
+      {
+       "name": "of Joy",
+       "tier": "S5",
+       "level": 18,
+       "magnitudes": [
+        {
+         "min": "30",
+         "max": "44"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "18% increased [Curse] [BuffMagnitude|Magnitudes]",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_2353576063",
+     "mods": [
+      {
+       "name": "of Affliction",
+       "tier": "S2",
+       "level": 45,
+       "magnitudes": [
+        {
+         "min": "13",
+         "max": "18"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "frameType": 2,
+   "frameTypeId": "Rare",
+   "socketedItems": [
+    {
+     "typeLine": "Sigil of Power",
+     "baseType": "Sigil of Power",
+     "frameType": 4,
+     "support": false
+    }
+   ],
+   "extended": {
+    "hashes": {
+     "explicit": [
+      [
+       "explicit.stat_1050105434",
+       [
+        4
+       ]
+      ],
+      [
+       "explicit.stat_4226189338",
+       [
+        0
+       ]
+      ],
+      [
+       "explicit.stat_328541901",
+       [
+        2
+       ]
+      ],
+      [
+       "explicit.stat_789117908",
+       [
+        1
+       ]
+      ],
+      [
+       "explicit.stat_2353576063",
+       [
+        3
+       ]
+      ]
+     ],
+     "skill": [
+      [
+       "skill.sigil_of_power",
+       null
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "realm": "poe2",
+   "verified": true,
+   "w": 1,
+   "h": 4,
+   "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvV2VhcG9ucy9Ud29IYW5kV2VhcG9ucy9TdGF2ZXMvQmFzZXR5cGVzL1N0YWZmMDYiLCJ3IjoxLCJoIjo0LCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/7df6587cac/Staff06.png",
+   "league": "Conquerors of Wraeclast",
+   "id": "05c2c9cca3d1e9477af740593101d14623fdf2a763406acacc651331875a5c26",
+   "sockets": [],
+   "name": "Hypnotic Bane",
+   "typeLine": "Chiming Staff",
+   "baseType": "Chiming Staff",
+   "rarity": "Rare",
+   "ilvl": 58,
+   "identified": true,
+   "properties": [
+    {
+     "name": "[Staff]",
+     "values": [],
+     "displayMode": 0,
+     "type": 109
+    }
+   ],
+   "requirements": [
+    {
+     "name": "Level",
+     "values": [
+      [
+       "36",
+       0
+      ]
+     ],
+     "displayMode": 0,
+     "type": 62
+    },
+    {
+     "name": "[Intelligence|Int]",
+     "values": [
+      [
+       "46",
+       0
+      ]
+     ],
+     "displayMode": 1,
+     "type": 65
+    }
+   ],
+   "grantedSkills": [
+    {
+     "name": "Grants Skill",
+     "values": [
+      [
+       "Level 14 Sigil of Power",
+       25
+      ]
+     ],
+     "displayMode": 0,
+     "icon": "https://web.poecdn.com/gen/image/WzIxLDE0LHsiayI6IjJEQXJ0L1NraWxsSWNvbnMvU2lnaWxvZlBvd2VyV2VhcG9uU2tpbGwiLCJyZWFsbSI6InBvZTIifV0/5b743215eb/SigilofPowerWeaponSkill.png",
+     "domain": "skill",
+     "hash": "stat.skill.sigil_of_power"
+    }
+   ],
+   "explicitMods": [
+    {
+     "description": "19% more [Spell] Damage",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_2886964002",
+     "mods": [
+      {
+       "name": "Wizard's",
+       "tier": "P5",
+       "level": 23,
+       "magnitudes": [
+        {
+         "min": "19",
+         "max": "21"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "+160 to maximum Mana",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_1050105434",
+     "mods": [
+      {
+       "name": "Sapphire",
+       "tier": "P8",
+       "level": 25,
+       "magnitudes": [
+        {
+         "min": "69",
+         "max": "108"
+        }
+       ]
+      },
+      {
+       "name": "Wizard's",
+       "tier": "P5",
+       "level": 23,
+       "magnitudes": [
+        {
+         "min": "49",
+         "max": "56"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "+2 to Level of all [Cold|Cold] [Spell|Spell] Skills",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_2254480358",
+     "mods": [
+      {
+       "name": "Snowing",
+       "tier": "P4",
+       "level": 18,
+       "magnitudes": [
+        {
+         "min": "2",
+         "max": "2"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "15% increased [Curse] [BuffMagnitude|Magnitudes]",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_2353576063",
+     "mods": [
+      {
+       "name": "of Affliction",
+       "tier": "S2",
+       "level": 45,
+       "magnitudes": [
+        {
+         "min": "13",
+         "max": "18"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "frameType": 2,
+   "frameTypeId": "Rare",
+   "socketedItems": [
+    {
+     "typeLine": "Sigil of Power",
+     "baseType": "Sigil of Power",
+     "frameType": 4,
+     "support": false
+    }
+   ],
+   "extended": {
+    "hashes": {
+     "explicit": [
+      [
+       "explicit.stat_2886964002",
+       [
+        1
+       ]
+      ],
+      [
+       "explicit.stat_1050105434",
+       [
+        0,
+        1
+       ]
+      ],
+      [
+       "explicit.stat_2254480358",
+       [
+        2
+       ]
+      ],
+      [
+       "explicit.stat_2353576063",
+       [
+        3
+       ]
+      ]
+     ],
+     "skill": [
+      [
+       "skill.sigil_of_power",
+       null
+      ]
+     ]
+    }
+   }
+  }
+ ],
+ "ring": [
+  {
+   "realm": "poe2",
+   "verified": true,
+   "w": 1,
+   "h": 1,
+   "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvUmluZ3MvQmFzZXR5cGVzL1NhcHBoaXJlUmluZyIsInciOjEsImgiOjEsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/14608c24b1/SapphireRing.png",
+   "league": "Conquerors of Wraeclast",
+   "id": "5d5c2adc8da0b80898b49c7c675c69e4b2bedbd815ed4229f01ba772745cbd15",
+   "name": "Hypnotic Twirl",
+   "typeLine": "Sapphire Ring",
+   "baseType": "Sapphire Ring",
+   "rarity": "Rare",
+   "ilvl": 38,
+   "identified": true,
+   "properties": [
+    {
+     "name": "Ring",
+     "values": [],
+     "displayMode": 0,
+     "type": 109
+    }
+   ],
+   "requirements": [
+    {
+     "name": "Level",
+     "values": [
+      [
+       "26",
+       0
+      ]
+     ],
+     "displayMode": 0,
+     "type": 62
+    }
+   ],
+   "implicitMods": [
+    {
+     "description": "+30% to [Resistances|Cold Resistance]",
+     "domain": "implicit",
+     "hash": "stat.implicit.stat_4220027924",
+     "mods": [
+      {
+       "level": 15,
+       "magnitudes": [
+        {
+         "min": "20",
+         "max": "30"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "explicitMods": [
+    {
+     "description": "20% increased [Lightning] Damage",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_2231156303",
+     "mods": [
+      {
+       "name": "Bolting",
+       "tier": "P4",
+       "level": 33,
+       "magnitudes": [
+        {
+         "min": "18",
+         "max": "22"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "+4 to all [Attributes|Attributes]",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_1379411836",
+     "mods": [
+      {
+       "name": "of the Clouds",
+       "tier": "S4",
+       "magnitudes": [
+        {
+         "min": "2",
+         "max": "4"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "+7 to [Strength|Strength]",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_4080418644",
+     "mods": [
+      {
+       "name": "of the Brute",
+       "tier": "S8",
+       "magnitudes": [
+        {
+         "min": "5",
+         "max": "8"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "+18% to [Resistances|Fire Resistance]",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_3372524247",
+     "mods": [
+      {
+       "name": "of the Drake",
+       "tier": "S6",
+       "level": 24,
+       "magnitudes": [
+        {
+         "min": "16",
+         "max": "20"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "frameType": 2,
+   "frameTypeId": "Rare",
+   "extended": {
+    "hashes": {
+     "explicit": [
+      [
+       "explicit.stat_2231156303",
+       [
+        1
+       ]
+      ],
+      [
+       "explicit.stat_1379411836",
+       [
+        3
+       ]
+      ],
+      [
+       "explicit.stat_4080418644",
+       [
+        2
+       ]
+      ],
+      [
+       "explicit.stat_3372524247",
+       [
+        0
+       ]
+      ]
+     ],
+     "implicit": [
+      [
+       "implicit.stat_4220027924",
+       [
+        0
+       ]
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "realm": "poe2",
+   "verified": true,
+   "w": 1,
+   "h": 1,
+   "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvUmluZ3MvQmFzZXR5cGVzL1NhcHBoaXJlUmluZyIsInciOjEsImgiOjEsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/14608c24b1/SapphireRing.png",
+   "league": "Conquerors of Wraeclast",
+   "id": "6ac9f407738bc73620145f8168528f875d945d2bbb66e31c93ff263e04e4cb84",
+   "name": "Mind Eye",
+   "typeLine": "Sapphire Ring",
+   "baseType": "Sapphire Ring",
+   "rarity": "Rare",
+   "ilvl": 28,
+   "identified": true,
+   "properties": [
+    {
+     "name": "Ring",
+     "values": [],
+     "displayMode": 0,
+     "type": 109
+    }
+   ],
+   "requirements": [
+    {
+     "name": "Level",
+     "values": [
+      [
+       "20",
+       0
+      ]
+     ],
+     "displayMode": 0,
+     "type": 62
+    }
+   ],
+   "implicitMods": [
+    {
+     "description": "+29% to [Resistances|Cold Resistance]",
+     "domain": "implicit",
+     "hash": "stat.implicit.stat_4220027924",
+     "mods": [
+      {
+       "level": 15,
+       "magnitudes": [
+        {
+         "min": "20",
+         "max": "30"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "explicitMods": [
+    {
+     "description": "Adds 2 to 3 [Fire] damage to [Attack|Attacks]",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_1573130764",
+     "mods": [
+      {
+       "name": "Heated",
+       "tier": "P9",
+       "magnitudes": [
+        {
+         "min": "1",
+         "max": "2"
+        },
+        {
+         "min": "3",
+         "max": "3"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "+38 to maximum Life",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_3299347043",
+     "mods": [
+      {
+       "name": "Sanguine",
+       "tier": "P6",
+       "level": 16,
+       "magnitudes": [
+        {
+         "min": "30",
+         "max": "39"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "+11 to [Strength|Strength]",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_4080418644",
+     "mods": [
+      {
+       "name": "of the Wrestler",
+       "tier": "S7",
+       "level": 11,
+       "magnitudes": [
+        {
+         "min": "9",
+         "max": "12"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "+19% to [Resistances|Lightning Resistance]",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_1671376347",
+     "mods": [
+      {
+       "name": "of the Storm",
+       "tier": "S6",
+       "level": 25,
+       "magnitudes": [
+        {
+         "min": "16",
+         "max": "20"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "2.5 Life Regeneration per second",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_3325883026",
+     "mods": [
+      {
+       "name": "of the Lizard",
+       "tier": "S6",
+       "level": 5,
+       "magnitudes": [
+        {
+         "min": "2.1",
+         "max": "3"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "frameType": 2,
+   "frameTypeId": "Rare",
+   "extended": {
+    "hashes": {
+     "explicit": [
+      [
+       "explicit.stat_1573130764",
+       [
+        3
+       ]
+      ],
+      [
+       "explicit.stat_3299347043",
+       [
+        4
+       ]
+      ],
+      [
+       "explicit.stat_4080418644",
+       [
+        1
+       ]
+      ],
+      [
+       "explicit.stat_1671376347",
+       [
+        0
+       ]
+      ],
+      [
+       "explicit.stat_3325883026",
+       [
+        2
+       ]
+      ]
+     ],
+     "implicit": [
+      [
+       "implicit.stat_4220027924",
+       [
+        0
+       ]
+      ]
+     ]
+    }
+   }
+  }
+ ],
+ "bow": [
+  {
+   "realm": "poe2",
+   "verified": true,
+   "w": 2,
+   "h": 4,
+   "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvV2VhcG9ucy9Ud29IYW5kV2VhcG9ucy9Cb3dzL0Jhc2V0eXBlcy9Cb3cwNCIsInciOjIsImgiOjQsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/fc5fb2ae18/Bow04.png",
+   "league": "Conquerors of Wraeclast",
+   "id": "156b321fa3cdee9452b6d1db70aafcb974d66dd12a046d423a52b673b2f9b043",
+   "fractured": true,
+   "sockets": [
+    {
+     "group": 0,
+     "type": "rune"
+    },
+    {
+     "group": 1,
+     "type": "rune"
+    }
+   ],
+   "name": "Dusk Mark",
+   "typeLine": "Recurve Bow",
+   "baseType": "Recurve Bow",
+   "rarity": "Rare",
+   "ilvl": 24,
+   "identified": true,
+   "corrupted": true,
+   "properties": [
+    {
+     "name": "[Bow]",
+     "values": [],
+     "displayMode": 0,
+     "type": 109
+    },
+    {
+     "name": "[Quality]",
+     "values": [
+      [
+       "+20%",
+       1
+      ]
+     ],
+     "displayMode": 0,
+     "type": 6
+    },
+    {
+     "name": "[Physical] Damage",
+     "values": [
+      [
+       "37-77",
+       1
+      ]
+     ],
+     "displayMode": 0,
+     "type": 9
+    },
+    {
+     "name": "Lightning Damage",
+     "values": [
+      [
+       "4-64",
+       6
+      ]
+     ],
+     "displayMode": 0,
+     "type": 10
+    },
+    {
+     "name": "[Critical|Critical Hit] Chance",
+     "values": [
+      [
+       "5.55%",
+       1
+      ]
+     ],
+     "displayMode": 0,
+     "type": 12
+    },
+    {
+     "name": "Attacks per Second",
+     "values": [
+      [
+       "1.22",
+       1
+      ]
+     ],
+     "displayMode": 0,
+     "type": 13
+    }
+   ],
+   "requirements": [
+    {
+     "name": "Level",
+     "values": [
+      [
+       "17",
+       0
+      ]
+     ],
+     "displayMode": 0,
+     "type": 62
+    },
+    {
+     "name": "[Dexterity|Dex]",
+     "values": [
+      [
+       "31",
+       0
+      ]
+     ],
+     "displayMode": 1,
+     "type": 64
+    }
+   ],
+   "enchantMods": [
+    {
+     "description": "+8% to [CriticalDamageBonus|Critical Damage Bonus]",
+     "domain": "enchant",
+     "hash": "stat.enchant.stat_2694482655",
+     "mods": [
+      {
+       "magnitudes": [
+        {
+         "min": "5",
+         "max": "10"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "runeMods": [
+    {
+     "description": "Adds 2 to 40 [Lightning|Lightning] Damage",
+     "domain": "rune",
+     "hash": "stat.rune.stat_3336890334"
+    },
+    {
+     "description": "[ShamanOnlyMods|Bonded]: 60% increased [BuffMagnitude|Magnitude] of [Shock|Shock] you inflict",
+     "domain": "rune",
+     "hash": "stat.rune.stat_2430860292"
+    }
+   ],
+   "explicitMods": [
+    {
+     "description": "64% increased [Physical] Damage",
+     "flags": {
+      "fractured": true,
+      "forgemarked": true
+     },
+     "domain": "fractured",
+     "hash": "stat.fractured.stat_1509134228",
+     "mods": [
+      {
+       "name": "Serrated",
+       "tier": "P7",
+       "level": 8,
+       "magnitudes": [
+        {
+         "min": "50",
+         "max": "64"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "Adds 4 to 8 [Physical|Physical] Damage",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_1940865751",
+     "mods": [
+      {
+       "name": "Burnished",
+       "tier": "P8",
+       "level": 8,
+       "magnitudes": [
+        {
+         "min": "4",
+         "max": "6"
+        },
+        {
+         "min": "7",
+         "max": "11"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "Adds 2 to 24 [Lightning|Lightning] Damage",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_3336890334",
+     "mods": [
+      {
+       "name": "Snapping",
+       "tier": "P8",
+       "level": 16,
+       "magnitudes": [
+        {
+         "min": "1",
+         "max": "2"
+        },
+        {
+         "min": "20",
+         "max": "30"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "11% increased [Attack] Speed",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_210067635",
+     "mods": [
+      {
+       "name": "of Mastery",
+       "tier": "S3",
+       "level": 22,
+       "magnitudes": [
+        {
+         "min": "11",
+         "max": "13"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "Gain 9 Life per enemy killed",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_3695891184",
+     "mods": [
+      {
+       "name": "of Victory",
+       "tier": "S7",
+       "level": 11,
+       "magnitudes": [
+        {
+         "min": "7",
+         "max": "9"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "11% increased [Critical|Critical Hit] Chance",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_2375316951",
+     "mods": [
+      {
+       "name": "of Menace",
+       "tier": "S6",
+       "magnitudes": [
+        {
+         "min": "10",
+         "max": "16"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "forgemarked": true,
+   "frameType": 2,
+   "frameTypeId": "Rare",
+   "socketedItems": [
+    {
+     "typeLine": "Storm Rune",
+     "baseType": "Storm Rune",
+     "frameType": 5
+    },
+    {
+     "typeLine": "Storm Rune",
+     "baseType": "Storm Rune",
+     "frameType": 5
+    }
+   ],
+   "extended": {
+    "dps": 111.02,
+    "pdps": 69.54,
+    "edps": 41.48,
+    "hashes": {
+     "explicit": [
+      [
+       "explicit.stat_1940865751",
+       [
+        1
+       ]
+      ],
+      [
+       "explicit.stat_3336890334",
+       [
+        0
+       ]
+      ],
+      [
+       "explicit.stat_210067635",
+       [
+        4
+       ]
+      ],
+      [
+       "explicit.stat_3695891184",
+       [
+        3
+       ]
+      ],
+      [
+       "explicit.stat_2375316951",
+       [
+        2
+       ]
+      ]
+     ],
+     "fractured": [
+      [
+       "fractured.stat_1509134228",
+       [
+        0
+       ]
+      ]
+     ],
+     "enchant": [
+      [
+       "enchant.stat_2694482655",
+       [
+        0
+       ]
+      ]
+     ],
+     "rune": [
+      [
+       "rune.stat_3336890334",
+       null
+      ],
+      [
+       "rune.stat_2430860292",
+       null
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "realm": "poe2",
+   "verified": true,
+   "w": 2,
+   "h": 4,
+   "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvV2VhcG9ucy9Ud29IYW5kV2VhcG9ucy9Cb3dzL0Jhc2V0eXBlcy9Cb3cwNCIsInciOjIsImgiOjQsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/fc5fb2ae18/Bow04.png",
+   "league": "Conquerors of Wraeclast",
+   "id": "71cc830ae5e4f76b974c2f0dbe7e4344f9df2db2872e90566a076290f2c3e0a1",
+   "fractured": true,
+   "sockets": [
+    {
+     "group": 0,
+     "type": "rune"
+    },
+    {
+     "group": 1,
+     "type": "rune"
+    },
+    {
+     "group": 2,
+     "type": "rune"
+    }
+   ],
+   "name": "Morbid Branch",
+   "typeLine": "Recurve Bow",
+   "baseType": "Recurve Bow",
+   "rarity": "Rare",
+   "ilvl": 18,
+   "identified": true,
+   "corrupted": true,
+   "properties": [
+    {
+     "name": "[Bow]",
+     "values": [],
+     "displayMode": 0,
+     "type": 109
+    },
+    {
+     "name": "[Quality]",
+     "values": [
+      [
+       "+20%",
+       1
+      ]
+     ],
+     "displayMode": 0,
+     "type": 6
+    },
+    {
+     "name": "[Physical] Damage",
+     "values": [
+      [
+       "18-37",
+       1
+      ]
+     ],
+     "displayMode": 0,
+     "type": 9
+    },
+    {
+     "name": "[ElementalDamage|Elemental] Damage",
+     "values": [
+      [
+       "11-15",
+       4
+      ],
+      [
+       "3-7",
+       5
+      ],
+      [
+       "3-36",
+       6
+      ]
+     ],
+     "displayMode": 0,
+     "type": 10
+    },
+    {
+     "name": "[Critical|Critical Hit] Chance",
+     "values": [
+      [
+       "5.00%",
+       0
+      ]
+     ],
+     "displayMode": 0,
+     "type": 12
+    },
+    {
+     "name": "Attacks per Second",
+     "values": [
+      [
+       "1.10",
+       0
+      ]
+     ],
+     "displayMode": 0,
+     "type": 13
+    }
+   ],
+   "requirements": [
+    {
+     "name": "Level",
+     "values": [
+      [
+       "16",
+       0
+      ]
+     ],
+     "displayMode": 0,
+     "type": 62
+    },
+    {
+     "name": "[Dexterity|Dex]",
+     "values": [
+      [
+       "31",
+       0
+      ]
+     ],
+     "displayMode": 1,
+     "type": 64
+    }
+   ],
+   "runeMods": [
+    {
+     "description": "Adds 2 to 20 [Lightning|Lightning] Damage",
+     "domain": "rune",
+     "hash": "stat.rune.stat_3336890334"
+    },
+    {
+     "description": "[ShamanOnlyMods|Bonded]: 60% increased [BuffMagnitude|Magnitude] of [Shock|Shock] you inflict",
+     "domain": "rune",
+     "hash": "stat.rune.stat_2430860292"
+    }
+   ],
+   "explicitMods": [
+    {
+     "description": "+12% to [CriticalDamageBonus|Critical Damage Bonus]",
+     "flags": {
+      "fractured": true,
+      "forgemarked": true
+     },
+     "domain": "fractured",
+     "hash": "stat.fractured.stat_2694482655",
+     "mods": [
+      {
+       "name": "of Anger",
+       "tier": "S5",
+       "level": 21,
+       "magnitudes": [
+        {
+         "min": "12",
+         "max": "13"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "Adds 11 to 15 [Fire|Fire] Damage",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_709508406",
+     "mods": [
+      {
+       "name": "Smoking",
+       "tier": "P8",
+       "level": 16,
+       "magnitudes": [
+        {
+         "min": "7",
+         "max": "11"
+        },
+        {
+         "min": "13",
+         "max": "19"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "Adds 3 to 7 [Cold|Cold] Damage",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_1037193709",
+     "mods": [
+      {
+       "name": "Chilled",
+       "tier": "P9",
+       "level": 8,
+       "magnitudes": [
+        {
+         "min": "3",
+         "max": "5"
+        },
+        {
+         "min": "6",
+         "max": "9"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "Adds 1 to 16 [Lightning|Lightning] Damage",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_3336890334",
+     "mods": [
+      {
+       "name": "Buzzing",
+       "tier": "P9",
+       "level": 8,
+       "magnitudes": [
+        {
+         "min": "1",
+         "max": "1"
+        },
+        {
+         "min": "13",
+         "max": "19"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "+16 to [Accuracy|Accuracy] Rating",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_691932474",
+     "mods": [
+      {
+       "name": "of Shining",
+       "tier": "S3",
+       "level": 8,
+       "magnitudes": [
+        {
+         "min": "10",
+         "max": "20"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "Gain 3 Mana per enemy killed",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_1368271171",
+     "mods": [
+      {
+       "name": "of Absorption",
+       "tier": "S8",
+       "magnitudes": [
+        {
+         "min": "2",
+         "max": "3"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "5% increased [LightRadius|Light Radius]",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_1263695895",
+     "mods": [
+      {
+       "name": "of Shining",
+       "tier": "S3",
+       "level": 8,
+       "magnitudes": [
+        {
+         "min": "5",
+         "max": "5"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "forgemarked": true,
+   "frameType": 2,
+   "frameTypeId": "Rare",
+   "socketedItems": [
+    {
+     "typeLine": "Lesser Storm Rune",
+     "baseType": "Lesser Storm Rune",
+     "frameType": 5
+    },
+    {
+     "typeLine": "Lesser Storm Rune",
+     "baseType": "Lesser Storm Rune",
+     "frameType": 5
+    }
+   ],
+   "extended": {
+    "dps": 71.5,
+    "pdps": 30.25,
+    "edps": 41.25,
+    "hashes": {
+     "explicit": [
+      [
+       "explicit.stat_709508406",
+       [
+        1
+       ]
+      ],
+      [
+       "explicit.stat_1037193709",
+       [
+        4
+       ]
+      ],
+      [
+       "explicit.stat_3336890334",
+       [
+        0
+       ]
+      ],
+      [
+       "explicit.stat_691932474",
+       [
+        2
+       ]
+      ],
+      [
+       "explicit.stat_1368271171",
+       [
+        3
+       ]
+      ],
+      [
+       "explicit.stat_1263695895",
+       [
+        2
+       ]
+      ]
+     ],
+     "fractured": [
+      [
+       "fractured.stat_2694482655",
+       [
+        0
+       ]
+      ]
+     ],
+     "rune": [
+      [
+       "rune.stat_3336890334",
+       null
+      ],
+      [
+       "rune.stat_2430860292",
+       null
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "realm": "poe2",
+   "verified": true,
+   "w": 2,
+   "h": 4,
+   "icon": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvV2VhcG9ucy9Ud29IYW5kV2VhcG9ucy9Cb3dzL0Jhc2V0eXBlcy9Cb3cwNCIsInciOjIsImgiOjQsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/fc5fb2ae18/Bow04.png",
+   "league": "Conquerors of Wraeclast",
+   "id": "003cd2a6bd66335178f8240999deee81d5cde37764472b0e5af665e57ae8f8e0",
+   "fractured": true,
+   "sockets": [
+    {
+     "group": 0,
+     "type": "rune"
+    }
+   ],
+   "name": "Victory Arch",
+   "typeLine": "Recurve Bow",
+   "baseType": "Recurve Bow",
+   "rarity": "Rare",
+   "ilvl": 17,
+   "identified": true,
+   "corrupted": true,
+   "properties": [
+    {
+     "name": "[Bow]",
+     "values": [],
+     "displayMode": 0,
+     "type": 109
+    },
+    {
+     "name": "[Quality]",
+     "values": [
+      [
+       "+20%",
+       1
+      ]
+     ],
+     "displayMode": 0,
+     "type": 6
+    },
+    {
+     "name": "[Physical] Damage",
+     "values": [
+      [
+       "47-87",
+       1
+      ]
+     ],
+     "displayMode": 0,
+     "type": 9
+    },
+    {
+     "name": "Fire Damage",
+     "values": [
+      [
+       "11-18",
+       4
+      ]
+     ],
+     "displayMode": 0,
+     "type": 10
+    },
+    {
+     "name": "[Critical|Critical Hit] Chance",
+     "values": [
+      [
+       "5.00%",
+       0
+      ]
+     ],
+     "displayMode": 0,
+     "type": 12
+    },
+    {
+     "name": "Attacks per Second",
+     "values": [
+      [
+       "1.10",
+       0
+      ]
+     ],
+     "displayMode": 0,
+     "type": 13
+    }
+   ],
+   "requirements": [
+    {
+     "name": "Level",
+     "values": [
+      [
+       "16",
+       0
+      ]
+     ],
+     "displayMode": 0,
+     "type": 62
+    },
+    {
+     "name": "[Dexterity|Dex]",
+     "values": [
+      [
+       "31",
+       0
+      ]
+     ],
+     "displayMode": 1,
+     "type": 64
+    }
+   ],
+   "runeMods": [
+    {
+     "description": "Adds 7 to 11 [Fire|Fire] Damage",
+     "domain": "rune",
+     "hash": "stat.rune.stat_709508406"
+    },
+    {
+     "description": "[ShamanOnlyMods|Bonded]: 30% increased [Ignite|Ignite] [BuffMagnitude|Magnitude]",
+     "domain": "rune",
+     "hash": "stat.rune.stat_1857162058"
+    }
+   ],
+   "explicitMods": [
+    {
+     "description": "Adds 4 to 7 [Fire|Fire] Damage",
+     "flags": {
+      "fractured": true,
+      "forgemarked": true
+     },
+     "domain": "fractured",
+     "hash": "stat.fractured.stat_709508406",
+     "mods": [
+      {
+       "name": "Smouldering",
+       "tier": "P9",
+       "level": 8,
+       "magnitudes": [
+        {
+         "min": "4",
+         "max": "6"
+        },
+        {
+         "min": "7",
+         "max": "10"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "72% increased [Physical] Damage",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_1509134228",
+     "mods": [
+      {
+       "name": "Wicked",
+       "tier": "P6",
+       "level": 16,
+       "magnitudes": [
+        {
+         "min": "65",
+         "max": "84"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "Adds 8 to 11 [Physical|Physical] Damage",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_1940865751",
+     "mods": [
+      {
+       "name": "Polished",
+       "tier": "P7",
+       "level": 16,
+       "magnitudes": [
+        {
+         "min": "6",
+         "max": "9"
+        },
+        {
+         "min": "11",
+         "max": "16"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "+11% to [CriticalDamageBonus|Critical Damage Bonus]",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_2694482655",
+     "mods": [
+      {
+       "name": "of Ire",
+       "tier": "S6",
+       "level": 8,
+       "magnitudes": [
+        {
+         "min": "10",
+         "max": "11"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "Grants 2 Life per Enemy [Hit]",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_821021828",
+     "mods": [
+      {
+       "name": "of Rejuvenation",
+       "tier": "S4",
+       "level": 8,
+       "magnitudes": [
+        {
+         "min": "2",
+         "max": "2"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "description": "Gain 8 Life per enemy killed",
+     "domain": "explicit",
+     "hash": "stat.explicit.stat_3695891184",
+     "mods": [
+      {
+       "name": "of Victory",
+       "tier": "S7",
+       "level": 11,
+       "magnitudes": [
+        {
+         "min": "7",
+         "max": "9"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "forgemarked": true,
+   "frameType": 2,
+   "frameTypeId": "Rare",
+   "socketedItems": [
+    {
+     "typeLine": "Desert Rune",
+     "baseType": "Desert Rune",
+     "frameType": 5
+    }
+   ],
+   "extended": {
+    "dps": 89.65,
+    "pdps": 73.7,
+    "edps": 15.95,
+    "hashes": {
+     "explicit": [
+      [
+       "explicit.stat_1509134228",
+       [
+        0
+       ]
+      ],
+      [
+       "explicit.stat_1940865751",
+       [
+        4
+       ]
+      ],
+      [
+       "explicit.stat_2694482655",
+       [
+        1
+       ]
+      ],
+      [
+       "explicit.stat_821021828",
+       [
+        3
+       ]
+      ],
+      [
+       "explicit.stat_3695891184",
+       [
+        2
+       ]
+      ]
+     ],
+     "fractured": [
+      [
+       "fractured.stat_709508406",
+       [
+        0
+       ]
+      ]
+     ],
+     "rune": [
+      [
+       "rune.stat_709508406",
+       null
+      ],
+      [
+       "rune.stat_1857162058",
+       null
+      ]
+     ]
+    }
+   }
+  }
+ ]
+}

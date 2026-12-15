@@ -1,0 +1,14 @@
+Item Class: Trap Tools
+Rarity: Rare
+Grim Snare
+Spike Trap
+--------
+Requires: Level 70, 80 Dex, 80 Int
+--------
+Item Level: 81
+--------
+98% increased Trap Damage
++120 to maximum Mana
++3 to Level of all Trap Skills
+85% increased Critical Hit Chance with Traps
+Gain 30 Life per enemy killed

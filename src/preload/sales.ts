@@ -1,0 +1,20 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import { SALES_IPC, type SalesBridge, type SalesView } from '../shared/sales-ipc';
+
+const bridge: SalesBridge = {
+  load: () => ipcRenderer.invoke(SALES_IPC.load),
+  onUpdate: (listener) => {
+    ipcRenderer.on(SALES_IPC.update, (_e, view: SalesView) => listener(view));
+  },
+  setAccount: (account) => ipcRenderer.invoke(SALES_IPC.setAccount, account),
+  setOvernight: (on) => ipcRenderer.invoke(SALES_IPC.setOvernight, on === true),
+  scan: () => ipcRenderer.invoke(SALES_IPC.scan),
+  checkUnpriced: () => ipcRenderer.invoke(SALES_IPC.checkUnpriced),
+  checkAll: () => ipcRenderer.invoke(SALES_IPC.checkAll),
+  checkOne: (id) => ipcRenderer.invoke(SALES_IPC.checkOne, id),
+  stop: () => ipcRenderer.invoke(SALES_IPC.stop),
+  detail: (id) => ipcRenderer.invoke(SALES_IPC.detail, id),
+  openTrade: (id) => ipcRenderer.invoke(SALES_IPC.openTrade, id),
+};
+
+contextBridge.exposeInMainWorld('sales', bridge);

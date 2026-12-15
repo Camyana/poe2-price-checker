@@ -1,0 +1,106 @@
+#==============================
+# NeverSink-style tier lists for the currency tab tests
+#==============================
+
+Show # %D4 $type->currency->leveling $tier->rare !currency_c
+	Class == "Stackable Currency"
+	BaseType == "Artificer's Orb" "Gnawed Jawbone"
+	AreaLevel <= 64
+	SetFontSize 40
+
+Show # $type->currency $tier->s !apex_stier
+	Class == "Stackable Currency"
+	BaseType == "Divine Orb" "Mirror of Kalandra"
+	SetFontSize 45
+	SetTextColor 255 0 0 255
+	SetBackgroundColor 255 255 255 255
+	PlayAlertSound 6 300
+	MinimapIcon 0 Red Star
+
+#Show # %H8 $type->currency $tier->a !currency_a
+#	Class == "Stackable Currency"
+#	BaseType == "Fracturing Orb" "Orb of Annulment"
+#	SetFontSize 45
+#	SetBackgroundColor 245 105 90 255
+#	PlayAlertSound 1 300
+
+Show # %H7 $type->currency $tier->b !currency_b
+	Class == "Stackable Currency"
+	BaseType == "Chaos Orb" "Greater Exalted Orb"
+	SetFontSize 42
+	SetBackgroundColor 245 105 90 255
+	PlayAlertSound 1 300
+
+Show # %H6 $type->currency $tier->c !currency_c
+	Class == "Stackable Currency"
+	BaseType == "Exalted Orb" "Orb of Chance"
+	SetFontSize 40
+	SetBackgroundColor 249 150 25 255
+	PlayAlertSound 2 300
+
+Show # %H5 $type->currency $tier->d !currency_d
+	Class == "Stackable Currency"
+	BaseType == "Artificer's Orb" "Gnawed Jawbone" "Regal Orb"
+	SetFontSize 38
+
+#Show # %H3 $type->currency $tier->e !currency_e
+#	Class == "Stackable Currency"
+#	BaseType == "Orb of Transmutation"
+#	SetFontSize 35
+
+Hide # %H1 $type->currency $tier->supplieslow !currency_supply4
+	Class == "Stackable Currency"
+	BaseType == "Scroll of Wisdom"
+	SetFontSize 30
+
+Hide # $type->currency $tier->exhide !utility_minimize
+	Class == "Stackable Currency"
+	BaseType == "Artificer's Orb" "Exalted Orb" "Orb of Chance" "Orb of Transmutation" "Regal Orb" "Scroll of Wisdom"
+	SetFontSize 18
+
+Show # $type->currency $tier->restex !utility_unknownitem
+	Class == "Stackable Currency"
+	SetFontSize 45
+	SetTextColor 255 0 255
+
+Show # $type->currency->omen $tier->s !apex_stier
+	Class == "Omen"
+	BaseType == "Omen of Light"
+	SetFontSize 45
+
+Show # $type->currency->omen $tier->b !currency_b
+	Class == "Omen"
+	BaseType == "Omen of Whittling"
+	SetFontSize 42
+
+Show # $type->currency->omen $tier->c !currency_c
+	Class == "Omen"
+	BaseType == "Omen of Gambling"
+	SetFontSize 40
+
+Show # %H6 $type->currency->splinter $tier->t1 !fragments_splinter1
+	Class == "Stackable Currency"
+	BaseType == "Breach Splinter"
+	StackSize >= 50
+	SetFontSize 45
+
+Show # $type->gems->lineage $tier->s !uniques_s
+	Class == "Support Gems"
+	BaseType == "Atziri's Communion"
+	SetFontSize 45
+
+Show # $type->gems->lineage $tier->a !uniques_a
+	Class == "Support Gems"
+	BaseType == "Garukhan's Resolve"
+	SetFontSize 42
+
+Show # $type->gems->lineage $tier->b !uniques_b
+	Class == "Support Gems"
+	BaseType == "Arjun's Medal" "Medved's Felling"
+	SetFontSize 40
+
+Show # $type->gems->uncut $tier->skill20
+	Class == "Uncut Skill Gems"
+	BaseType == "Uncut Skill Gem"
+	ItemLevel >= 20
+	SetFontSize 45

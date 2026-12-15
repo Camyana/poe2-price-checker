@@ -1,0 +1,84 @@
+/**
+ * Vorbis setup headers that FMOD leaves out of its sound banks. Each one is
+ * what libvorbis (BSD licence) generates for the encoder settings that a
+ * bank's CRC32 stands for, so it is codec data, not game data. The CRC to
+ * settings mapping comes from python-fsb5 (MIT, Simon Pinfold).
+ *
+ * Only the settings PoE2's item filter alert sounds use are included. If a
+ * game patch re-encodes them, add the new entry with scripts/vorbis-setup.py.
+ */
+export interface VorbisSetup {
+  /** Encoder settings, for reference: quality 1-100, channels, sample rate. */
+  quality: number;
+  channels: number;
+  rate: number;
+  blocksizes: [number, number];
+  /** Number of bits after the packet-type bit that select the mode. */
+  modeBits: number;
+  /** Block flag (0 = short, 1 = long) of each mode. */
+  modeBlockflags: number[];
+  /** The setup header packet, base64. */
+  setup: string;
+}
+
+export const VORBIS_SETUPS: Record<number, VorbisSetup> = {
+  2767611644: {
+    quality: 81,
+    channels: 2,
+    rate: 48000,
+    blocksizes: [256, 2048],
+    modeBits: 1,
+    modeBlockflags: [0, 1],
+    setup:
+    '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' +
+    'AAABAAAAAgI=',
+  },
+};

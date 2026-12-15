@@ -1,0 +1,233 @@
+/**
+ * App settings. Pure data + merging so it can be unit tested; reading and
+ * writing the file lives in src/main/config-store.ts.
+ */
+export interface AppConfig {
+  /** League id, e.g. "Standard". Empty = pick the current challenge league. */
+  league: string;
+  hotkeys: {
+    /** Electron accelerator. https://www.electronjs.org/docs/latest/api/accelerator */
+    priceCheck: string;
+    closeOverlay: string;
+    /** Opens (or hides) the loot filter designer window. */
+    filterDesigner: string;
+    /** Shows or hides the campaign guide overlay. */
+    guideToggle: string;
+    /** Moves the campaign guide one step forward / back. */
+    guideNext: string;
+    guidePrev: string;
+    /** Copies the hovered item with Ctrl+Alt+C and shows its mod tiers. */
+    tierCheck: string;
+    /** Reads the Well of Souls reveal options off the screen and shows their tiers. */
+    revealCheck: string;
+    /**
+     * Reads the screen: tier badges on a Well of Souls reveal, or prices
+     * beside a reward list such as the Runes of Aldur page.
+     */
+    screenCheck: string;
+    /**
+     * Opens (or hides) the money making guides window. While a price check is
+     * on screen, Ctrl+O still opens its trade search instead.
+     */
+    moneyGuides: string;
+  };
+  trade: {
+    /** Optional. Paste your POESESSID cookie for logged-in rate limits. */
+    poesessid: string;
+    /** Contact info added to the User-Agent, as GGG requests (email or URL). */
+    contact: string;
+    /**
+     * Which listings to search: "securable" (instant buyout, the default:
+     * Cam only buys that way), "available" (instant buyout or sellers online
+     * to trade in person), "online" (in person, seller online) or "any".
+     */
+    listingStatus: string;
+  };
+  pricing: {
+    /**
+     * Filter minimums start at this % of the item's own values (95 = 5%
+     * under), so slightly weaker listings still count.
+     */
+    statMinPercent: number;
+    /**
+     * Mins are the item's exact values instead. The overlay's "Mins N% under
+     * your rolls" switch sets it, and it's remembered.
+     */
+    exactMins: boolean;
+    /** How many cheapest listings to fetch (max 20; fetched in batches of 10). */
+    listingCount: number;
+    /**
+     * Search on pseudo totals (total life, total elemental resistance...)
+     * instead of each mod line. Broader, more reliable prices.
+     */
+    preferPseudo: boolean;
+    /**
+     * Start only the valuable mods switched on: high tiers of stats that set
+     * prices (life, resistances, skill levels, speed, damage...), judged
+     * against the best tier the base can roll. Low rolls, filler and
+     * implicits start off. false = every mod line starts on.
+     */
+    autoSelectMods: boolean;
+    /**
+     * With 4 or more stat filters on, how many may be missing from a listing
+     * (a "count" search). 0 = every filter must match. Only used when
+     * autoSelectMods is false: the mods it picks must all match.
+     */
+    allowMissingFilters: number;
+    /** Exchange currency id that prices are shown in. */
+    exchangeCurrency: string;
+  };
+  overlay: {
+    /**
+     * "inventory": dock to the left of the in-game inventory panel at full
+     * screen height. "cursor": float beside the mouse.
+     */
+    position: string;
+    /** Overlay width in CSS pixels, before scaling. */
+    width: number;
+    /**
+     * No longer used: the overlay now fits its content (capped at the screen
+     * work area). Kept so existing config files still load.
+     */
+    height: number;
+    /** Zoom for the whole overlay: 0.9 = 90%. */
+    scale: number;
+    /** Inventory panel width as a fraction of screen height (PoE2 UI scales with height). */
+    inventoryWidthRatio: number;
+    /**
+     * Hide every overlay (price check, mod tiers, reveal badges, campaign
+     * guide) while neither Path of Exile 2 nor this app is the focused
+     * window; they come back when you return to the game. false = always on top.
+     */
+    hideWhenUnfocused: boolean;
+  };
+  /** The sale tracker window (src/main/sales-tracker.ts). */
+  sales: {
+    /** Cam's trade account as the trade site shows it ("Name#1234"). Empty = not set up. */
+    account: string;
+    /**
+     * Price check newly found listings overnight (in the night window), not
+     * as soon as they're found, so the checks don't eat the trade site's
+     * rate limit while Cam plays.
+     */
+    overnight: boolean;
+    /** The night window, local time "HH:MM". It may cross midnight. */
+    nightStart: string;
+    nightEnd: string;
+    /** Look for changes to the listings this often while the app runs. 0 = only by hand. */
+    scanMinutes: number;
+  };
+  guide: {
+    /** Show the guide when the app starts. */
+    showOnStart: boolean;
+    /** Full path to the game's logs/Client.txt. Empty = look in the usual install folders. */
+    clientLog: string;
+    /** Overlay position on screen; -1 = top right of the main display, left of the minimap. */
+    x: number;
+    y: number;
+    width: number;
+    /** 0.3 to 1. */
+    opacity: number;
+  };
+}
+
+export const DEFAULT_CONFIG: AppConfig = {
+  league: '',
+  hotkeys: {
+    // Ctrl+E for new users (Cam, 2026-12-15). Saved settings keep their own
+    // key (Cam's is Ctrl+D), so it is not a retired default.
+    priceCheck: 'CommandOrControl+E',
+    closeOverlay: 'Escape',
+    filterDesigner: 'CommandOrControl+Shift+F',
+    guideToggle: 'CommandOrControl+Shift+G',
+    guideNext: 'CommandOrControl+Shift+Right',
+    guidePrev: 'CommandOrControl+Shift+Left',
+    // Not letters: the game reads WASD and other letters even with Ctrl+Alt held.
+    tierCheck: 'F6',
+    revealCheck: 'F7',
+    screenCheck: 'CommandOrControl+Q',
+    // Cam's pick (2026-12-14). Ctrl+O on the price overlay keeps opening the
+    // trade search: main hands the key to the overlay while one is shown.
+    moneyGuides: 'CommandOrControl+O',
+  },
+  trade: {
+    poesessid: '',
+    contact: '',
+    listingStatus: 'securable',
+  },
+  pricing: {
+    statMinPercent: 95,
+    exactMins: false,
+    listingCount: 10,
+    preferPseudo: true,
+    autoSelectMods: true,
+    allowMissingFilters: 1,
+    exchangeCurrency: 'exalted',
+  },
+  overlay: {
+    position: 'inventory',
+    width: 500,
+    height: 760,
+    scale: 0.85,
+    inventoryWidthRatio: 0.6163,
+    hideWhenUnfocused: true,
+  },
+  sales: {
+    account: '',
+    overnight: true,
+    nightStart: '01:00',
+    nightEnd: '07:00',
+    scanMinutes: 30,
+  },
+  guide: {
+    showOnStart: true,
+    clientLog: '',
+    x: -1,
+    y: -1,
+    width: 340,
+    opacity: 0.95,
+  },
+};
+
+type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
+
+/**
+ * Old defaults that turned out to clash with the game. A saved config still
+ * holding one gets the current default instead.
+ */
+const RETIRED_DEFAULTS: { path: [keyof AppConfig, string]; value: string | number }[] = [
+  // D and W move the character, so these hotkeys never reached the app.
+  { path: ['hotkeys', 'tierCheck'], value: 'CommandOrControl+Alt+D' },
+  { path: ['hotkeys', 'revealCheck'], value: 'CommandOrControl+Alt+W' },
+  // Mins started 10% under; Cam asked for 5% (2026-12-13). Saved configs
+  // hold the old default because the app writes every key out.
+  { path: ['pricing', 'statMinPercent'], value: 90 },
+  // "online" is in-person trades only; most listings are instant buyout, a
+  // separate set (Cam's trap: 0 online, 47 instant buyout, 2026-12-14).
+  { path: ['trade', 'listingStatus'], value: 'online' },
+];
+
+/** Fills any missing or wrongly-typed keys from the defaults. */
+export function mergeConfig(user: unknown, defaults: AppConfig = DEFAULT_CONFIG): AppConfig {
+  const merged = mergeObject(defaults, (user ?? {}) as DeepPartial<AppConfig>) as AppConfig;
+  for (const { path: [section, key], value } of RETIRED_DEFAULTS) {
+    const group = merged[section] as unknown as Record<string, unknown>;
+    const fallback = (defaults[section] as unknown as Record<string, unknown>)[key];
+    if (group[key] === value) group[key] = fallback;
+  }
+  return merged;
+}
+
+function mergeObject(base: object, override: unknown): object {
+  const out: Record<string, unknown> = {};
+  const over = (override && typeof override === 'object' ? override : {}) as Record<string, unknown>;
+  for (const [key, baseValue] of Object.entries(base)) {
+    const value = over[key];
+    if (baseValue && typeof baseValue === 'object' && !Array.isArray(baseValue)) {
+      out[key] = mergeObject(baseValue, value);
+    } else {
+      out[key] = typeof value === typeof baseValue ? value : baseValue;
+    }
+  }
+  return out;
+}

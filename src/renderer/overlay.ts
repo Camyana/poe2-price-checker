@@ -1,0 +1,1454 @@
+import type {
+  ExchangeDraft,
+  HistoryRange,
+  Listing,
+  MarketQuote,
+  Price,
+  PriceHistory,
+  PriceResult,
+  PropertyFilterDraft,
+  SearchDraft,
+  StatFilterDraft,
+  StatGroupDraft,
+  Toggle,
+} from '../core/pricing/types';
+import type { ValueEstimate } from '../core/pricing/estimate';
+import { clampStatCount, defaultStatCount, matchUnits } from '../core/pricing/stat-count';
+import { minPercentFor, propertyMin, statBounds } from '../core/pricing/bounds';
+import type { ListedItem, ListedModKind, Versus } from '../core/pricing/listed-item';
+import type { Range } from '../core/trade/types';
+import type { ItemSummary, OverlayBridge, OverlayState } from '../shared/ipc';
+
+declare global {
+  interface Window {
+    overlay: OverlayBridge;
+  }
+}
+
+/*
+ * The price check overlay, laid out like an in-game item tooltip: the item's
+ * own lines with their prefix/suffix tiers in a gutter, each line a filter
+ * you click to search on (highlighted when on), a Quick Price / Broad
+ * switch, an estimated value from the listings found, then the listings.
+ */
+
+const api = window.overlay;
+const content = document.getElementById('content')!;
+const bannerEl = document.getElementById('banner')!;
+const nameEl = document.getElementById('item-name')!;
+const metaEl = document.getElementById('item-meta')!;
+const leagueEl = document.getElementById('league')!;
+const panelEl = document.getElementById('panel')!;
+
+/** Keyboard actions for the current result, set by renderResult. */
+let actions: { search?: () => void; open?: () => void } = {};
+
+/** Short labels for the most common currencies; anything else shows its id. */
+const CURRENCY_LABELS: Record<string, string> = {
+  exalted: 'ex',
+  divine: 'div',
+  chaos: 'c',
+  alch: 'alch',
+};
+
+/** Names for hover text. */
+const CURRENCY_NAMES: Record<string, string> = {
+  exalted: 'Exalted Orb',
+  divine: 'Divine Orb',
+  chaos: 'Chaos Orb',
+  alch: 'Orb of Alchemy',
+};
+
+function currency(id: string): string {
+  return CURRENCY_LABELS[id] ?? id;
+}
+
+function formatAmount(n: number): string {
+  if (n >= 100) return Math.round(n).toString();
+  if (n >= 1) return (Math.round(n * 100) / 100).toString();
+  return (Math.round(n * 10000) / 10000).toString();
+}
+
+function timeAgo(iso?: string): string {
+  if (!iso) return '';
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours}h`;
+  const days = Math.round(hours / 24);
+  if (days < 60) return `${days}d`;
+  return `${Math.round(days / 30)}mo`;
+}
+
+/** Days since a listing went up, for fading old ones. */
+function ageDays(iso?: string): number {
+  return iso ? (Date.now() - new Date(iso).getTime()) / 86_400_000 : 0;
+}
+
+/** Tiny DOM helper: el('div', { class: 'x' }, child, 'text') */
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string> = {},
+  ...children: (Node | string | null | undefined | false)[]
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  for (const child of children) if (child) node.append(child);
+  return node;
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svg(tag: string, attrs: Record<string, string | number>): SVGElement {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+  return node;
+}
+
+/* ---------- Prices with currency art ---------- */
+
+/** Currency art for the result on screen (from the trade site), by currency id. */
+let currencyArt: Record<string, string> = {};
+
+/**
+ * "4 ex", drawn as "4 [orb]" once the orb's art loads. The short name stays
+ * in the text (hidden), so it still reads and copies as "4 ex".
+ */
+function priceEl(p: Price, cls = 'price'): HTMLElement {
+  const node = el(
+    'span',
+    { class: cls, title: `${formatAmount(p.amount)} ${CURRENCY_NAMES[p.currency] ?? p.currency}` },
+    el('span', { class: 'amount' }, formatAmount(p.amount)),
+    el('span', { class: 'cur' }, ` ${currency(p.currency)}`),
+  );
+  const src = currencyArt[p.currency];
+  if (src) {
+    const img = el('img', { class: 'cur-icon', src, alt: '' });
+    img.addEventListener('load', () => node.classList.add('has-icon'));
+    img.addEventListener('error', () => img.remove());
+    node.append(img);
+  }
+  return node;
+}
+
+/** "4–7 ex" when both ends share a currency, else each with its own. */
+function rangeEl(low: Price, high: Price): HTMLElement {
+  if (low.currency !== high.currency) return el('span', { class: 'price-range' }, priceEl(low), ' – ', priceEl(high));
+  if (low.amount === high.amount) return el('span', { class: 'price-range' }, priceEl(low));
+  return el('span', { class: 'price-range' }, `${formatAmount(low.amount)}–`, priceEl(high));
+}
+
+/* ---------- Header: title bar and item banner ---------- */
+
+function renderHeader(item?: ItemSummary, league?: string): void {
+  leagueEl.textContent = league ?? '';
+  const rarity = item?.rarity ?? 'Normal';
+  bannerEl.className = `banner rarity-${rarity}`;
+  nameEl.className = `item-name rarity-${rarity}`;
+  nameEl.textContent = item ? (item.name ?? item.baseType) : 'Price check';
+  // The base type sits under a named item's name, as in the game.
+  metaEl.textContent = item?.name ? item.baseType : '';
+  metaEl.hidden = !item?.name;
+}
+
+/* ---------- States ---------- */
+
+function renderLoading(message = 'Checking prices...'): void {
+  actions = {};
+  content.replaceChildren(el('div', { class: 'loading' }, el('div', { class: 'spinner' }), message));
+}
+
+function renderError(message: string): void {
+  actions = {};
+  content.replaceChildren(el('div', { class: 'card error' }, message));
+}
+/* ---------- Hero: cheapest, median, spread ---------- */
+
+/**
+ * Bars for each listing price, cheapest first: trade listings by their worth
+ * in exalted, bulk offers in the summary currency.
+ */
+function spreadChart(listings: Listing[], currencyId: string): SVGElement | null {
+  const byWorth = listings.some((l) => l.exalted !== undefined);
+  const bars = listings
+    .filter((l) => (byWorth ? l.exalted !== undefined : l.currency === currencyId))
+    .map((l) => ({ value: byWorth ? l.exalted! : l.amount, label: `${formatAmount(l.amount)} ${currency(l.currency)}` }))
+    .sort((a, b) => a.value - b.value);
+  const prices = bars.map((b) => b.value);
+  if (prices.length < 2) return null;
+  const width = 160;
+  const height = 48;
+  const gap = 3;
+  const barWidth = (width - gap * (prices.length - 1)) / prices.length;
+  const max = prices[prices.length - 1]!;
+  const chart = svg('svg', { class: 'spread', viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: 'none' });
+  chart.append(svg('line', { x1: 0, x2: width, y1: height - 0.5, y2: height - 0.5 }));
+  prices.forEach((price, i) => {
+    const h = Math.max(3, (price / max) * (height - 4));
+    const bar = svg('rect', { x: i * (barWidth + gap), y: height - 1 - h, width: barWidth, height: h, rx: 1.5 });
+    if (i === 0) bar.setAttribute('class', 'cheapest');
+    const title = svg('title', {});
+    title.textContent = bars[i]!.label;
+    bar.append(title);
+    chart.append(bar);
+  });
+  return chart;
+}
+
+/** The in-game Currency Exchange price (Alva's market), above the player listings. */
+function renderMarket(m: MarketQuote | null, result?: PriceResult): HTMLElement {
+  const label = el('div', { class: 'hero-label' }, 'Currency Exchange');
+  if (!m) return el('div', { class: 'card market empty' }, label, el('div', { class: 'market-meta' }, 'No trades for this yet this league.'));
+  const change =
+    m.change !== undefined && Math.abs(m.change) >= 1
+      ? el('div', { class: `market-change ${m.change > 0 ? 'up' : 'down'}` }, `${m.change > 0 ? '▲' : '▼'} ${Math.round(Math.abs(m.change))}% 7d`)
+      : null;
+  return el(
+    'div',
+    { class: 'card market' },
+    el(
+      'div',
+      {},
+      label,
+      el('div', { class: 'market-price' }, priceEl(m)),
+      m.alt ? el('div', { class: 'hero-alt' }, `≈ ${formatAmount(m.alt.amount)} ${currency(m.alt.currency)}`) : null,
+    ),
+    el(
+      'div',
+      { class: 'market-meta' },
+      change,
+      m.volume ? el('div', {}, `${formatAmount(m.volume.amount)} ${currency(m.volume.currency)} traded`) : null,
+      result?.rate && result.history !== undefined
+        ? el('div', {}, `1 ${currency(result.rate.per)} = ${formatAmount(result.rate.amount)} ${currency(result.rate.currency)}`)
+        : null,
+      el('div', { class: 'market-source' }, `via ${m.source}, hourly`),
+    ),
+  );
+}
+
+/* ---------- Currency Exchange price history ---------- */
+
+const CHART = { height: 150, left: 6, right: 54, top: 10, bottom: 22, volume: 26 };
+
+/**
+ * The chart is drawn at the card's width in CSS pixels, with a fixed height:
+ * if its height followed its width, a scrollbar appearing would shorten it,
+ * and the window could settle with a scrollbar it doesn't need.
+ */
+function chartWidth(): number {
+  // The content's padding (14 a side), the card's (12) and its border (1).
+  return Math.max(280, Math.round(content.clientWidth - 2 * (14 + 12 + 1)));
+}
+const RANGE_LABELS: Record<HistoryRange, string> = { '7d': '7 days', '24h': '24 hours' };
+
+/**
+ * The price chart shown instead of player listings for items on the Currency
+ * Exchange: 7 days (one point a day) by default, 24 hours (one an hour) on
+ * request. Hovering shows each point's price and volume.
+ */
+function renderHistory(draft: ExchangeDraft, first: PriceHistory | null, currencyId: string): HTMLElement {
+  const loaded = new Map<HistoryRange, PriceHistory | null>([['7d', first]]);
+  const body = el('div', { class: 'history-body' });
+  const buttons = (['7d', '24h'] as HistoryRange[]).map((range) => {
+    const b = el('button', { class: 'range', type: 'button', 'data-range': range }, RANGE_LABELS[range]);
+    b.addEventListener('click', () => void show(range));
+    return b;
+  });
+  let showing: HistoryRange = '7d';
+
+  async function show(range: HistoryRange): Promise<void> {
+    showing = range;
+    for (const b of buttons) b.classList.toggle('active', b.dataset.range === range);
+    if (!loaded.has(range)) {
+      body.replaceChildren(el('div', { class: 'history-empty' }, 'Loading prices...'));
+      const history = await api.history(draft, range, currencyId).catch(() => null);
+      loaded.set(range, history);
+      if (showing !== range) return;
+    }
+    body.replaceChildren(historyChart(loaded.get(range) ?? null, range));
+  }
+  void show('7d');
+
+  return el(
+    'div',
+    { class: 'card history' },
+    el('div', { class: 'history-head' }, el('div', { class: 'hero-label' }, 'Price history'), el('div', { class: 'range-toggle' }, ...buttons)),
+    body,
+  );
+}
+
+function historyChart(history: PriceHistory | null, range: HistoryRange): HTMLElement {
+  const priced = history?.points.filter((p) => p.price !== null) ?? [];
+  if (!history || priced.length === 0) {
+    return el('div', { class: 'history-empty' }, range === '24h' ? 'No trades in the last 24 hours.' : 'No price history yet.');
+  }
+  const { height, left, right, top, bottom, volume } = CHART;
+  const width = chartWidth();
+  const points = history.points;
+  const unit = currency(history.currency);
+  const prices = priced.map((p) => p.price!);
+  const dataLo = Math.min(...prices);
+  const dataHi = Math.max(...prices);
+  const pad = dataHi === dataLo ? Math.max(dataHi * 0.05, 1e-4) : (dataHi - dataLo) * 0.12;
+  const lo = Math.max(0, dataLo - pad);
+  const hi = dataHi + pad;
+  const plotBottom = height - bottom;
+  const x = (i: number) => left + (points.length === 1 ? (width - left - right) / 2 : (i / (points.length - 1)) * (width - left - right));
+  const y = (price: number) => top + (1 - (price - lo) / (hi - lo)) * (plotBottom - top);
+  const maxVolume = Math.max(...points.map((p) => p.volume), 0);
+
+  const chart = svg('svg', { class: 'history-chart', viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: 'none' });
+  // Grid: top and bottom of the price range, labelled on the right.
+  for (const value of dataHi === dataLo ? [dataHi] : [dataHi, dataLo]) {
+    chart.append(svg('line', { class: 'grid', x1: left, x2: width - right, y1: y(value), y2: y(value) }));
+    const label = svg('text', { class: 'axis', x: width - right + 6, y: y(value) + 4 });
+    label.textContent = `${formatAmount(value)} ${unit}`;
+    chart.append(label);
+  }
+  // Volume bars along the bottom.
+  if (maxVolume > 0) {
+    const barWidth = Math.min(12, Math.max(2, ((width - left - right) / Math.max(points.length, 1)) * 0.6));
+    points.forEach((p, i) => {
+      if (!p.volume) return;
+      const h = Math.max(1, (p.volume / maxVolume) * volume);
+      // Kept inside the plot, so the first and last bars don't run into the labels.
+      const bx = Math.min(Math.max(x(i) - barWidth / 2, left), width - right - barWidth);
+      chart.append(svg('rect', { class: 'volume', x: bx, y: plotBottom - h, width: barWidth, height: h, rx: 1 }));
+    });
+  }
+  // The price line, broken where nothing traded, with the area under it.
+  const runs: { i: number; price: number }[][] = [];
+  let run: { i: number; price: number }[] = [];
+  points.forEach((p, i) => {
+    if (p.price === null) {
+      if (run.length) runs.push(run);
+      run = [];
+    } else run.push({ i, price: p.price });
+  });
+  if (run.length) runs.push(run);
+  for (const r of runs) {
+    const line = r.map((p, k) => `${k ? 'L' : 'M'}${x(p.i).toFixed(1)},${y(p.price).toFixed(1)}`).join(' ');
+    if (r.length > 1) {
+      chart.append(svg('path', { class: 'area', d: `${line} L${x(r[r.length - 1]!.i).toFixed(1)},${plotBottom} L${x(r[0]!.i).toFixed(1)},${plotBottom} Z` }));
+      chart.append(svg('path', { class: 'price-line', d: line }));
+    } else chart.append(svg('circle', { class: 'price-dot', cx: x(r[0]!.i), cy: y(r[0]!.price), r: 3 }));
+  }
+  // Time labels: first and last, plus the middle for hours.
+  const labelAt = (i: number, anchor: string) => {
+    const t = svg('text', { class: 'axis', x: x(i), y: height - 6, 'text-anchor': anchor });
+    t.textContent = timeLabel(points[i]!.at, range);
+    chart.append(t);
+  };
+  labelAt(0, points.length === 1 ? 'middle' : 'start');
+  if (points.length > 2 && range === '24h') labelAt(Math.floor((points.length - 1) / 2), 'middle');
+  if (points.length > 1) labelAt(points.length - 1, 'end');
+
+  // Hover: a guide and a readout for the nearest point; the latest by default.
+  const guide = svg('line', { class: 'guide', x1: 0, x2: 0, y1: top, y2: plotBottom });
+  const marker = svg('circle', { class: 'marker', r: 3.5, cx: -10, cy: -10 });
+  chart.append(guide, marker);
+  const readout = el('div', { class: 'history-readout' });
+  const select = (i: number) => {
+    const p = points[i]!;
+    guide.setAttribute('x1', String(x(i)));
+    guide.setAttribute('x2', String(x(i)));
+    if (p.price !== null) {
+      marker.setAttribute('cx', String(x(i)));
+      marker.setAttribute('cy', String(y(p.price)));
+    } else marker.setAttribute('cx', '-10');
+    const price = p.price === null ? 'no trades' : `${formatAmount(p.price)} ${unit}`;
+    const traded = p.volume ? ` · ${formatAmount(p.volume)} ${currency(history.volumeCurrency)} traded` : '';
+    readout.replaceChildren(el('span', { class: 'when' }, timeLabel(p.at, range, true)), ` ${price}${traded}`);
+  };
+  const latest = points.length - 1 - [...points].reverse().findIndex((p) => p.price !== null);
+  chart.addEventListener('mousemove', (e) => {
+    const box = chart.getBoundingClientRect();
+    const vx = ((e.clientX - box.left) / box.width) * width;
+    let best = 0;
+    for (let i = 1; i < points.length; i++) if (Math.abs(x(i) - vx) < Math.abs(x(best) - vx)) best = i;
+    select(best);
+  });
+  chart.addEventListener('mouseleave', () => select(latest));
+  select(latest);
+
+  const note =
+    range === '7d' && points.length < 7
+      ? `Only ${points.length} day${points.length === 1 ? '' : 's'} of trading so far this league.`
+      : '';
+  return el(
+    'div',
+    {},
+    chart,
+    readout,
+    el('div', { class: 'history-foot' }, note, el('span', { class: 'market-source' }, `via ${history.source}`)),
+  );
+}
+
+function timeLabel(iso: string, range: HistoryRange, long = false): string {
+  const d = new Date(iso);
+  if (range === '7d') return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const hour = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return long ? `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${hour}` : hour;
+}
+
+
+/** Cheapest and median for bulk items priced off player listings. */
+function renderHero(result: PriceResult): HTMLElement {
+  const s = result.summary;
+  // Trade listings show each number in its own currency (ex, div or alch).
+  const price = (which: 'min' | 'median', cls: string) => {
+    if (!s) return el('div', { class: cls }, '–');
+    const p = s.shown?.[which] ?? { amount: s[which], currency: s.currency };
+    return el('div', { class: cls }, priceEl(p));
+  };
+  // The same price in the other currency (divine <-> exalted), for bulk items.
+  const alt = (n?: number) => (s?.alt && n !== undefined ? el('div', { class: 'hero-alt' }, `≈ ${formatAmount(n)} ${currency(s.alt.currency)}`) : null);
+  return el(
+    'div',
+    // Smaller under a Currency Exchange price, which is the main one then.
+    { class: result.market === undefined ? 'card hero' : 'card hero compact' },
+    el(
+      'div',
+      {},
+      el('div', { class: 'hero-label' }, result.market === undefined ? 'Cheapest' : 'Cheapest listing'),
+      price('min', 'hero-price'),
+      alt(s?.alt?.min),
+    ),
+    el(
+      'div',
+      { class: 'hero-secondary' },
+      el('div', { class: 'hero-label' }, 'Median'),
+      price('median', 'hero-median'),
+      alt(s?.alt?.median),
+      el('div', { class: 'hero-listed' }, `${result.total} listed`),
+    ),
+    (s && spreadChart(result.listings, s.currency)) || el('div', {}),
+  );
+}
+
+/* ---------- Number fields ---------- */
+
+function field(label: string, value: number | undefined, onChange: (v?: number) => void): HTMLElement {
+  const input = el('input', { type: 'number', step: 'any', placeholder: label.toLowerCase(), 'aria-label': label });
+  if (value !== undefined) input.value = String(value);
+  input.addEventListener('input', () => {
+    const v = input.value.trim() === '' ? undefined : Number(input.value);
+    onChange(v !== undefined && Number.isFinite(v) ? v : undefined);
+  });
+  return el('label', { class: 'field', title: label }, input);
+}
+
+
+/* ---------- Item tooltip: each line is a filter ---------- */
+
+interface LineOptions {
+  /** What the line says. */
+  text: (Node | string)[];
+  /** Colour of the text: mod (magic blue), prop (grey label, white value), total, flag... */
+  tone: string;
+  on?: boolean;
+  /** Clicking the line switches its filter on or off. Absent: a plain line. */
+  onToggle?: (on: boolean) => void;
+  /** The tier (P1, S3...) or roll (90%) in the left gutter. */
+  gutter?: { text: string; cls: string; title?: string };
+  /** Min and max, shown at the right while the filter is on. minOnly: no Max. */
+  range?: { min?: number; max?: number; minOnly?: boolean; set: (r: Range) => void };
+  /** Hover text for the line. */
+  title?: string;
+  /** Small tags after the text (fractured, q20...). */
+  tags?: (HTMLElement | null)[];
+}
+
+/**
+ * One tooltip line. Selectable lines are highlighted while their filter is
+ * on, like the game's own search highlight, and show their Min and Max.
+ * Each switch sends a bubbling "change" so the match count can follow.
+ */
+function ttLine(o: LineOptions): HTMLElement {
+  const row = el('div', { class: `tt-line tone-${o.tone}` });
+  const gutter = el('span', { class: `tt-gutter ${o.gutter?.cls ?? ''}` }, o.gutter?.text ?? '');
+  if (o.gutter?.title) gutter.title = o.gutter.title;
+  const text = el('div', { class: 'tt-text' }, el('span', { class: 'tt-chip' }, ...o.text, ...(o.tags ?? [])));
+  if (o.title) text.title = o.title;
+  const right = el('div', { class: 'tt-range' });
+  if (o.range) {
+    const current: Range = { min: o.range.min, max: o.range.max };
+    const set = o.range.set;
+    right.append(
+      field('Min', o.range.min, (v) => set({ ...current, min: (current.min = v) })),
+      o.range.minOnly ? el('span') : field('Max', o.range.max, (v) => set({ ...current, max: (current.max = v) })),
+    );
+  }
+  row.append(gutter, text, right);
+  if (o.onToggle) {
+    const onToggle = o.onToggle;
+    row.classList.add('selectable');
+    row.setAttribute('role', 'checkbox');
+    const show = (on: boolean) => {
+      row.classList.toggle('on', on);
+      row.setAttribute('aria-checked', String(on));
+    };
+    show(!!o.on);
+    row.addEventListener('click', (e) => {
+      if (e.target instanceof Element && e.target.closest('.tt-range')) return;
+      const on = !row.classList.contains('on');
+      show(on);
+      onToggle(on);
+      row.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+  return row;
+}
+
+/** "Item Level: 79" with the label in the tooltip's grey and the value in white. */
+function kv(label: string, value: string, valueClass = ''): HTMLElement[] {
+  return [el('span', { class: 'tt-label' }, `${label}: `), el('span', { class: `tt-value ${valueClass}` }, value)];
+}
+
+function tag(text: string, title?: string): HTMLElement {
+  return el('span', title ? { class: 'tt-tag', title } : { class: 'tt-tag' }, text);
+}
+
+const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Gutter colour strength: bright for a valuable top tier, normal for other good rolls, dim otherwise. */
+function tierClass(stat: StatFilterDraft): string {
+  if (stat.verdict !== 'valuable') return 'tier-low';
+  return stat.tier === 1 ? 'tier-top' : 'tier-good';
+}
+
+/** P1 / S3 for prefixes and suffixes, T2 for other tiered mods, 90% for a unique's roll. */
+function statGutter(stat: StatFilterDraft): LineOptions['gutter'] {
+  if (stat.roll) {
+    const { percent, range } = stat.roll;
+    return { text: `${percent}%`, cls: 'g-roll', title: `Rolls ${range}: yours is ${percent}% of the way up` };
+  }
+  if (stat.tier === undefined) return undefined;
+  const letter = stat.affix === 'prefix' ? 'P' : stat.affix === 'suffix' ? 'S' : 'T';
+  const of = stat.tierCount ? ` of ${stat.tierCount}` : '';
+  const what = stat.affix ? `${capitalise(stat.affix)} tier` : 'Tier';
+  return { text: `${letter}${stat.tier}`, cls: `g-${letter.toLowerCase()} ${tierClass(stat)}`, title: `${what} ${stat.tier}${of} on this base (1 is best)` };
+}
+
+/** A mod line as it reads on the item. Pseudo totals add the item's own total. */
+function statLine(stat: StatFilterDraft): HTMLElement {
+  const pseudo = stat.source === 'pseudo';
+  const text: (Node | string)[] = pseudo && stat.itemValue !== undefined ? kv(stat.label, formatAmount(stat.itemValue)) : [stat.label];
+  // Implicits and runes have their own section; other sources (fractured,
+  // desecrated, crafted...) sit among the prefixes and suffixes, so say so.
+  const tags = ['explicit', 'pseudo', 'implicit', 'rune', 'enchant'].includes(stat.source) ? [] : [tag(stat.source)];
+  return ttLine({
+    text,
+    tone: pseudo ? 'total' : stat.source,
+    on: stat.enabled,
+    onToggle: (on) => (stat.enabled = on),
+    gutter: statGutter(stat),
+    title: stat.why,
+    tags,
+    range: {
+      min: stat.min,
+      max: stat.max,
+      set: (r) => {
+        stat.min = r.min;
+        stat.max = r.max;
+      },
+    },
+  });
+}
+
+/** An "any of these" group as one line; Min is how many of its stats a listing needs. */
+function groupLine(group: StatGroupDraft): HTMLElement {
+  return ttLine({
+    text: group.itemValue !== undefined ? kv(group.label, formatAmount(group.itemValue)) : [group.label],
+    tone: 'total',
+    on: group.enabled,
+    onToggle: (on) => (group.enabled = on),
+    title: group.why,
+    range: { min: group.count, minOnly: true, set: (r) => (group.count = Math.max(1, Math.floor(r.min ?? 1))) },
+  });
+}
+
+/** Units the game prints after a property's value. */
+const PROPERTY_UNITS: Record<string, string> = { crit: '%', block: '%' };
+
+/** Armour, evasion, energy shield, DPS...: the item's own total. */
+function propertyLine(prop: PropertyFilterDraft): HTMLElement {
+  return ttLine({
+    text: kv(prop.label, `${formatAmount(prop.itemValue)}${PROPERTY_UNITS[prop.id] ?? ''}`),
+    tone: 'prop',
+    on: prop.enabled,
+    onToggle: (on) => (prop.enabled = on),
+    tags: prop.atQuality !== undefined ? [tag(`q${prop.atQuality}`, `Your value at ${prop.atQuality}% quality, as the trade site compares it`)] : [],
+    range: {
+      min: prop.min,
+      max: prop.max,
+      set: (r) => {
+        prop.min = r.min;
+        prop.max = r.max;
+      },
+    },
+  });
+}
+
+/** Item level, gem level, waystone tier, quality: a line that is also a filter. */
+function miscLine(label: string, t: Toggle<Range> | undefined, yours?: number, suffix = ''): HTMLElement | null {
+  if (!t) return null;
+  const value = yours ?? t.value.min;
+  return ttLine({
+    text: kv(label, value === undefined ? '–' : `${formatAmount(value)}${suffix}`),
+    tone: 'prop',
+    on: t.enabled,
+    onToggle: (on) => (t.enabled = on),
+    range: { min: t.value.min, max: t.value.max, set: (r) => (t.value = r) },
+  });
+}
+
+/**
+ * Mod sections, top to bottom. Each stat goes in the first that takes it;
+ * the explicit section catches what isn't a known prefix or suffix (unique
+ * mods, granted skills); pseudo totals come last.
+ */
+const STAT_SECTIONS: { key: string; takes: (s: StatFilterDraft) => boolean }[] = [
+  { key: 'inherent', takes: (s) => s.source === 'implicit' || s.source === 'enchant' || s.source === 'rune' },
+  { key: 'prefix', takes: (s) => s.affix === 'prefix' },
+  { key: 'suffix', takes: (s) => s.affix === 'suffix' },
+  { key: 'other', takes: (s) => s.source !== 'pseudo' },
+  { key: 'total', takes: () => true },
+];
+
+/** Property filters that read as weapon damage; the rest are defences. */
+const WEAPON_PROPERTIES = new Set(['dps', 'pdps', 'edps', 'aps', 'crit']);
+
+/** Whether the pseudo totals that are off are shown (kept across re-renders). */
+let showHiddenTotals = false;
+
+/**
+ * The item as the game's tooltip shows it, each line a filter: click a line
+ * to search on it. Pseudo totals that are off fold away under "Show N more
+ * totals", as they repeat the mod lines above them.
+ */
+function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
+  const misc = draft.misc;
+  const sections: HTMLElement[][] = [];
+  const add = (lines: (HTMLElement | null)[]) => {
+    const kept = lines.filter((l): l is HTMLElement => l !== null);
+    if (kept.length) sections.push(kept);
+  };
+
+  // Rarity, item level and the like.
+  const rarity = item && !['Unknown', 'Currency', 'Gem'].includes(item.rarity) ? ttLine({ text: kv('Item Rarity', item.rarity, `rarity-${item.rarity}`), tone: 'prop' }) : null;
+  const ilvl =
+    miscLine('Item Level', misc.itemLevel, item?.itemLevel) ??
+    (item?.itemLevel !== undefined ? ttLine({ text: kv('Item Level', String(item.itemLevel)), tone: 'prop' }) : null);
+  const quality =
+    miscLine('Quality', misc.quality, item?.quality, '%') ??
+    (item?.quality ? ttLine({ text: kv('Quality', `+${item.quality}%`, 'v-aug'), tone: 'prop' }) : null);
+  add([
+    rarity,
+    ilvl,
+    miscLine('Gem Level', misc.gemLevel),
+    miscLine('Waystone Tier', misc.waystoneTier),
+    quality,
+    item?.stack ? ttLine({ text: kv('Stack Size', String(item.stack)), tone: 'prop' }) : null,
+  ]);
+
+  // An unidentified unique: which of the uniques on its base it is, by art.
+  const picker = uniquePicker(draft);
+  if (picker) sections.push([picker]);
+
+  // Weapon damage, then defences: the item's own totals before its mod lines.
+  const properties = draft.properties ?? [];
+  add(properties.filter((p) => WEAPON_PROPERTIES.has(p.id)).map(propertyLine));
+  add(properties.filter((p) => !WEAPON_PROPERTIES.has(p.id)).map(propertyLine));
+
+  const grouped = new Map(STAT_SECTIONS.map((s) => [s.key, [] as StatFilterDraft[]]));
+  for (const stat of draft.stats) grouped.get(STAT_SECTIONS.find((s) => s.takes(stat))!.key)!.push(stat);
+  add(grouped.get('inherent')!.map(statLine));
+  add([
+    ...[...grouped.get('prefix')!, ...grouped.get('suffix')!, ...grouped.get('other')!].map(statLine),
+    // Lines the trade site has no filter for: shown, never searched.
+    ...(draft.unsearchable ?? []).map((text) =>
+      ttLine({ text: [text], tone: 'unsearchable', title: "The trade site has no filter for this line, so the search can't use it." }),
+    ),
+  ]);
+
+  // Pseudo totals and "any element" groups: the ones that are on stay in view.
+  const totals = [...(draft.groups ?? []).map(groupLine), ...grouped.get('total')!.map(statLine)];
+  const folded = totals.filter((t) => !t.classList.contains('on')).length;
+  if (totals.length) {
+    const box = el('div', { class: `tt-totals${showHiddenTotals ? ' open' : ''}` }, ...totals);
+    const lines: HTMLElement[] = [box];
+    if (folded) {
+      const more = el('button', { class: 'tt-more', type: 'button' });
+      const sync = () => {
+        box.classList.toggle('open', showHiddenTotals);
+        more.classList.toggle('open', showHiddenTotals);
+        more.replaceChildren(el('span', { class: 'chev' }), showHiddenTotals ? 'Hide unused totals' : `Show ${folded} more total${folded === 1 ? '' : 's'}`);
+      };
+      more.addEventListener('click', () => {
+        showHiddenTotals = !showHiddenTotals;
+        sync();
+      });
+      sync();
+      lines.push(more);
+    }
+    sections.push(lines);
+  }
+
+  const c = misc.corrupted;
+  if (c) {
+    add([ttLine({ text: [c.value ? 'Corrupted' : 'Not corrupted'], tone: c.value ? 'corrupted' : 'flag', on: c.enabled, onToggle: (on) => (c.enabled = on) })]);
+  }
+
+  const body = el('div', { class: 'tt-body' });
+  // "Tiering" heads the gutter when any line has a tier or roll.
+  if (sections.some((s) => s.some((l) => l.querySelector('.tt-gutter')?.textContent))) {
+    body.append(el('div', { class: 'tt-colhead' }, 'Tiering'));
+  }
+  sections.forEach((lines, i) => body.append(...(i ? [el('div', { class: 'tt-sep' })] : []), ...lines));
+  if (!sections.length) body.append(el('div', { class: 'notice' }, 'No filters for this item type.'));
+
+  const profiles = profileRow(draft);
+  return el('div', { class: 'card tooltip' }, body, profiles);
+}
+
+/* ---------- Unidentified unique: which one is it? ---------- */
+
+/** Unique art that arrived after its result was drawn, by unique name (see onUniqueArt). */
+const uniqueArt: Record<string, string> = {};
+
+/** A picker tile's art, or the unique's initials until (or unless) its art arrives. */
+function uniqueTileArt(name: string, icon?: string): HTMLElement {
+  if (!icon) return uniqueInitials(name);
+  const img = el('img', { src: icon, alt: '', draggable: 'false' });
+  img.addEventListener('error', () => img.replaceWith(uniqueInitials(name)));
+  return img;
+}
+
+function uniqueInitials(name: string): HTMLElement {
+  const initials = name
+    .split(/\s+/)
+    .filter((w) => /^[A-Z]/.test(w))
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 3);
+  return el('span', { class: 'unique-initials' }, initials || name.slice(0, 2));
+}
+
+/**
+ * An unidentified unique wears its own art in the game, so the uniques its
+ * base could be are shown by their art: click the one that matches to price
+ * just that one. Hovering a tile names it in the line under the tiles. Any
+ * searches every unique on the base, as before there was a choice.
+ */
+function uniquePicker(draft: SearchDraft): HTMLElement | null {
+  const uniques = draft.uniques;
+  if (!uniques?.length) return null;
+  const caption = el('div', { class: 'unique-caption' });
+  const showPicked = () => {
+    caption.classList.toggle('named', !!draft.name);
+    caption.textContent = draft.name ?? `Any of ${uniques.length} uniques. Pick the art that matches yours.`;
+  };
+  const showHovered = (text: string, named: boolean) => {
+    caption.classList.toggle('named', named);
+    caption.textContent = text;
+  };
+  const tiles = el('div', { class: 'unique-tiles', role: 'radiogroup', 'aria-label': 'Which unique is it?' });
+  const pick = (name: string | undefined) => {
+    if (draft.name === name) return;
+    draft.name = name;
+    for (const t of tiles.querySelectorAll<HTMLElement>('.unique-tile')) {
+      const on = t.dataset.unique === (name ?? '');
+      t.classList.toggle('on', on);
+      t.setAttribute('aria-checked', String(on));
+    }
+    showPicked();
+    actions.search?.();
+  };
+  const tile = (name: string | undefined, body: Node, hover: string) => {
+    const on = draft.name === name;
+    const b = el('button', { type: 'button', class: `unique-tile${on ? ' on' : ''}`, role: 'radio', 'aria-checked': String(on), 'aria-label': hover, 'data-unique': name ?? '' }, body);
+    b.addEventListener('click', () => pick(name));
+    b.addEventListener('mouseenter', () => showHovered(hover, !!name));
+    b.addEventListener('mouseleave', showPicked);
+    return b;
+  };
+  if (uniques.length > 1) {
+    tiles.append(tile(undefined, el('span', { class: 'unique-any' }, 'Any'), `Any of them: every unique ${draft.type ?? 'on this base'}`));
+  }
+  for (const u of uniques) tiles.append(tile(u.name, uniqueTileArt(u.name, u.icon ?? uniqueArt[u.name]), u.name));
+  showPicked();
+  return el('div', { class: 'unique-picker' }, tiles, caption);
+}
+
+/** Re-draws the result with an edited draft, keeping every other edit and the scroll position. */
+function rerender(draft: SearchDraft): void {
+  if (!shownResult) return;
+  const scrolled = [document.scrollingElement, content, content.parentElement].map((e) => [e, e?.scrollTop ?? 0] as const);
+  renderResult({ ...shownResult, draft }, shownItem);
+  for (const [e, top] of scrolled) if (e) e.scrollTop = top;
+}
+
+/**
+ * Quick Price (mins at the item's exact values) or Broad (each min N% under
+ * them, so slightly weaker items count). Moves every mod and property min,
+ * and is remembered for later checks (pricing.exactMins).
+ */
+function profileRow(draft: SearchDraft): HTMLElement | null {
+  const margin = 100 - (draft.minPercent ?? 100);
+  const hasValues = draft.stats.some((s) => s.itemValue !== undefined) || (draft.properties ?? []).some((p) => p.itemValue !== undefined);
+  if (margin <= 0 || !hasValues) return null;
+  const choose = (exact: boolean) => {
+    if (!!draft.exactMins === exact) return;
+    draft.exactMins = exact;
+    const percent = minPercentFor(draft);
+    for (const s of draft.stats) if (s.itemValue !== undefined) Object.assign(s, { min: undefined, max: undefined }, statBounds(s.itemValue, percent));
+    for (const p of draft.properties ?? []) p.min = propertyMin(p.itemValue, percent);
+    api.setExactMins(exact);
+    rerender(draft);
+  };
+  const option = (label: string, exact: boolean, title: string) => {
+    const input = el('input', { type: 'radio', name: 'profile' });
+    input.checked = !!draft.exactMins === exact;
+    input.addEventListener('change', () => {
+      if (input.checked) choose(exact);
+    });
+    return el('label', { class: 'profile', title }, input, el('span', { class: 'diamond' }), label);
+  };
+  return el(
+    'div',
+    { class: 'profiles', role: 'radiogroup' },
+    option('Quick Price', true, "Mins at your item's exact values. Remembered for later checks."),
+    option(`Broad (−${margin}%)`, false, `Each min starts ${margin}% under your item's value, so slightly weaker items count. Remembered for later checks.`),
+  );
+}
+
+/* ---------- Estimated value ---------- */
+
+/** Whether the estimate's details (median, count, spread) are open; kept across checks. */
+let estimateOpen = true;
+
+/**
+ * The cheapest other listing and the expected sale price (the middle of the
+ * 3 cheapest, none with fewer listed: see estimate.ts), with the range and
+ * reliability; under them the median, count, Cam's own ask and the spread.
+ * Cam's own listings (marked `own`) are left out of all but "Yours".
+ */
+function renderEstimate(result: PriceResult): HTMLElement {
+  const e: ValueEstimate | null | undefined = result.estimate;
+  const head = el('button', { class: 'est-head', type: 'button', 'aria-expanded': String(estimateOpen) }, 'Estimated Value', el('span', { class: 'chev' }));
+  const card = el('div', { class: `card estimate${estimateOpen ? ' open' : ''}` }, head);
+  head.addEventListener('click', () => {
+    estimateOpen = !estimateOpen;
+    card.classList.toggle('open', estimateOpen);
+    head.setAttribute('aria-expanded', String(estimateOpen));
+  });
+  if (!e) {
+    card.append(el('div', { class: 'est-empty' }, result.total ? 'No priced listings to estimate from.' : 'Nothing listed to estimate from.'));
+    return card;
+  }
+  const figure = (label: string, title: string, value: Node, cls: string) =>
+    el('div', { class: `est-fig ${cls}`, title }, el('span', { class: 'est-label' }, label), value);
+  const expected = e.expected
+    ? priceEl(e.expected, 'price est-big')
+    : el('span', { class: 'est-big est-none' }, '?', el('small', {}, 'too few listed'));
+  card.append(
+    el(
+      'div',
+      { class: 'est-pair' },
+      figure('Cheapest', 'The cheapest other listing: the price to beat to sell first', priceEl(e.low, 'price est-big'), 'cheapest'),
+      figure(
+        'Expected sale',
+        e.expected ? 'What it should sell for: the middle of the 3 cheapest, so one bargain doesn\'t set it' : 'Fewer than 3 others are listed: too few to say what it sells for',
+        expected,
+        'expected',
+      ),
+    ),
+    el(
+      'div',
+      { class: 'est-sub' },
+      el('span', {}, 'Range: ', rangeEl(e.low, e.high)),
+      el('span', { class: 'est-rel', title: e.why }, 'Reliability: ', el('b', { class: `rel-${e.reliability}` }, capitalise(e.reliability))),
+    ),
+  );
+  const s = result.summary;
+  if (s) {
+    const shown = (which: 'min' | 'median'): Price => s.shown?.[which] ?? { amount: s[which], currency: s.currency };
+    const stat = (label: string, value: Node, title?: string) => el('div', { class: 'est-stat', ...(title ? { title } : {}) }, el('span', { class: 'est-label' }, label), value);
+    const yours = result.listings.find((l) => l.own);
+    card.append(
+      el(
+        'div',
+        { class: 'est-details' },
+        el(
+          'div',
+          { class: 'est-stats' },
+          stat('Median', priceEl(shown('median'), 'price est-median')),
+          stat('Listed', el('span', { class: 'est-count' }, String(result.total)), 'Other listings that match (yours left out)'),
+          yours ? stat('Yours', priceEl(yours, 'price est-yours'), 'Your own listing: not counted in the estimate') : null,
+        ),
+        spreadChart(result.listings.filter((l) => !l.own), s.currency),
+      ),
+    );
+  }
+  return card;
+}
+
+/* ---------- Results: count, options and listings ---------- */
+
+/** Trade site price options; anything else shows its id. */
+const PRICE_OPTIONS: Record<string, string> = {
+  exalted_divine: 'Exalted or Divine',
+  exalted: 'Exalted only',
+  divine: 'Divine only',
+};
+
+/**
+ * Only listings priced in exalted or divine, or every currency (as its exalted
+ * worth). Picking the other one searches again straight away: it sits with the
+ * results, so a click that only changed the next search looked broken (Cam's
+ * Redblade Banner, 2026-12-14: "Any currency" picked, still 0 listed).
+ */
+function currencyControl(t: Toggle<string> | undefined, searchAgain?: () => void): HTMLElement | null {
+  if (!t) return null;
+  const wrap = el('div', {
+    class: 'segmented',
+    title: 'Skip listings priced in other currencies (alchemy, chance...), or count every currency as its exalted worth.',
+  });
+  for (const [on, label] of [
+    [true, PRICE_OPTIONS[t.value] ?? `Priced in ${t.value}`],
+    [false, 'Any currency'],
+  ] as const) {
+    const b = el('button', { type: 'button', class: `seg${t.enabled === on ? ' active' : ''}` }, label);
+    b.addEventListener('click', () => {
+      if (t.enabled === on) return;
+      t.enabled = on;
+      for (const x of wrap.children) x.classList.toggle('active', x === b);
+      searchAgain?.();
+    });
+    wrap.append(b);
+  }
+  return wrap;
+}
+
+function eyeIcon(): SVGElement {
+  const icon = svg('svg', { viewBox: '0 0 16 16', width: 14, height: 14, class: 'eye-icon' });
+  icon.append(
+    svg('path', { d: 'M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.3 }),
+    svg('circle', { cx: 8, cy: 8, r: 2, fill: 'currentColor' }),
+  );
+  return icon;
+}
+
+function refreshIcon(): SVGElement {
+  const icon = svg('svg', { viewBox: '0 0 16 16', width: 14, height: 14 });
+  icon.append(
+    svg('path', { d: 'M13 8a5 5 0 1 1-1.5-3.6', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round' }),
+    svg('path', { d: 'M12 1.8v3h-3', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+  );
+  return icon;
+}
+
+/**
+ * "5/42  Results from pathofexile.com/trade  ⟳", the search's options (price
+ * currency, how many filters to match), then the listings as a table.
+ */
+function renderResults(result: PriceResult, draft: SearchDraft | ExchangeDraft, filtersEl?: HTMLElement): HTMLElement {
+  const source = (() => {
+    if (!result.tradeUrl || !actions.open) return el('span', { class: 'results-source' }, 'Results from the trade site');
+    let host = 'pathofexile.com';
+    try {
+      host = new URL(result.tradeUrl).host.replace(/^www\./, '');
+    } catch {
+      // keep the default
+    }
+    const open = actions.open;
+    const b = el('button', { type: 'button', class: 'results-source link', title: 'Open this search on the trade site (Ctrl+O)' }, 'Results from ', el('span', { class: 'host' }, `${host}/trade`));
+    b.addEventListener('click', open);
+    return b;
+  })();
+  const others = result.listings.filter((l) => !l.own).length;
+  const head = el(
+    'div',
+    { class: 'results-head' },
+    el('span', { class: 'results-count', title: others < result.listings.length ? 'Shown of listed, not counting yours' : 'Shown of listed' }, `${others}/${result.total}`),
+    source,
+  );
+  if (actions.search) {
+    const again = actions.search;
+    const b = el('button', { type: 'button', class: 'icon-button refresh', title: 'Search again (Enter)', 'aria-label': 'Search again' }, refreshIcon());
+    b.addEventListener('click', again);
+    head.append(b);
+  } else head.append(el('span'));
+
+  const section = el('div', { class: 'listings-section' }, head);
+  if (draft.kind === 'search' && filtersEl) {
+    const options = el('div', { class: 'results-options' }, currencyControl(draft.misc.priceCurrency, actions.search), matchControl(draft, filtersEl));
+    section.append(options);
+  }
+  if (result.listings.length) {
+    section.append(
+      el(
+        'div',
+        { class: 'listing-head' },
+        el('span'),
+        el('span', {}, 'Price'),
+        el('span', {}, draft.kind === 'search' ? 'iLvl' : 'Stock'),
+        el('span', {}, 'Account'),
+        el('span', {}, 'Listed'),
+      ),
+    );
+  }
+  section.append(renderListings(result.listings, draft.kind));
+  return section;
+}
+
+function renderListings(listings: Listing[], kind: 'search' | 'exchange'): HTMLElement {
+  if (listings.length === 0) return el('div', { class: 'notice' }, 'No priced listings.');
+  const list = el('div', { class: 'listings' });
+  // The cheapest other seller's: Cam's own listing doesn't count.
+  const cheapest = listings.findIndex((l) => !l.own);
+  listings.forEach((l, i) => {
+    // An instant buyout doesn't need the seller online, so "Offline" would mislead.
+    const presence = l.instantBuyout
+      ? el('span', { class: 'presence instant', title: 'Instant buyout: buy it from their merchant tab, no trade needed' })
+      : l.online === undefined
+        ? el('span', { class: 'presence unknown' })
+        : el('span', { class: `presence${l.online ? ' online' : ''}`, title: l.online ? 'Online' : 'Offline' });
+    // Old listings fade, as they're less likely to still be for sale at that price.
+    const days = ageDays(l.indexed);
+    const stale = days > 7 ? ' stale-2' : days > 1 ? ' stale-1' : '';
+    const third = kind === 'search' ? (l.item?.itemLevel !== undefined ? String(l.item.itemLevel) : '') : l.stock ? String(l.stock) : '';
+    const row = el(
+      'div',
+      { class: `listing${i === cheapest ? ' cheapest' : ''}${l.item ? ' has-item' : ''}${l.own ? ' own' : ''}${stale}` },
+      el('span', { class: 'eye' }, l.item ? eyeIcon() : ''),
+      el(
+        'span',
+        { class: 'listing-price' },
+        priceEl(l),
+        l.asked ? el('small', { class: 'asked' }, `asks ${formatAmount(l.asked.amount)} ${currency(l.asked.currency)}`) : null,
+        l.worth
+          ? el('small', { class: 'asked', title: 'Estimated worth at Currency Exchange rates' }, `~${formatAmount(l.worth.amount)} ${currency(l.worth.currency)}`)
+          : null,
+      ),
+      el('span', { class: 'col-num' }, third),
+      el(
+        'span',
+        { class: 'seller' },
+        presence,
+        el('span', { class: 'seller-name' }, l.account ?? 'Unknown seller'),
+        l.own ? el('span', { class: 'you-tag', title: 'Your own listing: not counted in the estimate' }, 'You') : null,
+      ),
+      el('span', { class: 'age', title: l.indexed ? new Date(l.indexed).toLocaleString() : '' }, l.indexed ? `${timeAgo(l.indexed)} ago` : ''),
+    );
+    const item = l.item;
+    if (item) {
+      // mousemove rather than mouseenter, so the card comes back after a scroll hid it.
+      row.addEventListener('mousemove', () => {
+        if (itemCardRow !== row) scheduleItemCard(row, item);
+      });
+      row.addEventListener('mouseleave', hideItemCard);
+    }
+    list.append(row);
+  });
+  return list;
+}
+
+/**
+ * "Match [n] of M": how many enabled stat filters a listing needs. Empty
+ * means all of them. An "any of these" group counts as its own Min. Both
+ * follow the switches: until the player types a number, n is the default for
+ * the filters now on (all of them, or all but pricing.allowMissingFilters from
+ * 4 up); a typed n never exceeds M.
+ */
+function matchControl(draft: SearchDraft, filtersEl: HTMLElement): HTMLElement {
+  const total = el('span');
+  const input = el('input', { type: 'number', min: '1', step: '1', placeholder: 'all', 'aria-label': 'Filters to match' });
+  const refresh = () => {
+    const enabled = matchUnits(draft.stats, draft.groups);
+    draft.statCount = draft.statCountTyped
+      ? clampStatCount(draft.statCount, draft.stats, draft.groups)
+      : defaultStatCount(draft.stats, draft.allowMissing ?? 0, draft.groups);
+    if (document.activeElement !== input) input.value = draft.statCount === undefined ? '' : String(draft.statCount);
+    total.textContent = ` of ${enabled}`;
+    input.max = String(Math.max(1, enabled));
+  };
+  input.addEventListener('input', () => {
+    const v = Number(input.value);
+    draft.statCountTyped = input.value.trim() !== '';
+    draft.statCount = !draft.statCountTyped || !Number.isFinite(v) ? undefined : clampStatCount(v, draft.stats, draft.groups);
+  });
+  // Show the clamped value once the player is done typing.
+  input.addEventListener('blur', refresh);
+  filtersEl.addEventListener('change', refresh);
+  refresh();
+  return el('label', { class: 'hint match' }, 'Match ', el('span', { class: 'field match-field' }, input), total);
+}
+
+
+/* ---------- Listed item card (hovering a listing) ---------- */
+
+let itemCard: HTMLElement | null = null;
+/** The row the card is shown (or about to be shown) for. */
+let itemCardRow: HTMLElement | null = null;
+let itemCardTimer = 0;
+
+/** A short pause, so sweeping the pointer down the list doesn't flash every card. */
+function scheduleItemCard(row: HTMLElement, item: ListedItem): void {
+  window.clearTimeout(itemCardTimer);
+  itemCardRow = row;
+  itemCardTimer = window.setTimeout(() => showItemCard(row, item), itemCard ? 0 : 90);
+}
+
+function hideItemCard(): void {
+  window.clearTimeout(itemCardTimer);
+  itemCard?.remove();
+  itemCard = null;
+  itemCardRow = null;
+}
+
+// The card is placed against its row, so it can't follow a scroll of the list or the content.
+document.addEventListener('scroll', hideItemCard, { capture: true, passive: true });
+
+/**
+ * Shows the card inside the overlay window, above the hovered row (the
+ * listings sit at the bottom), or below it when there's more room there.
+ */
+function showItemCard(row: HTMLElement, item: ListedItem): void {
+  if (!row.isConnected) return;
+  itemCard?.remove();
+  const card = renderItemCard(item);
+  const panel = panelEl.getBoundingClientRect();
+  const box = row.getBoundingClientRect();
+  const gap = 6;
+  const edge = 8;
+  card.style.left = `${panel.left + 10}px`;
+  card.style.width = `${panel.width - 20}px`;
+  document.body.append(card);
+  const natural = card.offsetHeight;
+  const above = box.top - panel.top - gap - edge;
+  const below = panel.bottom - box.bottom - gap - edge;
+  if (natural <= above || above >= below) {
+    const height = Math.min(natural, above);
+    card.style.top = `${box.top - gap - height}px`;
+    card.style.maxHeight = `${above}px`;
+  } else {
+    card.style.top = `${box.bottom + gap}px`;
+    card.style.maxHeight = `${below}px`;
+  }
+  if (natural > Math.max(above, below)) card.classList.add('clipped');
+  card.classList.add('shown');
+  itemCard = card;
+}
+
+const VALUE_CLASS: Record<string, string> = {
+  augmented: 'v-aug',
+  unmet: 'v-unmet',
+  fire: 'v-fire',
+  cold: 'v-cold',
+  lightning: 'v-lightning',
+  chaos: 'v-chaos',
+};
+
+/** Sections of mod lines, in the game's order, each set off by a separator. */
+const CARD_MOD_GROUPS: ListedModKind[][] = [['enchant'], ['rune'], ['implicit', 'skill'], ['fractured', 'explicit', 'desecrated', 'crafted', 'sanctified']];
+
+/** The listed item as the game's tooltip shows it, with the lines the search matched picked out. */
+function renderItemCard(item: ListedItem): HTMLElement {
+  const blocks: HTMLElement[] = [];
+  const block = (cls: string, ...lines: (HTMLElement | null)[]) => {
+    const kept = lines.filter((l): l is HTMLElement => l !== null);
+    if (kept.length) blocks.push(el('div', { class: `ic-block ${cls}` }, ...kept));
+  };
+
+  // Item class, quality, damage, defences...
+  block(
+    'ic-props',
+    ...item.properties.map((p) => {
+      const values = p.values.map((v, i) => [i ? ', ' : '', el('span', { class: `ic-value ${VALUE_CLASS[v.tone ?? ''] ?? ''}` }, v.text)]).flat();
+      const line = !values.length
+        ? el('div', { class: 'ic-line ic-class' }, p.label)
+        : p.valueFirst
+          ? el('div', { class: 'ic-line' }, ...values, ` ${p.label}`)
+          : el('div', { class: 'ic-line' }, `${p.label}: `, ...values);
+      if (p.matched) line.classList.add('matched');
+      const arrow = versusArrow(p.vs);
+      if (arrow) line.append(arrow);
+      return line;
+    }),
+    item.dps ? dpsLine(item.dps) : null,
+  );
+
+  block(
+    'ic-reqs',
+    item.itemLevel !== undefined
+      ? el('div', { class: `ic-line${item.itemLevelMatched ? ' matched' : ''}` }, 'Item Level: ', el('span', { class: 'ic-value' }, String(item.itemLevel)))
+      : null,
+    item.requirements ? el('div', { class: 'ic-line ic-requires' }, 'Requires: ', el('span', { class: 'ic-value' }, item.requirements)) : null,
+    item.sockets ? socketsLine(item.sockets) : null,
+  );
+
+  for (const kinds of CARD_MOD_GROUPS) {
+    block(
+      'ic-mods',
+      ...item.mods
+        .filter((m) => kinds.includes(m.kind))
+        .map((m) => {
+          const line = el('div', { class: `ic-line ic-mod k-${m.kind}${m.matched ? ' matched' : ''}` }, m.text);
+          if (m.tiers?.length) {
+            const tip = m.affixes?.length ? `${m.affixes.join(' + ')} (${m.tiers.join(', ')})` : m.tiers.join(', ');
+            line.append(el('span', { class: `ic-tier${m.tiers.some((t) => /^[PS]1$/.test(t)) ? ' top' : ''}`, title: tip }, m.tiers.join(' ')));
+          }
+          if (m.kind === 'fractured' || m.kind === 'desecrated' || m.kind === 'crafted') line.title = m.kind;
+          const arrow = versusArrow(m.vs);
+          if (arrow) line.append(arrow);
+          return line;
+        }),
+    );
+  }
+
+  block(
+    'ic-flags',
+    ...item.flags.map((f) => el('div', { class: `ic-line ic-flag${f.danger ? ' danger' : ''}${f.matched ? ' matched' : ''}` }, f.text)),
+  );
+
+  const anyMatched =
+    item.mods.some((m) => m.matched) ||
+    item.properties.some((p) => p.matched) ||
+    item.itemLevelMatched ||
+    !!item.dps?.matched?.length ||
+    item.flags.some((f) => f.matched);
+
+  const body = el('div', { class: 'ic-body' });
+  blocks.forEach((b, i) => body.append(...(i ? [el('div', { class: 'ic-sep' }), b] : [b])));
+  return el(
+    'div',
+    { class: 'item-card', 'data-rarity': item.rarity, role: 'tooltip' },
+    el(
+      'div',
+      { class: `ic-head rarity-${item.rarity}` },
+      item.name ? el('div', { class: 'ic-name' }, item.name) : null,
+      el('div', { class: item.name ? 'ic-base' : 'ic-name' }, item.baseType),
+    ),
+    body,
+    anyMatched ? el('div', { class: 'ic-foot' }, el('span', { class: 'ic-key' }), 'Matched your search filters') : null,
+  );
+}
+
+/**
+ * ▲ better or ▼ worse than the same stat on the item you're checking (green
+ * and red); nothing when equal or when your item doesn't have it. Hover for
+ * your value.
+ */
+function versusArrow(vs: Versus | undefined): HTMLElement | null {
+  if (!vs || vs.dir === 'same') return null;
+  const up = vs.dir === 'up';
+  return el('span', { class: `ic-vs ${vs.dir}`, title: `${up ? 'Higher' : 'Lower'} than yours: ${vs.yours}` }, up ? '▲' : '▼');
+}
+
+function dpsLine(dps: NonNullable<ListedItem['dps']>): HTMLElement {
+  const part = (label: string, value: number | undefined, id: 'dps' | 'pdps' | 'edps') =>
+    value === undefined
+      ? null
+      : el(
+          'span',
+          { class: `ic-dps${dps.matched?.includes(id) ? ' matched' : ''}` },
+          `${label} `,
+          el('span', { class: 'ic-value' }, value.toFixed(1)),
+          versusArrow(dps.vs?.[id]),
+        );
+  return el(
+    'div',
+    { class: 'ic-line ic-dps-line' },
+    part('DPS', dps.total, 'dps'),
+    part('Physical', dps.physical, 'pdps'),
+    part('Elemental', dps.elemental, 'edps'),
+  );
+}
+
+/** Rune sockets as the game draws them, filled or empty, and what's in them. */
+function socketsLine(sockets: NonNullable<ListedItem['sockets']>): HTMLElement {
+  const glyphs = el('span', { class: 'ic-sockets' });
+  for (let i = 0; i < sockets.count; i++) {
+    glyphs.append(el('span', { class: `ic-socket${i < sockets.filled.length ? ' filled' : ''}`, title: sockets.filled[i] ?? 'Empty socket' }));
+  }
+  const counts = new Map<string, number>();
+  for (const name of sockets.filled) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const names = [...counts].map(([name, n]) => (n > 1 ? `${n}× ${name}` : name));
+  const empty = sockets.count - sockets.filled.length;
+  if (empty > 0) names.push(`${empty} empty`);
+  return el('div', { class: 'ic-line' }, glyphs, el('span', { class: 'ic-socketed' }, names.join(', ')));
+}
+
+
+/* ---------- Result ---------- */
+
+/** The result and item on screen, so a switch can redraw them with the edited draft. */
+let shownResult: PriceResult | undefined;
+let shownItem: ItemSummary | undefined;
+
+/** A small tooltip for exchange items: their stack size, as the game shows it. */
+function stackCard(item?: ItemSummary): HTMLElement | null {
+  if (!item?.stack) return null;
+  return el('div', { class: 'card tooltip' }, el('div', { class: 'tt-body' }, ttLine({ text: kv('Stack Size', String(item.stack)), tone: 'prop' })));
+}
+
+function renderResult(result: PriceResult, item?: ItemSummary): void {
+  shownResult = result;
+  shownItem = item;
+  currencyArt = result.currencyIcons ?? {};
+  // Work on a copy so edits are only sent when the user searches again.
+  const draft = structuredClone(result.draft);
+  actions = {};
+  if (result.tradeUrl) {
+    const url = result.tradeUrl;
+    actions.open = () => api.openExternal(url);
+  }
+  const warnings = result.warnings.map((w) => el('div', { class: 'warning' }, w));
+
+  // On the Currency Exchange: its price and history replace the trade site lookup.
+  if (draft.kind === 'exchange' && result.market && result.history !== undefined) {
+    actions.open = undefined;
+    content.replaceChildren(
+      ...[stackCard(item), renderMarket(result.market, result), renderHistory(draft, result.history, result.market.currency), ...warnings].filter(
+        (n): n is HTMLElement => n !== null,
+      ),
+    );
+    return;
+  }
+  // Only traded on the Currency Exchange, which has no price (or couldn't be
+  // reached): there are no trade site listings to fall back on.
+  if (draft.kind === 'exchange' && draft.marketGroup) {
+    actions.open = undefined;
+    const nodes: Node[] = result.market === null ? [renderMarket(null)] : [];
+    content.replaceChildren(...nodes, ...warnings);
+    return;
+  }
+
+  const nodes: Node[] = [];
+  if (draft.kind === 'search') {
+    const tooltip = renderTooltip(draft, item);
+    actions.search = () => api.rerun(draft);
+    const search = el('button', { class: 'button search', type: 'button' }, 'Search', el('kbd', {}, 'Enter'));
+    search.addEventListener('click', actions.search);
+    nodes.push(tooltip, renderEstimate(result), ...warnings, search, renderResults(result, draft, tooltip));
+  } else {
+    // Bulk items priced off player listings on the trade site.
+    const stack = stackCard(item);
+    if (stack) nodes.push(stack);
+    if (result.market !== undefined) nodes.push(renderMarket(result.market));
+    nodes.push(renderHero(result), ...warnings);
+    const rate = result.rate ? ` 1 ${currency(result.rate.per)} ≈ ${formatAmount(result.rate.amount)} ${currency(result.rate.currency)}.` : '';
+    nodes.push(el('div', { class: 'notice' }, `Player listings on the trade site for ${draft.haveName}, price per item.${rate}`));
+    nodes.push(renderResults(result, draft));
+  }
+  content.replaceChildren(...nodes);
+}
+
+function render(state: OverlayState): void {
+  hideItemCard();
+  const result = state.status === 'result' ? state.result : undefined;
+  renderHeader(state.item, result?.league);
+  if (state.status === 'idle') {
+    actions = {};
+    content.replaceChildren();
+  } else if (state.status === 'loading') renderLoading(state.message);
+  else if (state.status === 'error') renderError(state.message);
+  else renderResult(state.result, state.item);
+}
+
+/* ---------- Window size ---------- */
+
+let reportedHeight = 0;
+
+/**
+ * Tells main how tall the window must be to show everything without
+ * scrolling: the panel's height plus whatever is hidden in the scrolling
+ * content and listings. Main caps it at the screen's work area.
+ */
+function fitWindow(): void {
+  const listings = content.querySelector<HTMLElement>('.listings-section .listings');
+  let needed = panelEl.offsetHeight + (content.scrollHeight - content.clientHeight);
+  if (listings) needed += listings.scrollHeight - listings.clientHeight;
+  // A pixel spare: content heights are fractional (the price chart scales with
+  // the width), and a window a fraction short shows a needless scrollbar.
+  needed = Math.ceil(needed) + 1;
+  if (needed > 1 && needed !== reportedHeight) {
+    reportedHeight = needed;
+    api.resize(needed);
+  }
+}
+
+// The panel grows and shrinks with its content, and also changes size when
+// main resizes the window, so this catches both.
+new ResizeObserver(fitWindow).observe(panelEl);
+
+api.onState((state) => {
+  render(state);
+  // A new result can need more room while the panel is already capped, which
+  // the observer would not see; measure once it has laid out.
+  requestAnimationFrame(fitWindow);
+});
+document.getElementById('close')!.addEventListener('click', () => api.close());
+window.addEventListener('blur', hideItemCard);
+
+// The overlay can't take focus by itself, so the game keeps the keyboard
+// (Ctrl+click in the game still works with the overlay up). A number field
+// asks for the keyboard when it's pressed; main hands it back to the game
+// once the cursor leaves the overlay.
+const NOT_TYPED_IN = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image']);
+let fieldAwaitingKeys: HTMLElement | null = null;
+
+/** The field a press lands on, directly or through its label, if it takes typing. */
+function typingField(target: EventTarget | null): HTMLElement | null {
+  if (!(target instanceof Element)) return null;
+  const label = target.closest('label');
+  const control = target.closest('input, textarea, select') ?? (label instanceof HTMLLabelElement ? label.control : null);
+  if (!(control instanceof HTMLElement)) return null;
+  if (control instanceof HTMLInputElement && NOT_TYPED_IN.has(control.type)) return null;
+  return control;
+}
+
+window.addEventListener(
+  'mousedown',
+  (e) => {
+    const field = typingField(e.target);
+    if (!field) return;
+    // Main ignores this while the overlay already has the keyboard.
+    fieldAwaitingKeys = field;
+    api.wantKeyboard();
+  },
+  true,
+);
+window.addEventListener('focus', () => {
+  fieldAwaitingKeys?.focus();
+  fieldAwaitingKeys = null;
+});
+// Art for the unique picker, looked up after the result was shown.
+api.onUniqueArt((art) => {
+  Object.assign(uniqueArt, art);
+  const shown = shownResult?.draft.kind === 'search' ? shownResult.draft.uniques : undefined;
+  for (const [name, icon] of Object.entries(art)) {
+    for (const u of shown ?? []) if (u.name === name) u.icon = icon;
+    for (const tile of content.querySelectorAll<HTMLElement>('.unique-tile')) {
+      if (tile.dataset.unique === name && !tile.querySelector('img')) tile.replaceChildren(uniqueTileArt(name, icon));
+    }
+  }
+});
+
+api.onOpenTrade(() => {
+  if (!actions.open) return false;
+  actions.open();
+  return true;
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') api.close();
+  else if (e.key === 'Enter' && actions.search) {
+    e.preventDefault();
+    actions.search();
+  } else if (e.key.toLowerCase() === 'o' && e.ctrlKey && actions.open) {
+    e.preventDefault();
+    actions.open();
+  }
+});

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://web.poecdn.com https://www.pathofexile.com"
+    />
+    <title>My Sales</title>
+    <link rel="stylesheet" href="sales.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">My Sales</span>
+      </div>
+      <button id="who" class="who" title="Trade account (click to change)"></button>
+      <nav id="views" class="views"></nav>
+      <div class="spacer"></div>
+      <div id="actions" class="actions"></div>
+    </header>
+    <div id="stats" class="stats"></div>
+    <div id="banner" class="banner" hidden></div>
+
+    <div class="layout">
+      <aside id="side" class="side"></aside>
+      <main id="main" class="main"><div class="loading"><span class="spin"></span></div></main>
+      <aside id="drawer" class="drawer" aria-hidden="true"></aside>
+    </div>
+
+    <div id="dock" class="dock"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="sales.js"></script>
+  </body>
+</html>

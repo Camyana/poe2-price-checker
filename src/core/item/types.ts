@@ -1,0 +1,110 @@
+/** Rarity as printed on the "Rarity:" line of the copied item text. */
+export type Rarity =
+  | 'Normal'
+  | 'Magic'
+  | 'Rare'
+  | 'Unique'
+  | 'Currency'
+  | 'Gem'
+  | 'Divination Card'
+  | 'Quest'
+  | 'Unknown';
+
+/**
+ * Where a modifier comes from. Mirrors the "(implicit)", "(rune)" etc. suffixes
+ * in item text, and maps one-to-one onto trade stat types (see stat-index.ts).
+ */
+export type ModSource =
+  | 'explicit'
+  | 'implicit'
+  | 'rune'
+  | 'enchant'
+  | 'fractured'
+  | 'desecrated'
+  | 'crafted'
+  | 'skill';
+
+export interface ItemMod {
+  /** The mod line with its source suffix and advanced roll ranges removed. */
+  text: string;
+  source: ModSource;
+  /** Every number in the line, in order. "Adds 4 to 91 ..." -> [4, 91]. */
+  values: number[];
+  /**
+   * The range each value can roll in, from the advanced copy (Ctrl+Alt+C):
+   * "+174(150-200) to maximum Energy Shield" -> [{ min: 150, max: 200 }].
+   * Lined up with values; undefined for a value shown without one. Absent
+   * when the line has none (plain copy, or a fixed line).
+   */
+  ranges?: (RollRange | undefined)[];
+}
+
+export interface RollRange {
+  min: number;
+  max: number;
+}
+
+export interface ItemRequirements {
+  level?: number;
+  str?: number;
+  dex?: number;
+  int?: number;
+}
+
+/**
+ * Defence and other base properties as the item shows them, after local mods
+ * and the item's current quality. Only the ones the item has are set.
+ */
+export interface EquipmentStats {
+  armour?: number;
+  evasion?: number;
+  energyShield?: number;
+  /** Runic Ward. */
+  ward?: number;
+  /** Block chance, in %. */
+  block?: number;
+  spirit?: number;
+  /** Weapon physical damage as shown, [min, max]. */
+  physical?: [number, number];
+  /** Every fire, cold and lightning damage range on a weapon. */
+  elemental?: [number, number][];
+  attacksPerSecond?: number;
+  /** Critical hit chance, in %. */
+  critChance?: number;
+}
+
+/** The single-number EquipmentStats fields. */
+export type EquipmentNumber = Exclude<keyof EquipmentStats, 'physical' | 'elemental'>;
+
+export interface ParsedItem {
+  /** The clipboard text exactly as it was copied. */
+  raw: string;
+  itemClass: string;
+  rarity: Rarity;
+  /** Unique or rare name. Undefined for items that only show a base type. */
+  name?: string;
+  /**
+   * Base type. For magic items this is the full magic name until a resolver
+   * (see resolveMagicBaseType) narrows it down using trade data.
+   */
+  baseType: string;
+  itemLevel?: number;
+  quality?: number;
+  gemLevel?: number;
+  waystoneTier?: number;
+  stackSize?: { current: number; max: number };
+  sockets?: number;
+  requirements: ItemRequirements;
+  /** Key/value lines such as "Armour: 120 (augmented)". Suffixes are stripped. */
+  properties: Record<string, string>;
+  /** Armour, evasion, energy shield, block and spirit lines, as numbers. */
+  equipment?: EquipmentStats;
+  identified: boolean;
+  corrupted: boolean;
+  mirrored: boolean;
+  /** Sanctified items can't be changed, quality included. */
+  sanctified?: boolean;
+  mods: ItemMod[];
+  /** Note line set by the player (e.g. "~price 5 exalted"). */
+  note?: string;
+}

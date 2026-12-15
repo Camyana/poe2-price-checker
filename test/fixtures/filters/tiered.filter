@@ -1,0 +1,52 @@
+#==============================
+# Sample tiered filter for tests
+#==============================
+
+Show # $type->decorators $tier->rareborder
+	Rarity Rare
+	SetBorderColor 0 0 0 255
+	Continue
+
+Show # $type->currency->leveling $tier->magic
+	Class == "Stackable Currency"
+	BaseType == "Orb of Augmentation" "Orb of Transmutation"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetTextColor 220 175 132
+
+#Show # $type->currency $tier->s
+#	Class == "Stackable Currency"
+#	SetFontSize 45
+#	PlayEffect Red
+
+Show # $type->currency $tier->a
+	Class == "Stackable Currency"
+	BaseType == "Divine Orb" "Mirror of Kalandra" # the good stuff
+	SetFontSize 45
+	SetTextColor 255 255 255 255
+	SetBorderColor 255 255 255
+	SetBackgroundColor 245 105 90 255
+	PlayAlertSound 1 300
+	PlayEffect Red
+	MinimapIcon 0 Red Star
+
+Show # $type->currency $tier->c
+	Class == "Stackable Currency"
+	BaseType == "Exalted Orb" "Orb of Augmentation"
+	SetFontSize 40
+	PlayEffect White Temp
+	MinimapIcon 2 White Circle
+
+Hide # $type->currency $tier->exhide
+	Class == "Stackable Currency"
+	BaseType == "Scroll of Wisdom"
+	SetFontSize 18
+
+Show # $type->currency $tier->restex
+	Class == "Stackable Currency"
+	SetFontSize 45
+	SetTextColor 255 0 255
+
+Show
+	Class "Waystones"
+	SetFontSize 35

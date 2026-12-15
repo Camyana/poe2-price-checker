@@ -1,0 +1,14 @@
+Item Class: Skill Gems
+Rarity: Gem
+Spark
+--------
+Lightning, Spell, Projectile, Duration
+Level: 18
+Mana Cost: 23
+Cast Time: 0.70 sec
+Critical Hit Chance: 9.00%
+Quality: +17% (augmented)
+--------
+Requires: Level 72
+--------
+Launch a spray of sparking Projectiles that travel erratically.

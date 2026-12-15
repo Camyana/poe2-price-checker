@@ -1,0 +1,372 @@
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
+import { catalogFromTradeStatic, type CatalogItem } from '../core/filter/catalog';
+import { isTtsClipFile } from '../core/filter/tts';
+import { isVoiceId, voiceClipPath, type VoicePackInfo } from '../core/filter/voices';
+import type { TradeStaticGroup } from '../core/trade/types';
+import {
+  FD_IPC,
+  type AlertSoundsResult,
+  type FilterListing,
+  type InstallVoiceResult,
+  type LoadedFilter,
+  type MarketData,
+  type SaveResult,
+  type TtsClipListing,
+  type TtsSettings,
+  type VoicePackListing,
+} from '../shared/filter-designer-ipc';
+import { findGameFolder, loadAlertSounds, rememberGameFolder } from './game-sounds';
+import { log } from './logger';
+
+/** Where PoE2 looks for .filter files. Tests point this elsewhere with POE2PC_FILTER_DIR. */
+export function gameFilterFolder(): string {
+  return process.env.POE2PC_FILTER_DIR || join(app.getPath('documents'), 'My Games', 'Path of Exile 2');
+}
+
+/**
+ * Where the voice packs are (core/filter/voices.ts): POE2PC_VOICES_DIR, else
+ * the installed app's resources\voices, else (running from source) the
+ * voice-packs project's packs folder next to this one. Tests get none unless
+ * they set POE2PC_VOICES_DIR.
+ */
+export function voicesFolder(): string {
+  if (process.env.POE2PC_VOICES_DIR) return process.env.POE2PC_VOICES_DIR;
+  if (process.env.POE2PC_E2E) return '';
+  if (app.isPackaged) return join(process.resourcesPath, 'voices');
+  return resolve(app.getAppPath(), '..', 'voice-packs', 'packs');
+}
+
+/** Clips a pack folder holds besides its spoken names: the card previews. */
+const isPreviewFile = (name: string) => name.toLowerCase().startsWith('preview-');
+
+/**
+ * NeverSink's PoE2 filter on GitHub, for players with no filter yet (the
+ * simple mode's setup offers it). Tests point this at a mock with POE2PC_STARTER_URL.
+ */
+const STARTER_URL =
+  "https://raw.githubusercontent.com/NeverSinkDev/NeverSink-Filter-for-PoE2/main/NeverSink's%20filter%202%20-%202-SEMI-STRICT.filter";
+
+/**
+ * The loot filter designer: an ordinary desktop window (not an overlay) for
+ * editing .filter files. File access and item data live here; all parsing
+ * and editing happens in the renderer with src/core/filter.
+ */
+export class FilterDesigner {
+  private win: BrowserWindow | null = null;
+  /** Files already backed up this session, so a backup always holds the pre-edit file. */
+  private readonly backedUp = new Set<string>();
+
+  constructor(
+    private readonly loadStatic: () => Promise<TradeStaticGroup[]>,
+    /** Currency Exchange prices for the Currency tab (designer-market.ts). */
+    private readonly loadMarket?: (refresh: boolean) => Promise<MarketData>,
+  ) {
+    ipcMain.handle(FD_IPC.listFilters, () => this.list());
+    ipcMain.handle(FD_IPC.readFilter, (_e, path: string) => this.read(path));
+    ipcMain.handle(FD_IPC.openDialog, () => this.openDialog());
+    ipcMain.handle(FD_IPC.saveFilter, (_e, path: string, text: string) => this.save(path, text));
+    ipcMain.handle(FD_IPC.saveAs, (_e, text: string, name: string) => this.saveAs(text, name));
+    ipcMain.handle(FD_IPC.catalog, () => this.catalog());
+    ipcMain.handle(FD_IPC.alertSounds, () => loadAlertSounds());
+    ipcMain.handle(FD_IPC.locateGame, () => this.locateGame());
+    ipcMain.handle(FD_IPC.ttsClips, () => this.ttsClips());
+    ipcMain.handle(FD_IPC.ttsClip, (_e, file: string) => this.ttsClip(file));
+    ipcMain.handle(FD_IPC.ttsSettings, () => this.ttsSettings());
+    ipcMain.handle(FD_IPC.saveTtsSettings, (_e, settings: TtsSettings) => this.saveTtsSettings(settings));
+    ipcMain.handle(FD_IPC.voicePacks, () => this.voicePacks());
+    ipcMain.handle(FD_IPC.voiceClip, (_e, pack: string, file: string) => this.voiceClip(pack, file));
+    ipcMain.handle(FD_IPC.installVoice, (_e, pack: string) => this.installVoice(pack));
+    ipcMain.handle(FD_IPC.market, (_e, refresh?: boolean) =>
+      this.loadMarket ? this.loadMarket(refresh === true) : { items: [], source: 'none', warning: 'No price source is set up.' },
+    );
+    ipcMain.handle(FD_IPC.starterFilter, () => this.starterFilter());
+    ipcMain.handle(FD_IPC.openFolder, async () => {
+      await mkdir(gameFilterFolder(), { recursive: true });
+      await shell.openPath(gameFilterFolder());
+    });
+  }
+
+  open(): BrowserWindow {
+    if (this.win && !this.win.isDestroyed()) {
+      if (this.win.isMinimized()) this.win.restore();
+      this.win.show();
+      this.win.focus();
+      return this.win;
+    }
+    const win = new BrowserWindow({
+      width: 1360,
+      height: 860,
+      minWidth: 1000,
+      minHeight: 620,
+      title: 'Loot Filter Designer',
+      backgroundColor: '#0d0d10',
+      autoHideMenuBar: true,
+      webPreferences: {
+        preload: join(__dirname, '../preload/filter-designer.js'),
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+      },
+    });
+    win.on('closed', () => (this.win = null));
+    // Tests pick simple or advanced mode up front; people switch with the button in the window.
+    const mode = process.env.POE2PC_DESIGNER_MODE;
+    void win.loadFile(join(__dirname, '../renderer/filter-designer/index.html'), mode ? { query: { mode } } : undefined);
+    this.win = win;
+    return win;
+  }
+
+  /** Hotkey behaviour: bring the window up, or minimise it if it is already in front. */
+  toggle(): void {
+    if (this.win && !this.win.isDestroyed() && this.win.isVisible() && this.win.isFocused()) {
+      this.win.minimize();
+      return;
+    }
+    this.open();
+  }
+
+  openDevTools(): void {
+    this.open().webContents.openDevTools({ mode: 'detach' });
+  }
+
+  private async list(): Promise<FilterListing> {
+    const folder = gameFilterFolder();
+    if (!existsSync(folder)) return { folder, files: [] };
+    const names = (await readdir(folder)).filter((n) => extname(n).toLowerCase() === '.filter');
+    const files = await Promise.all(
+      names.map(async (name) => {
+        const path = join(folder, name);
+        const s = await stat(path);
+        return { name, path, modified: s.mtimeMs, size: s.size };
+      }),
+    );
+    files.sort((a, b) => b.modified - a.modified);
+    return { folder, files };
+  }
+
+  private async read(path: string): Promise<LoadedFilter> {
+    assertFilterPath(path);
+    return { name: basename(path), path, text: await readFile(path, 'utf8') };
+  }
+
+  /** Downloads NeverSink's filter into the game's filter folder, under a name no file has yet. */
+  private async starterFilter(): Promise<LoadedFilter> {
+    const res = await fetch(process.env.POE2PC_STARTER_URL || STARTER_URL);
+    if (!res.ok) throw new Error(`the download failed (HTTP ${res.status})`);
+    const text = await res.text();
+    if (!/^\s*(Show|Hide)\b/m.test(text)) throw new Error('the download is not a loot filter');
+    const folder = gameFilterFolder();
+    await mkdir(folder, { recursive: true });
+    let name = 'NeverSink.filter';
+    for (let i = 2; existsSync(join(folder, name)); i++) name = `NeverSink (${i}).filter`;
+    const path = join(folder, name);
+    await writeFile(path, text, 'utf8');
+    log.info(`Filter designer: downloaded NeverSink's filter to ${path}`);
+    return { name, path, text };
+  }
+
+  private async openDialog(): Promise<LoadedFilter | null> {
+    const result = await dialog.showOpenDialog(this.win ?? undefined!, {
+      title: 'Open loot filter',
+      defaultPath: gameFilterFolder(),
+      filters: [{ name: 'Loot filters', extensions: ['filter'] }],
+      properties: ['openFile'],
+    });
+    const path = result.filePaths[0];
+    return result.canceled || !path ? null : this.read(path);
+  }
+
+  private async save(path: string, text: string): Promise<SaveResult> {
+    assertFilterPath(path);
+    let backup: string | undefined;
+    if (!this.backedUp.has(path) && existsSync(path)) {
+      backup = `${path}.bak`;
+      await copyFile(path, backup);
+      this.backedUp.add(path);
+    }
+    await writeFile(path, text, 'utf8');
+    log.info(`Saved loot filter ${path}`);
+    return { path, backup };
+  }
+
+  private async saveAs(text: string, suggestedName: string): Promise<SaveResult | null> {
+    const result = await dialog.showSaveDialog(this.win ?? undefined!, {
+      title: 'Save loot filter as',
+      defaultPath: join(gameFilterFolder(), suggestedName),
+      filters: [{ name: 'Loot filters', extensions: ['filter'] }],
+    });
+    if (result.canceled || !result.filePath) return null;
+    const path = result.filePath.toLowerCase().endsWith('.filter') ? result.filePath : `${result.filePath}.filter`;
+    await writeFile(path, text, 'utf8');
+    this.backedUp.add(path);
+    return { path };
+  }
+
+  private async locateGame(): Promise<AlertSoundsResult | null> {
+    const result = await dialog.showOpenDialog(this.win ?? undefined!, {
+      title: 'Find your Path of Exile 2 install folder',
+      defaultPath: (await findGameFolder()) ?? undefined,
+      properties: ['openDirectory'],
+    });
+    const folder = result.filePaths[0];
+    if (result.canceled || !folder) return null;
+    if (!(await rememberGameFolder(folder))) {
+      return { source: 'none', reason: `No FMOD\\Desktop\\Four_ItemFilter.bank in ${folder}. Pick the folder that has PathOfExile.exe in it.` };
+    }
+    return loadAlertSounds();
+  }
+
+  private async ttsClips(): Promise<TtsClipListing> {
+    const folder = gameFilterFolder();
+    if (!existsSync(folder)) return { folder, files: [] };
+    const files = (await readdir(folder, { withFileTypes: true }))
+      .filter((e) => e.isFile() && isTtsClipFile(e.name))
+      .map((e) => e.name)
+      .sort((a, b) => a.localeCompare(b));
+    return { folder, files };
+  }
+
+  private async ttsClip(file: string): Promise<Uint8Array> {
+    // Only a bare clip name: nothing outside the filter folder.
+    if (typeof file !== 'string' || basename(file) !== file || !isTtsClipFile(file)) {
+      throw new Error('Not a sound clip in the filter folder.');
+    }
+    return new Uint8Array(await readFile(join(gameFilterFolder(), file)));
+  }
+
+  private ttsSettingsPath(): string {
+    return join(app.getPath('userData'), 'filter-designer', 'tts-settings.json');
+  }
+
+  private async ttsSettings(): Promise<TtsSettings> {
+    try {
+      const raw = JSON.parse(await readFile(this.ttsSettingsPath(), 'utf8')) as Partial<TtsSettings>;
+      const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+      const offTiers: Record<string, string[]> = {};
+      if (raw.offTiers && typeof raw.offTiers === 'object' && !Array.isArray(raw.offTiers)) {
+        for (const [file, tiers] of Object.entries(raw.offTiers)) {
+          const list = strings(tiers);
+          if (list.length) offTiers[file] = list;
+        }
+      }
+      const voiceFor: Record<string, string> = {};
+      if (raw.voiceFor && typeof raw.voiceFor === 'object' && !Array.isArray(raw.voiceFor)) {
+        for (const [file, voice] of Object.entries(raw.voiceFor)) if (typeof voice === 'string') voiceFor[file] = voice;
+      }
+      const voice = typeof raw.voice === 'string' ? raw.voice : undefined;
+      return { offFor: strings(raw.offFor), muted: strings(raw.muted), offTiers, ...(voice ? { voice } : {}), voiceFor };
+    } catch {
+      return { offFor: [], muted: [], offTiers: {}, voiceFor: {} };
+    }
+  }
+
+  private async saveTtsSettings(settings: TtsSettings): Promise<void> {
+    const path = this.ttsSettingsPath();
+    await mkdir(dirname(path), { recursive: true });
+    const out = {
+      offFor: settings.offFor,
+      muted: settings.muted,
+      offTiers: settings.offTiers ?? {},
+      ...(settings.voice ? { voice: settings.voice } : {}),
+      ...(settings.voiceFor && Object.keys(settings.voiceFor).length ? { voiceFor: settings.voiceFor } : {}),
+    };
+    await writeFile(path, JSON.stringify(out, null, 2) + '\n', 'utf8');
+  }
+
+  // --- Voice packs ----------------------------------------------------------
+
+  /** Every pack folder with a readable pack.json whose id is its folder name. */
+  private async voicePacks(): Promise<VoicePackListing> {
+    const folder = voicesFolder();
+    if (!folder || !existsSync(folder)) return { folder, packs: [] };
+    const packs: VoicePackInfo[] = [];
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !isVoiceId(entry.name)) continue;
+      const dir = join(folder, entry.name);
+      try {
+        const meta = JSON.parse(await readFile(join(dir, 'pack.json'), 'utf8')) as Partial<VoicePackInfo>;
+        if (meta.id !== entry.name || typeof meta.name !== 'string') continue;
+        const all = (await readdir(dir, { withFileTypes: true })).filter((e) => e.isFile() && isTtsClipFile(e.name)).map((e) => e.name);
+        const files = all.filter((f) => !isPreviewFile(f)).sort((a, b) => a.localeCompare(b));
+        if (!files.length) continue;
+        const has = (f: unknown): f is string => typeof f === 'string' && all.includes(f);
+        packs.push({
+          id: meta.id,
+          name: meta.name,
+          blurb: typeof meta.blurb === 'string' ? meta.blurb : '',
+          order: typeof meta.order === 'number' ? meta.order : 1000,
+          files,
+          preview: { intro: has(meta.preview?.intro) ? meta.preview!.intro : undefined, item: has(meta.preview?.item) ? meta.preview!.item : undefined },
+        });
+      } catch (err) {
+        log.warn(`Skipping voice pack ${entry.name}`, err);
+      }
+    }
+    packs.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+    return { folder, packs };
+  }
+
+  private async pack(id: string): Promise<{ pack: VoicePackInfo; dir: string }> {
+    const listing = typeof id === 'string' && isVoiceId(id) ? await this.voicePacks() : undefined;
+    const pack = listing?.packs.find((p) => p.id === id);
+    if (!listing || !pack) throw new Error(`No voice pack "${String(id)}".`);
+    return { pack, dir: join(listing.folder, id) };
+  }
+
+  private async voiceClip(id: string, file: string): Promise<Uint8Array> {
+    const { pack, dir } = await this.pack(id);
+    // Only a clip the pack lists (or one of its previews): nothing outside its folder.
+    if (typeof file !== 'string' || (!pack.files.includes(file) && file !== pack.preview.intro && file !== pack.preview.item)) {
+      throw new Error('Not a clip of this voice pack.');
+    }
+    return new Uint8Array(await readFile(join(dir, file)));
+  }
+
+  /** Copies the pack's clips to where its filter lines point (core voiceClipPath). Never deletes. */
+  private async installVoice(id: string): Promise<InstallVoiceResult> {
+    const { pack, dir } = await this.pack(id);
+    const root = gameFilterFolder();
+    let copied = 0;
+    for (const file of pack.files) {
+      const from = join(dir, file);
+      const to = join(root, ...voiceClipPath(id, file).split('/'));
+      if (await sameFile(from, to)) continue;
+      await mkdir(dirname(to), { recursive: true });
+      await copyFile(from, to);
+      copied++;
+    }
+    if (copied) log.info(`Voice pack ${id}: copied ${copied} of ${pack.files.length} clips into ${root}`);
+    return { copied, total: pack.files.length, folder: dirname(join(root, ...voiceClipPath(id, pack.files[0]!).split('/'))) };
+  }
+
+  private async catalog(): Promise<CatalogItem[]> {
+    try {
+      return catalogFromTradeStatic(await this.loadStatic());
+    } catch (err) {
+      // Offline or rate limited: the designer still knows every item the filter names.
+      log.warn('Could not load the item list from the trade site', err);
+      return [];
+    }
+  }
+}
+
+/** Whether `to` already holds exactly the bytes of `from`. */
+async function sameFile(from: string, to: string): Promise<boolean> {
+  try {
+    const [a, b] = await Promise.all([stat(from), stat(to)]);
+    if (a.size !== b.size) return false;
+    const [x, y] = await Promise.all([readFile(from), readFile(to)]);
+    return x.equals(y);
+  } catch {
+    return false;
+  }
+}
+
+function assertFilterPath(path: string): void {
+  if (typeof path !== 'string' || extname(path).toLowerCase() !== '.filter') {
+    throw new Error('Only .filter files can be opened or saved.');
+  }
+}

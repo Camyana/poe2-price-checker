@@ -1,0 +1,23 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import { IPC, type OverlayBridge, type OverlayState } from '../shared/ipc';
+
+const bridge: OverlayBridge = {
+  onState: (listener) => {
+    ipcRenderer.on(IPC.state, (_event, state: OverlayState) => listener(state));
+  },
+  rerun: (draft) => ipcRenderer.send(IPC.rerun, draft),
+  history: (draft, range, currency) => ipcRenderer.invoke(IPC.history, draft, range, currency),
+  openExternal: (url) => ipcRenderer.send(IPC.openExternal, url),
+  close: () => ipcRenderer.send(IPC.close),
+  resize: (height) => ipcRenderer.send(IPC.resize, height),
+  setExactMins: (exact) => ipcRenderer.send(IPC.setExactMins, exact),
+  wantKeyboard: () => ipcRenderer.send(IPC.wantKeyboard),
+  onOpenTrade: (listener) => {
+    ipcRenderer.on(IPC.openTrade, () => ipcRenderer.send(IPC.openTradeDone, listener()));
+  },
+  onUniqueArt: (listener) => {
+    ipcRenderer.on(IPC.uniqueArt, (_event, art: Record<string, string>) => listener(art));
+  },
+};
+
+contextBridge.exposeInMainWorld('overlay', bridge);

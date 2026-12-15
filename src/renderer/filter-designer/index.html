@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://web.poecdn.com https://assets.poe.ninja https://www.poe2wiki.net"
+    />
+    <title>Loot Filter Designer</title>
+    <link rel="stylesheet" href="designer.css" />
+    <link rel="stylesheet" href="simple.css" />
+    <link rel="stylesheet" href="advanced.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">Loot Filter Designer</span>
+      </div>
+      <div class="file-wrap">
+        <button id="file-pill" class="file-pill" title="Change filter" aria-haspopup="true"></button>
+        <div id="file-menu" class="file-menu" hidden>
+          <div id="file-menu-list" class="file-menu-list"></div>
+          <div class="file-menu-actions">
+            <button id="open-file" class="btn ghost" title="Open any .filter file">Open file</button>
+            <button id="open-folder" class="btn ghost" title="Show the game's filter folder">Show folder</button>
+          </div>
+        </div>
+        <select id="file-select" class="file-select" title="Filters in your Path of Exile 2 folder" hidden></select>
+      </div>
+      <div id="tts-control" class="tts-control advanced-only">
+        <label class="switch"><input type="checkbox" id="tts-toggle" /><span class="slider"></span></label>
+        <label for="tts-toggle" class="tts-label">Speak item names</label>
+        <select id="tts-voice" class="tts-voice" aria-label="Voice" hidden></select>
+        <span id="tts-count" class="tts-count"></span>
+      </div>
+      <div class="edit-controls">
+        <button id="undo" class="btn ghost" title="Undo (Ctrl+Z)">Undo</button>
+        <button id="redo" class="btn ghost advanced-only" title="Redo (Ctrl+Y)">Redo</button>
+        <span id="dirty" class="dirty advanced-only"></span>
+        <button id="save-as" class="btn ghost advanced-only">Save as…</button>
+        <button id="save" class="btn primary" title="Save (Ctrl+S)">Save</button>
+        <button id="mode-toggle" class="btn ghost mode-toggle"></button>
+      </div>
+    </header>
+
+    <div id="simple" class="simple simple-only"></div>
+
+    <div class="layout advanced-only">
+      <aside class="sidebar glass">
+        <div class="search">
+          <input id="search" type="search" placeholder="Search any item… (Ctrl+F)" autocomplete="off" spellcheck="false" />
+          <div id="search-results" class="search-results"></div>
+        </div>
+        <div class="section-title">
+          <span>Detailed lists</span>
+          <input id="category-filter" type="search" placeholder="Filter" autocomplete="off" />
+        </div>
+        <nav id="categories" class="categories"></nav>
+      </aside>
+
+      <main id="tiers" class="tiers"></main>
+
+      <aside id="inspector" class="inspector glass"></aside>
+    </div>
+
+    <footer id="status" class="status"></footer>
+    <script src="designer.js"></script>
+  </body>
+</html>

@@ -1,0 +1,30 @@
+Item Class: Tower Shields
+Rarity: Unique
+Redblade Banner
+Heraldric Tower Shield
+--------
+Block chance: 33% (augmented)
+Armour: 234 (augmented)
+--------
+Requires: Level 33, 48 (unmet) Str
+--------
+Item Level: 80
+--------
+Grants Skill: Raise Shield
+--------
+{ Unique Modifier }
+30(20-30)% increased Block chance
+{ Unique Modifier — Armour }
+111(80-120)% increased Armour
+{ Unique Modifier — Attribute }
++22(20-30) to Strength
+{ Unique Modifier }
++122(100-150) to Stun Threshold
+{ Unique Modifier — Aura }
+Enemies in your Presence have double Power — Unscalable Value
+{ Unique Modifier }
+Gain Redblade Ferocity for 8 seconds when your Warcry counts at least 20 Power
+--------
+Forged in flames of the Molten One's making,
+and imbued with the screams
+of those the caldera claimed.

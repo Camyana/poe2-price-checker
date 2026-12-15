@@ -1,0 +1,24 @@
+Item Class: Body Armours
+Rarity: Unique
+Waveshaper
+Tideseer Mantle
+--------
+Armour: 218
+Energy Shield: 237 (augmented)
+--------
+Requires: Level 65, 57 Str, 57 Int
+--------
+Item Level: 79
+--------
+{ Unique Modifier — Defences }
++174(100-200) to maximum Energy Shield
+{ Unique Modifier }
++20(20-40) to Spirit
+{ Unique Modifier — Elemental, Fire, Resistance }
++33(25-35)% to Fire Resistance
+{ Unique Modifier — Elemental, Cold, Resistance }
++28(25-35)% to Cold Resistance
+{ Unique Modifier — Defences }
+Gain 34(30-50)% of Maximum Mana as Armour
+--------
+Flavour text goes here.

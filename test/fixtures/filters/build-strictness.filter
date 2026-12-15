@@ -1,0 +1,603 @@
+#===============================================================================================================
+# NeverSink's Indepth Loot Filter - for Path of Exile 2
+#===============================================================================================================
+# VERSION:  1.0.0a
+# TYPE:     2-SEMI-STRICT
+# STYLE:    DEFAULT
+# AUTHOR:   NeverSink
+# BUILDNOTES: Filter generated with NeverSink's FilterpolishZ and the domainlanguage Exo.
+#
+#==== Build & strictness test fixture: rules taken from NeverSink 1.0.0a semi-strict ====
+
+Show # %D2 $type->chancing $tier->chanceany !itemproperty_bchancing
+	Mirrored False
+	Corrupted False
+	Rarity Normal
+	BaseType == "Silver Charm"
+	SetFontSize 40
+	SetBorderColor 0 200 95
+	PlayAlertSound 3 300
+	PlayEffect Green Temp
+	MinimapIcon 1 Green Diamond
+
+#Hide # $type->endgame->conditionalhiders->crafting $tier->hideweaponsbytype !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	Rarity Normal Magic
+#	Class == "Bows" "Crossbows" "Daggers" "One Hand Maces" "One Hand Swords" "Quarterstaves" "Quivers" "Sceptres" "Spears" "Staves" "Talismans" "Traps" "Two Hand Maces" "Two Hand Swords" "Wands"
+#	AreaLevel >= 65
+#	SetFontSize 18
+#	SetBackgroundColor 20 20 0 0
+
+#Hide # $type->endgame->conditionalhiders->crafting $tier->arhider !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	BaseEnergyShield 0
+#	BaseEvasion 0
+#	BaseArmour > 0
+#	Rarity Normal Magic
+#	Class == "Body Armours" "Boots" "Bucklers" "Crest Shields" "Foci" "Gloves" "Helmets" "Targes" "Tower Shields"
+#	AreaLevel >= 65
+#	SetFontSize 18
+#	SetBackgroundColor 20 20 0 0
+
+#Hide # $type->endgame->conditionalhiders->crafting $tier->evhider !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	BaseEnergyShield 0
+#	BaseEvasion > 0
+#	BaseArmour 0
+#	Rarity Normal Magic
+#	Class == "Body Armours" "Boots" "Bucklers" "Crest Shields" "Foci" "Gloves" "Helmets" "Targes" "Tower Shields"
+#	AreaLevel >= 65
+#	SetFontSize 18
+#	SetBackgroundColor 20 20 0 0
+
+#Hide # $type->endgame->conditionalhiders->crafting $tier->eshider !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	BaseEnergyShield > 0
+#	BaseEvasion 0
+#	BaseArmour 0
+#	Rarity Normal Magic
+#	Class == "Body Armours" "Boots" "Bucklers" "Crest Shields" "Foci" "Gloves" "Helmets" "Targes" "Tower Shields"
+#	AreaLevel >= 65
+#	SetFontSize 18
+#	SetBackgroundColor 20 20 0 0
+
+#Hide # $type->endgame->conditionalhiders->crafting $tier->arevhider !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	BaseEnergyShield 0
+#	BaseEvasion > 0
+#	BaseArmour > 0
+#	Rarity Normal Magic
+#	Class == "Body Armours" "Boots" "Bucklers" "Crest Shields" "Foci" "Gloves" "Helmets" "Targes" "Tower Shields"
+#	AreaLevel >= 65
+#	SetFontSize 18
+#	SetBackgroundColor 20 20 0 0
+
+#Hide # $type->endgame->conditionalhiders->crafting $tier->areshider !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	BaseEnergyShield > 0
+#	BaseEvasion 0
+#	BaseArmour > 0
+#	Rarity Normal Magic
+#	Class == "Body Armours" "Boots" "Bucklers" "Crest Shields" "Foci" "Gloves" "Helmets" "Targes" "Tower Shields"
+#	AreaLevel >= 65
+#	SetFontSize 18
+#	SetBackgroundColor 20 20 0 0
+
+#Hide # $type->endgame->conditionalhiders->crafting $tier->eveshider !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	BaseEnergyShield > 0
+#	BaseEvasion > 0
+#	BaseArmour 0
+#	Rarity Normal Magic
+#	Class == "Body Armours" "Boots" "Bucklers" "Crest Shields" "Foci" "Gloves" "Helmets" "Targes" "Tower Shields"
+#	AreaLevel >= 65
+#	SetFontSize 18
+#	SetBackgroundColor 20 20 0 0
+
+#Hide # $type->endgame->conditionalhiders->rare $tier->hideweaponsbytype !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	Rarity Rare
+#	Class == "Bows" "Crossbows" "Daggers" "One Hand Maces" "One Hand Swords" "Quarterstaves" "Quivers" "Sceptres" "Spears" "Staves" "Talismans" "Traps" "Two Hand Maces" "Two Hand Swords" "Wands"
+#	AreaLevel >= 65
+#	SetFontSize 18
+#	SetBackgroundColor 20 20 0 0
+
+#Hide # $type->endgame->conditionalhiders->rare $tier->arhider !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	BaseEnergyShield 0
+#	BaseEvasion 0
+#	BaseArmour > 0
+#	Rarity Rare
+#	Class == "Body Armours" "Boots" "Bucklers" "Crest Shields" "Foci" "Gloves" "Helmets" "Targes" "Tower Shields"
+#	AreaLevel >= 65
+#	SetFontSize 18
+#	SetBackgroundColor 20 20 0 0
+
+#Hide # $type->endgame->conditionalhiders->rare $tier->evhider !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	BaseEnergyShield 0
+#	BaseEvasion > 0
+#	BaseArmour 0
+#	Rarity Rare
+#	Class == "Body Armours" "Boots" "Bucklers" "Crest Shields" "Foci" "Gloves" "Helmets" "Targes" "Tower Shields"
+#	AreaLevel >= 65
+#	SetFontSize 18
+#	SetBackgroundColor 20 20 0 0
+
+#Hide # $type->endgame->conditionalhiders->rare $tier->eshider !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	BaseEnergyShield > 0
+#	BaseEvasion 0
+#	BaseArmour 0
+#	Rarity Rare
+#	Class == "Body Armours" "Boots" "Bucklers" "Crest Shields" "Foci" "Gloves" "Helmets" "Targes" "Tower Shields"
+#	AreaLevel >= 65
+#	SetFontSize 18
+#	SetBackgroundColor 20 20 0 0
+
+#Hide # $type->endgame->conditionalhiders->rare $tier->arevhider !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	BaseEnergyShield 0
+#	BaseEvasion > 0
+#	BaseArmour > 0
+#	Rarity Rare
+#	Class == "Body Armours" "Boots" "Bucklers" "Crest Shields" "Foci" "Gloves" "Helmets" "Targes" "Tower Shields"
+#	AreaLevel >= 65
+#	SetFontSize 18
+#	SetBackgroundColor 20 20 0 0
+
+#Hide # $type->endgame->conditionalhiders->rare $tier->areshider !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	BaseEnergyShield > 0
+#	BaseEvasion 0
+#	BaseArmour > 0
+#	Rarity Rare
+#	Class == "Body Armours" "Boots" "Bucklers" "Crest Shields" "Foci" "Gloves" "Helmets" "Targes" "Tower Shields"
+#	AreaLevel >= 65
+#	SetFontSize 18
+#	SetBackgroundColor 20 20 0 0
+
+#Hide # $type->endgame->conditionalhiders->rare $tier->eveshider !utility_minimize
+#	Sockets 0
+#	Quality 0
+#	UnidentifiedItemTier <= 4
+#	BaseEnergyShield > 0
+#	BaseEvasion > 0
+#	BaseArmour 0
+#	Rarity Rare
+#	Class == "Body Armours" "Boots" "Bucklers" "Crest Shields" "Foci" "Gloves" "Helmets" "Targes" "Tower Shields"
+#	AreaLevel >= 65
+#	SetFontSize 18
+#	SetBackgroundColor 20 20 0 0
+
+Show # %D3 $type->ut->rare $tier->gear2b !gear_highlightedsize
+	UnidentifiedItemTier >= 2
+	Rarity Rare
+	BaseType == "Ornate Knife" "Spectral Kris" "Trapper Hood"
+	AreaLevel >= 65
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %H5 $type->verisium $tier->any !xeno_d
+	BaseType == "Verisium"
+	SetFontSize 40
+	SetTextColor 180 215 248 255
+	SetBorderColor 180 215 248 255
+	PlayAlertSound 2 300
+	PlayEffect Yellow Temp
+	MinimapIcon 2 White UpsideDownHouse
+
+Show # %DS3 $type->waystones $tier->waystone_t5 !maps_regularlow
+	WaystoneTier 5
+	Class == "Waystones"
+	SetTextColor 255 255 255 255
+	SetBackgroundColor 20 20 0 255
+	PlayAlertSound 4 300
+	PlayEffect White Temp
+	MinimapIcon 2 White Square
+
+Show # %H2 $type->currency $tier->supplymagic !currency_supply2
+	Class == "Incubators" "Stackable Currency"
+	BaseType == "Alchemy Shard" "Artificer's Shard" "Orb of Augmentation" "Regal Shard"
+	SetFontSize 38
+	SetTextColor 220 175 132
+	SetBorderColor 220 175 132
+
+Hide # %H1 $type->currency $tier->supplieslow !currency_supply4
+	Class == "Incubators" "Stackable Currency"
+	BaseType == "Scroll of Wisdom" "Transmutation Shard"
+	SetFontSize 35
+	SetTextColor 170 158 130
+
+Show # %D4 $type->leveling->rare->armours $tier->ar !gear_highlightedsize
+	BaseEnergyShield 0
+	BaseEvasion 0
+	BaseArmour > 0
+	Rarity Rare
+	Class == "Body Armours" "Boots" "Gloves" "Helmets"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->armours $tier->ev !gear_highlightedsize
+	BaseEnergyShield 0
+	BaseEvasion > 0
+	BaseArmour 0
+	Rarity Rare
+	Class == "Body Armours" "Boots" "Gloves" "Helmets"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->armours $tier->es !gear_highlightedsize
+	BaseEnergyShield > 0
+	BaseEvasion 0
+	BaseArmour 0
+	Rarity Rare
+	Class == "Body Armours" "Boots" "Gloves" "Helmets"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->armours $tier->arev !gear_highlightedsize
+	BaseEnergyShield 0
+	BaseEvasion > 0
+	BaseArmour > 0
+	Rarity Rare
+	Class == "Body Armours" "Boots" "Gloves" "Helmets"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->armours $tier->ares !gear_highlightedsize
+	BaseEnergyShield > 0
+	BaseEvasion 0
+	BaseArmour > 0
+	Rarity Rare
+	Class == "Body Armours" "Boots" "Gloves" "Helmets"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->armours $tier->eves !gear_highlightedsize
+	BaseEnergyShield > 0
+	BaseEvasion > 0
+	BaseArmour 0
+	Rarity Rare
+	Class == "Body Armours" "Boots" "Gloves" "Helmets"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->wands !gear_highlightedsize
+	Rarity Rare
+	Class == "Wands"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->foci !gear_highlightedsize
+	Rarity Rare
+	Class == "Foci"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->shieldsar !gear_highlightedsize
+	Rarity Rare
+	Class == "Tower Shields"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->shieldsarev !gear_highlightedsize
+	Rarity Rare
+	Class == "Targes"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->shieldsares !gear_highlightedsize
+	Rarity Rare
+	Class == "Crest Shields"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->sceptres !gear_highlightedsize
+	Rarity Rare
+	Class == "Sceptres"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->staves !gear_highlightedsize
+	Rarity Rare
+	Class == "Staves"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->bows !gear_highlightedsize
+	Rarity Rare
+	Class == "Bows"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->quivers !gear_highlightedsize
+	Rarity Rare
+	Class == "Quivers"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->crossbows !gear_highlightedsize
+	Rarity Rare
+	Class == "Crossbows"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->spears !gear_highlightedsize
+	Rarity Rare
+	Class == "Spears"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->bucklers !gear_highlightedsize
+	Rarity Rare
+	Class == "Bucklers"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->onehandmaces !gear_highlightedsize
+	Rarity Rare
+	Class == "One Hand Maces"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->twohandmaces !gear_highlightedsize
+	Rarity Rare
+	Class == "Two Hand Maces"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->talismans !gear_highlightedsize
+	Rarity Rare
+	Class == "Talismans"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->quarterstaves !gear_highlightedsize
+	Rarity Rare
+	Class == "Quarterstaves"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->onehandswords !gear_highlightedsize
+	Rarity Rare
+	Class == "One Hand Swords"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->twohandswords !gear_highlightedsize
+	Rarity Rare
+	Class == "Two Hand Swords"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->daggers !gear_highlightedsize
+	Rarity Rare
+	Class == "Daggers"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %D4 $type->leveling->rare->weapons $tier->traps !gear_highlightedsize
+	Rarity Rare
+	Class == "Traps"
+	AreaLevel <= 64
+	SetFontSize 40
+	SetBackgroundColor 20 20 0 255
+
+Show # %H5 $type->leveling->rare->remaining $tier->anythingact1 class == "body armours" "gloves" "boots" "helmets" "tower shields" "crest shields" "targes" "foci" "bucklers" "staves" "sceptres" "wands" "one hand maces" "spears" "one hand swords" "daggers" "quarterstaves" "two hand maces" "two hand swords" "bows" "crossbows" "talismans" "traps" "quivers" "amulets" "belts" "rings" !gear_weakrareleveling1
+	Rarity Rare
+	AreaLevel <= 16
+	SetFontSize 38
+	SetBackgroundColor 35 35 35 240
+
+Show # %H4 $type->leveling->rare->remaining $tier->anythingact2 class == "body armours" "gloves" "boots" "helmets" "tower shields" "crest shields" "targes" "foci" "bucklers" "staves" "sceptres" "wands" "one hand maces" "spears" "one hand swords" "daggers" "quarterstaves" "two hand maces" "two hand swords" "bows" "crossbows" "talismans" "traps" "quivers" "amulets" "belts" "rings" !gear_weakrareleveling1
+	Rarity Rare
+	AreaLevel <= 24
+	SetFontSize 38
+	SetBackgroundColor 35 35 35 240
+
+Show # %H3 $type->leveling->rare->remaining $tier->any class == "body armours" "gloves" "boots" "helmets" "tower shields" "crest shields" "targes" "foci" "bucklers" "staves" "sceptres" "wands" "one hand maces" "spears" "one hand swords" "daggers" "quarterstaves" "two hand maces" "two hand swords" "bows" "crossbows" "talismans" "traps" "quivers" "amulets" "belts" "rings" !gear_weakrare1
+	Rarity Rare
+	AreaLevel <= 64
+	SetFontSize 35
+	SetBackgroundColor 35 35 35 240
+
+Show # %D3 $type->leveling->normalmagic->armours $tier->ar !gear_unstyled
+	BaseEnergyShield 0
+	BaseEvasion 0
+	BaseArmour > 0
+	Rarity Normal Magic
+	Class == "Body Armours" "Boots" "Gloves" "Helmets"
+
+Show # %D3 $type->leveling->normalmagic->armours $tier->ev !gear_unstyled
+	BaseEnergyShield 0
+	BaseEvasion > 0
+	BaseArmour 0
+	Rarity Normal Magic
+	Class == "Body Armours" "Boots" "Gloves" "Helmets"
+
+Show # %D3 $type->leveling->normalmagic->armours $tier->es !gear_unstyled
+	BaseEnergyShield > 0
+	BaseEvasion 0
+	BaseArmour 0
+	Rarity Normal Magic
+	Class == "Body Armours" "Boots" "Gloves" "Helmets"
+
+Show # %D3 $type->leveling->normalmagic->armours $tier->arev !gear_unstyled
+	BaseEnergyShield 0
+	BaseEvasion > 0
+	BaseArmour > 0
+	Rarity Normal Magic
+	Class == "Body Armours" "Boots" "Gloves" "Helmets"
+
+Show # %D3 $type->leveling->normalmagic->armours $tier->ares !gear_unstyled
+	BaseEnergyShield > 0
+	BaseEvasion 0
+	BaseArmour > 0
+	Rarity Normal Magic
+	Class == "Body Armours" "Boots" "Gloves" "Helmets"
+
+Show # %D3 $type->leveling->normalmagic->armours $tier->eves !gear_unstyled
+	BaseEnergyShield > 0
+	BaseEvasion > 0
+	BaseArmour 0
+	Rarity Normal Magic
+	Class == "Body Armours" "Boots" "Gloves" "Helmets"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->wands !gear_unstyled
+	Rarity Normal Magic
+	Class == "Wands"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->foci !gear_unstyled
+	Rarity Normal Magic
+	Class == "Foci"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->shieldsar !gear_unstyled
+	Rarity Normal Magic
+	Class == "Tower Shields"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->shieldsarev !gear_unstyled
+	Rarity Normal Magic
+	Class == "Targes"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->shieldsares !gear_unstyled
+	Rarity Normal Magic
+	Class == "Crest Shields"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->sceptres !gear_unstyled
+	Rarity Normal Magic
+	Class == "Sceptres"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->staves !gear_unstyled
+	Rarity Normal Magic
+	Class == "Staves"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->bows !gear_unstyled
+	Rarity Normal Magic
+	Class == "Bows"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->quivers !gear_unstyled
+	Rarity Normal Magic
+	Class == "Quivers"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->crossbows !gear_unstyled
+	Rarity Normal Magic
+	Class == "Crossbows"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->spears !gear_unstyled
+	Rarity Normal Magic
+	Class == "Spears"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->bucklers !gear_unstyled
+	Rarity Normal Magic
+	Class == "Bucklers"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->onehandmaces !gear_unstyled
+	Rarity Normal Magic
+	Class == "One Hand Maces"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->twohandmaces !gear_unstyled
+	Rarity Normal Magic
+	Class == "Two Hand Maces"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->talismans !gear_unstyled
+	Rarity Normal Magic
+	Class == "Talismans"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->quarterstaves !gear_unstyled
+	Rarity Normal Magic
+	Class == "Quarterstaves"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->onehandswords !gear_unstyled
+	Rarity Normal Magic
+	Class == "One Hand Swords"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->twohandswords !gear_unstyled
+	Rarity Normal Magic
+	Class == "Two Hand Swords"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->daggers !gear_unstyled
+	Rarity Normal Magic
+	Class == "Daggers"
+
+Show # %D3 $type->leveling->normalmagic->weapons $tier->traps !gear_unstyled
+	Rarity Normal Magic
+	Class == "Traps"
+
+Show # %D2 $type->leveling->magic->remaining $tier->rest !gear_vendor
+	Rarity Magic
+	Class == "Amulets" "Belts" "Body Armours" "Boots" "Bows" "Bucklers" "Crest Shields" "Crossbows" "Daggers" "Foci" "Gloves" "Helmets" "One Hand Maces" "One Hand Swords" "Quarterstaves" "Quivers" "Rings" "Sceptres" "Spears" "Staves" "Talismans" "Targes" "Tower Shields" "Traps" "Two Hand Maces" "Two Hand Swords" "Wands"
+	AreaLevel >= 24
+	AreaLevel <= 64
+	SetFontSize 30
+	SetBorderColor 0 0 0 0
+	SetBackgroundColor 20 20 0 180
+
+Show # %D4 $type->leveling->magic->remaining $tier->act2 !gear_vendor
+	Rarity Magic
+	Class == "Amulets" "Belts" "Body Armours" "Boots" "Bows" "Bucklers" "Crest Shields" "Crossbows" "Daggers" "Foci" "Gloves" "Helmets" "One Hand Maces" "One Hand Swords" "Quarterstaves" "Quivers" "Rings" "Sceptres" "Spears" "Staves" "Talismans" "Targes" "Tower Shields" "Traps" "Two Hand Maces" "Two Hand Swords" "Wands"
+	AreaLevel >= 16
+	AreaLevel <= 24
+	SetFontSize 30
+	SetBorderColor 0 0 0 0
+	SetBackgroundColor 20 20 0 180
+
+Show # %D4 $type->leveling->magic->remaining $tier->act1 !gear_vendor
+	Rarity Magic
+	Class == "Amulets" "Belts" "Body Armours" "Boots" "Bows" "Bucklers" "Crest Shields" "Crossbows" "Daggers" "Foci" "Gloves" "Helmets" "One Hand Maces" "One Hand Swords" "Quarterstaves" "Quivers" "Rings" "Sceptres" "Spears" "Staves" "Talismans" "Targes" "Tower Shields" "Traps" "Two Hand Maces" "Two Hand Swords" "Wands"
+	AreaLevel >= 3
+	AreaLevel <= 16
+	SetFontSize 30
+	SetBorderColor 0 0 0 0
+	SetBackgroundColor 20 20 0 180
