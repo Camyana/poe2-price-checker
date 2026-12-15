@@ -1,0 +1,17 @@
+Item Class: Jewels
+Rarity: Rare
+Hypnotic Stone
+Sapphire
+--------
+Item Level: 81
+--------
+{ Prefix Modifier "Iconic" (Tier: 1) — Aura }
+22(16-24)% increased Presence Area of Effect
+{ Prefix Modifier "Shimmering" (Tier: 1) — Energy Shield }
+14(12-18)% increased maximum Energy Shield
+{ Suffix Modifier "of Energy" (Tier: 1) — Mana }
+11(8-12)% increased Mana Regeneration Rate
+{ Suffix Modifier "of Enchanting" (Tier: 1) — Caster, Speed }
+3(2-4)% increased Cast Speed
+--------
+Place into an allocated Jewel Socket on the Passive Skill Tree. Right click to remove from the Socket.

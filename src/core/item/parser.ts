@@ -107,13 +107,26 @@ function parseRarity(value: string): Rarity {
 
 /** Mod source named by an advanced-copy header like "{ Implicit Modifier }". */
 export function sourceFromHeader(header: string): ModSource | undefined {
-  if (/implicit modifier/i.test(header)) return 'implicit';
-  if (/fractured/i.test(header)) return 'fractured';
-  if (/desecrated/i.test(header)) return 'desecrated';
-  if (/crafted/i.test(header)) return 'crafted';
-  if (/enchant/i.test(header)) return 'enchant';
-  if (/(prefix|suffix|unique) modifier/i.test(header)) return 'explicit';
+  const kind = headerKind(header);
+  if (/implicit modifier/i.test(kind)) return 'implicit';
+  if (/fractured/i.test(kind)) return 'fractured';
+  if (/desecrated/i.test(kind)) return 'desecrated';
+  if (/crafted/i.test(kind)) return 'crafted';
+  if (/enchant/i.test(kind)) return 'enchant';
+  if (/(prefix|suffix|unique) modifier/i.test(kind)) return 'explicit';
   return undefined;
+}
+
+/**
+ * The words of a header that say what kind of mod it is: "Desecrated Prefix
+ * Modifier" out of `{ Desecrated Prefix Modifier "Amanamu's" (Tier: 2) — Life }`.
+ * The affix name and tag list after them can hold the same words: the jewel
+ * cast speed suffix is "of Enchanting", +# to Level of all Spell Skills is
+ * "of the Enchanter" and the quiver bow damage prefix is "Trenchant", and none
+ * of them is an enchant.
+ */
+function headerKind(header: string): string {
+  return (header.replace(/^\{\s*/, '').split(/["(—–}]/, 1)[0] ?? '').trim();
 }
 
 export function parseModLine(line: string): ItemMod {

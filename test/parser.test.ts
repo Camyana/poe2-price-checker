@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ItemParseError, extractNumbers, parseItem, parseModLine } from '../src/core/item/parser';
+import { ItemParseError, extractNumbers, parseItem, parseModLine, sourceFromHeader } from '../src/core/item/parser';
 import { fixture } from './helpers';
 
 describe('parseItem', () => {
@@ -90,6 +90,19 @@ describe('parseItem', () => {
     ]);
   });
 
+  // Real Ctrl+Alt+C text (2026-12-15). The cast speed suffix is named
+  // "of Enchanting", which once made it read as an enchant.
+  it('keeps a suffix explicit when its affix name holds an enchant word', () => {
+    const item = parseItem(fixture('items/rare-jewel-advanced.txt'));
+    expect(item).toMatchObject({ itemClass: 'Jewels', rarity: 'Rare', baseType: 'Sapphire', itemLevel: 81 });
+    expect(item.mods.filter((m) => m.labelled).map((m) => [m.text, m.source])).toEqual([
+      ['22% increased Presence Area of Effect', 'explicit'],
+      ['14% increased maximum Energy Shield', 'explicit'],
+      ['11% increased Mana Regeneration Rate', 'explicit'],
+      ['3% increased Cast Speed', 'explicit'],
+    ]);
+  });
+
   it('drops the note from unique lines and marks only modifier lines as labelled', () => {
     const item = parseItem(fixture('items/unique-belt-advanced.txt'));
     expect(item.mods.map((m) => m.text)).toContain('Defend with 200% of Armour');
@@ -129,5 +142,14 @@ describe('helpers', () => {
 
   it('marks skill grants', () => {
     expect(parseModLine('Grants Skill: Level 15 Spark').source).toBe('skill');
+  });
+
+  it('reads the mod kind from the header words, not the affix name or tags', () => {
+    expect(sourceFromHeader('{ Suffix Modifier "of Enchanting" (Tier: 1) — Caster, Speed }')).toBe('explicit');
+    expect(sourceFromHeader('{ Suffix Modifier "of the Enchanter" (Tier: 2) — Caster, Gem }')).toBe('explicit');
+    expect(sourceFromHeader('{ Prefix Modifier "Trenchant" (Tier: 4) — Damage }')).toBe('explicit');
+    expect(sourceFromHeader('{ Desecrated Prefix Modifier "Amanamu\'s" — Life }')).toBe('desecrated');
+    expect(sourceFromHeader('{ Implicit Modifier — Energy Shield }')).toBe('implicit');
+    expect(sourceFromHeader('{ Unique Modifier }')).toBe('explicit');
   });
 });

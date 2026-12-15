@@ -127,3 +127,17 @@ describe('unique lines tagged "Unscalable Value" (Goregirdle, real item text)', 
     expect(unmatched).toEqual([]);
   });
 });
+
+describe('advanced copy of a rare jewel (real item text)', () => {
+  const item = parseItem(fixture('items/rare-jewel-advanced.txt'));
+  const drafts = statDrafts(item, live, { minPercent: 90, enableByDefault: true, preferPseudo: true });
+
+  // The suffix is named "of Enchanting": it once searched the enchant stat and found nothing.
+  it('searches cast speed as an explicit mod', () => {
+    expect(drafts.find((d) => d.label === '3% increased Cast Speed')).toMatchObject({
+      id: 'explicit.stat_2891184298',
+      source: 'explicit',
+    });
+    expect(drafts.some((d) => d.id.startsWith('enchant.'))).toBe(false);
+  });
+});
