@@ -436,19 +436,25 @@ test('prices: re-tier currency by today\'s prices', async () => {
   await expect(page.locator('.tiers-head h1')).toHaveText('Currency');
 });
 
-test('prices: tier prices S to E, in ex, chaos or div, shared with the Currency tab', async () => {
+test('prices: tier prices S to D and a Hide tier, in ex, chaos or div, shared with the Currency tab', async () => {
   test.skip(!!realFilter, 'Assertions target the bundled fixture.');
   const page = await openSimple(join(fixtures, 'currency-tiers.filter'));
   await page.locator('.s-rail-btn[data-page="prices"]').click();
   const tile = (k: string) => page.locator(`.s-tierprice[data-tier="${k}"]`);
   const amount = (k: string) => page.locator(`.s-tierprice-amount[data-tier="${k}"]`);
-  await expect(page.locator('#s-tierprices .s-tierprice')).toHaveCount(6);
-  // Defaults: S 1 div (shown in ex too), E no minimum.
+  // S to E, then Hide. E has no price of its own: it takes what is cheaper than D.
+  await expect(page.locator('#s-tierprices .s-tierprice')).toHaveCount(7);
+  await expect(page.locator('#s-tierprices .s-tierprice').last()).toHaveAttribute('data-tier', 'hide');
+  await expect(amount('e')).toHaveCount(0);
+  await expect(tile('e')).toContainText('Below D');
+  // Defaults: S 1 div (shown in ex too), Hide at 0 hides nothing.
   await expect(amount('s')).toHaveValue('1');
   await expect(tile('s').locator('.s-seg-btn.active')).toHaveText('div');
   await expect(tile('s').locator('.s-tierprice-kicker')).toHaveText(/^≈ [\d,]+ ex · \d+ items?$/);
-  await expect(tile('e').locator('.s-tierprice-kicker')).toHaveText(/^No minimum · \d+ items?$/);
-  await expect(page.locator('#s-tierprice-hide')).toContainText('nothing is hidden');
+  await expect(tile('e').locator('.s-tierprice-kicker')).toHaveText(/^\d+ items?$/);
+  await expect(amount('hide')).toHaveValue('0');
+  await expect(tile('hide').locator('.s-tierprice-kicker')).toHaveText('0: hide nothing');
+  await expect(tile('hide')).not.toHaveClass(/\bon\b/);
   const before = Number(await page.locator('#s-price-count').textContent());
   const sBefore = Number((await tile('s').locator('.s-tierprice-kicker').textContent())!.match(/(\d+) items?$/)![1]);
 
@@ -471,10 +477,25 @@ test('prices: tier prices S to E, in ex, chaos or div, shared with the Currency 
   await amount('a').press('Enter');
   await expect(tile('a')).not.toHaveClass(/bad/);
 
-  // An E minimum hides what is cheaper.
-  await amount('e').fill('0.1');
-  await amount('e').press('Enter');
-  await expect(page.locator('#s-tierprice-hide')).toHaveText(/^Cheaper than E: hidden · \d+ items?$/);
+  // The Hide tier hides what is cheaper than its price.
+  const eBefore = Number((await tile('e').locator('.s-tierprice-kicker').textContent())!.match(/(\d+) items?$/)![1]);
+  await amount('hide').fill('0.1');
+  await amount('hide').press('Enter');
+  await expect(tile('hide')).toHaveClass(/\bon\b/);
+  await expect(tile('hide').locator('.s-tierprice-kicker')).toHaveText(/^Hidden · \d+ items?$/);
+  const hidden = Number((await tile('hide').locator('.s-tierprice-kicker').textContent())!.match(/(\d+) items?$/)![1]);
+  expect(hidden).toBeGreaterThan(0);
+  await expect(tile('e').locator('.s-tierprice-kicker')).toHaveText(`${eBefore - hidden} item${eBefore - hidden === 1 ? '' : 's'}`);
+  // Hiding at D's price or more leaves nothing for E.
+  await amount('hide').fill('0.25');
+  await amount('hide').press('Enter');
+  await expect(tile('e')).toHaveClass(/bad/);
+  await expect(tile('e').locator('.s-tierprice-kicker')).toHaveText('Nothing lands here');
+  await amount('hide').fill('0.1');
+  await amount('hide').press('Enter');
+  await expect(tile('e')).not.toHaveClass(/bad/);
+  await page.locator('#s-tierprices').scrollIntoViewIfNeeded();
+  await shot(page, 'simple-tier-prices-hide');
 
   // The Currency tab has the same prices.
   await page.locator('#s-price-all').click();
@@ -484,11 +505,16 @@ test('prices: tier prices S to E, in ex, chaos or div, shared with the Currency 
   await page.locator('#mode-toggle').click();
   await expect(page.locator('body')).toHaveClass(/mode-simple/);
 
+  // Update moves cheap items into their list's Hide rule.
+  await page.locator('#s-price-update').click();
+  await expect(page.locator('#status')).toContainText(/re-tiered by price, \d+ of them hidden\./);
+  await page.keyboard.press('Control+z');
+
   // Reset brings the defaults back.
   await page.locator('#s-tierprice-reset').click();
   await expect(amount('s')).toHaveValue('1');
   await expect(tile('s').locator('.s-seg-btn.active')).toHaveText('div');
-  await expect(amount('e')).toHaveValue('0');
+  await expect(amount('hide')).toHaveValue('0');
   await expect(page.locator('#s-price-count')).toHaveText(String(before));
 });
 

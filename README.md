@@ -128,7 +128,9 @@ filter at that level, `src/core/filter/loot-preview.ts`), **Class** (class
 tiles with the game's class portraits, loaded from the PoE2 wiki; gear under
 "My gear"), **Chase** (chase bases, below), **Items** (search, then click the look you want: S to E or Hide),
 **Prices** (one button re-tiers currency by poe.ninja prices, and the price
-each tier S to E needs, in ex, chaos or div, shared with the Currency tab) and **Sounds**
+each tier S to D needs, in ex, chaos or div; E takes what is cheaper than D,
+and a Hide tier hides what is cheaper than its price; shared with the
+Currency tab, where Hide's price is E's minimum) and **Sounds**
 (one alert sound per tier, spoken names on or off). **Advanced** at the top
 right opens the full editor below on the same filter, and **Simple** goes
 back; the app remembers which you used last. The pencil by the filter's name

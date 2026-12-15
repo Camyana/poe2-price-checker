@@ -21,6 +21,7 @@ import {
   categories,
   categoryKey,
   categoryLabel,
+  classItem,
   CLASSES,
   currentBuild,
   currentStrictness,
@@ -31,9 +32,11 @@ import {
   isBuildRule,
   isCurrencyLike,
   isHiddenTier,
+  listedItems,
   moveToTier,
   OFFHANDS,
   PARENT_TIERS,
+  parentTierOf,
   placeItem,
   PRICE_UNITS,
   readBuild,
@@ -414,7 +417,7 @@ function ground(style: FilterStyle, name: string, visibility: 'Show' | 'Minimal'
 
 /** The name and look a rule stands for, to show it as one drop. */
 function ruleSample(block: FilterBlock): { name: string; style: FilterStyle } {
-  const named = baseTypes(block)[0];
+  const named = listedItems(block)[0];
   const cls = block.lines.find((l) => l.keyword === 'Class')?.values[0];
   const rarity = block.lines.find((l) => l.keyword === 'Rarity')?.values.at(-1);
   const name = named ?? ([rarity, cls].filter(Boolean).join(' ') || tierLabel(block));
@@ -936,17 +939,15 @@ function suggestions(host: SimpleHost, doc: FilterDocument): string[] {
   for (const group of host.groups()) {
     for (const block of group.rules) {
       if (!block.enabled) continue;
-      for (const name of baseTypes(block)) if (!out.includes(name)) out.push(name);
+      for (const name of listedItems(block)) if (!out.includes(name)) out.push(name);
       if (out.length >= 12) return out;
     }
   }
   return out;
 }
 
-const parentLetter = (block: FilterBlock): string | undefined => {
-  const t = block.tier?.toLowerCase();
-  return t && (PARENT_TIERS as readonly string[]).includes(t) ? t.toUpperCase() : undefined;
-};
+/** The rule's S..E tier, from its $tier tag or its style ("!apex_stier" on the logbook rule). */
+const parentLetter = (block: FilterBlock): string | undefined => parentTierOf(block)?.toUpperCase();
 
 interface LookOption {
   key: string;
@@ -960,7 +961,7 @@ interface LookOption {
 }
 
 /** The looks an item can take: its list's tiers (S to E, then Hide), or the list's rules. */
-function lookOptions(doc: FilterDocument, listKey: string): LookOption[] {
+function lookOptions(doc: FilterDocument, listKey: string, name: string): LookOption[] {
   const list: ValueList | undefined = valueLists(doc).get(listKey);
   if (list) {
     const out: LookOption[] = [];
@@ -974,7 +975,8 @@ function lookOptions(doc: FilterDocument, listKey: string): LookOption[] {
   }
   const cat = categories(doc).find((c) => c.key === listKey);
   return (cat?.tiers ?? [])
-    .filter((b) => b.enabled && canReceive(b))
+    // A switched-off rule by the item's own class (logbooks) stays on offer, to move it back.
+    .filter((b) => (b.enabled || classItem(b) === name) && canReceive(b, name))
     .slice(0, 10)
     .map((b) => ({ key: String(b.id), block: b, label: b.visibility === 'Hide' ? 'Hide' : tierLabel(b), hide: b.visibility === 'Hide', visible: b.visibility !== 'Hide' }));
 }
@@ -983,7 +985,7 @@ function itemDetail(host: SimpleHost, doc: FilterDocument, name: string): HTMLEl
   const placement = placeItem(doc, name);
   const shown = placement.block;
   const listKey = shown ? categoryKey(shown) : host.guessList(name);
-  const options = listKey ? lookOptions(doc, listKey) : [];
+  const options = listKey ? lookOptions(doc, listKey, name) : [];
   const listed = new Set(blocksListing(doc, name));
   // The tier it sits in: a letter tier naming it (even one the loot level switched off), else its rule.
   const current = options.find((o) => !o.hide && listed.has(o.block)) ?? options.find((o) => o.block === shown) ?? options.find((o) => o.hide && listed.has(o.block));
@@ -1131,6 +1133,12 @@ function redrawKeepingFocus(host: SimpleHost): void {
  * div), shared with the Currency tab. Each tier shows how many exchange items
  * are worth that much today; items cheaper than E go to the Hide rule.
  */
+/**
+ * The price an item needs for each tier S to D (an amount of ex, chaos or
+ * div), shared with the Currency tab. E takes what is cheaper than D, and the
+ * Hide tier what is cheaper still (E's minimum in the shared prices; 0 hides
+ * nothing). Each tier shows how many exchange items are worth that much today.
+ */
 function tierPricesCard(host: SimpleHost, data: MarketData): HTMLElement {
   const prices = tierPrices();
   const thresholds = tierThresholds(prices, data);
@@ -1142,31 +1150,31 @@ function tierPricesCard(host: SimpleHost, data: MarketData): HTMLElement {
       counts.set(t, (counts.get(t) ?? 0) + 1);
     }
   }
+  const count = (k: ParentTier | 'hide') => (thresholds ? plural(counts.get(k) ?? 0, 'item') : '');
 
-  const grid = h('div', { class: 's-tierprices', id: 's-tierprices' });
-  for (const k of PARENT_TIERS) {
-    const price = prices[k];
-    const letter = k.toUpperCase();
+  /** Amount and currency for a tier's price; `tier` is whose price it writes (Hide writes E's minimum). */
+  const priceInput = (key: string, tier: ParentTier, label: string) => {
+    const price = prices[tier];
     const input = h('input', {
       type: 'number',
       min: '0',
       step: 'any',
       class: 's-tierprice-amount',
-      'data-tier': k,
-      'data-tp-focus': `amount-${k}`,
-      'aria-label': `${letter} tier: at least`,
+      'data-tier': key,
+      'data-tp-focus': `amount-${key}`,
+      'aria-label': label,
       value: priceAmount(price.amount),
     }) as HTMLInputElement;
     input.addEventListener('change', () => {
       const v = Number(input.value);
       if (input.value.trim() === '' || !(v >= 0)) {
-        input.value = priceAmount(tierPrices()[k].amount);
+        input.value = priceAmount(tierPrices()[tier].amount);
         return;
       }
-      setTierPrice(k, { amount: v, unit: tierPrices()[k].unit });
+      setTierPrice(tier, { amount: v, unit: tierPrices()[tier].unit });
       redrawKeepingFocus(host);
     });
-    const units = h('div', { class: 's-seg s-seg-sm', role: 'group', 'aria-label': `${letter} tier currency` });
+    const units = h('div', { class: 's-seg s-seg-sm', role: 'group', 'aria-label': `${label}: currency` });
     for (const u of PRICE_UNITS) {
       units.append(
         h(
@@ -1174,11 +1182,11 @@ function tierPricesCard(host: SimpleHost, data: MarketData): HTMLElement {
           {
             class: `s-seg-btn${u.unit === price.unit ? ' active' : ''}`,
             'data-unit': u.unit,
-            'data-tp-focus': `unit-${k}-${u.unit}`,
+            'data-tp-focus': `unit-${key}-${u.unit}`,
             'aria-pressed': u.unit === price.unit ? 'true' : 'false',
             onclick: () => {
-              if (tierPrices()[k].unit === u.unit) return;
-              setTierPrice(k, { amount: tierPrices()[k].amount, unit: u.unit });
+              if (tierPrices()[tier].unit === u.unit) return;
+              setTierPrice(tier, { amount: tierPrices()[tier].amount, unit: u.unit });
               redrawKeepingFocus(host);
             },
           },
@@ -1188,43 +1196,75 @@ function tierPricesCard(host: SimpleHost, data: MarketData): HTMLElement {
     }
     const per = exaltedPer(price.unit, data);
     const inEx = price.unit !== 'exalted' && per !== undefined && price.amount > 0 ? `≈ ${formatExalted(price.amount * per)} ex` : '';
-    const n = counts.get(k) ?? 0;
+    return { input, units, inEx };
+  };
+
+  const tile = (key: string, cls: string, badge: HTMLElement, row: HTMLElement, kicker: string, title: string, bad = false) =>
+    h(
+      'div',
+      { class: `s-tierprice ${cls}${bad ? ' bad' : ''}`, 'data-tier': key, title },
+      badge,
+      h('div', { class: 's-tierprice-body' }, row, h('div', { class: 's-kicker s-tierprice-kicker' }, kicker || ' ')),
+    );
+
+  const grid = h('div', { class: 's-tierprices', id: 's-tierprices' });
+  for (const k of PARENT_TIERS) {
+    const letter = k.toUpperCase();
     const bad = unreachable.has(k);
-    const kicker = bad
-      ? 'Nothing lands here'
-      : [k === 'e' && price.amount === 0 ? 'No minimum' : inEx, thresholds ? plural(n, 'item') : ''].filter(Boolean).join(' · ');
-    grid.append(
-      h(
-        'div',
-        {
-          class: `s-tierprice tier-${k}${bad ? ' bad' : ''}`,
-          'data-tier': k,
-          title: bad
-            ? `A tier above ${letter} needs no more${k === 'e' ? '' : ', or E needs as much'}.`
-            : `${plural(n, 'exchange item')} worth this much today`,
-        },
-        h('span', { class: 'tier-letter' }, letter),
-        h(
-          'div',
-          { class: 's-tierprice-body' },
-          h('div', { class: 's-tierprice-input' }, h('span', { class: 's-tierprice-ge' }, '≥'), input, units),
-          h('div', { class: 's-kicker s-tierprice-kicker' }, kicker || ' '),
+    const badge = h('span', { class: 'tier-letter' }, letter);
+    if (k === 'e') {
+      // E has no price of its own: whatever is cheaper than D and not hidden.
+      grid.append(
+        tile(
+          k,
+          'tier-e',
+          badge,
+          h('div', { class: 's-tierprice-input' }, h('span', { class: 's-tierprice-rest' }, 'Below D')),
+          bad ? 'Nothing lands here' : count('e'),
+          bad ? 'The Hide price is as high as D\'s, so nothing is left for E.' : `Everything cheaper than D${prices.e.amount > 0 ? ' that isn\'t hidden' : ''}`,
+          bad,
         ),
+      );
+      continue;
+    }
+    const { input, units, inEx } = priceInput(k, k, `${letter} tier: at least`);
+    grid.append(
+      tile(
+        k,
+        `tier-${k}`,
+        badge,
+        h('div', { class: 's-tierprice-input' }, h('span', { class: 's-tierprice-ge' }, '≥'), input, units),
+        bad ? 'Nothing lands here' : [inEx, count(k)].filter(Boolean).join(' · '),
+        bad ? `A tier above ${letter} needs no more, or Hide needs as much.` : `${plural(counts.get(k) ?? 0, 'exchange item')} worth this much today`,
+        bad,
       ),
     );
   }
+  // Hide: items cheaper than this go to their list's Hide rule (and come back when their price rises).
+  const hide = priceInput('hide', 'e', 'Hide: cheaper than');
+  const hiding = prices.e.amount > 0;
+  grid.append(
+    tile(
+      'hide',
+      `s-tierprice-hidetier${hiding ? ' on' : ''}`,
+      h('span', { class: 's-hide-badge' }, icon('eyeOff', 17)),
+      h('div', { class: 's-tierprice-input' }, h('span', { class: 's-tierprice-ge s-tierprice-hide-label' }, 'Hide <'), hide.input, hide.units),
+      hiding ? ['Hidden', hide.inEx, count('hide')].filter(Boolean).join(' · ') : '0: hide nothing',
+      'Items worth less than this are hidden, and come back when their price rises. 0 hides nothing.',
+    ),
+  );
 
-  const hidden = counts.get('hide') ?? 0;
-  const floor = prices.e.amount > 0
-    ? h('div', { class: 's-tierprice-hide', id: 's-tierprice-hide' }, icon('eyeOff', 16), `Cheaper than E: hidden${thresholds ? ` · ${plural(hidden, 'item')}` : ''}`)
-    : h('div', { class: 's-tierprice-hide', id: 's-tierprice-hide' }, icon('eye', 16), 'E has no minimum, so nothing is hidden by price');
   const unitShort = (unit: string) => PRICE_UNITS.find((u) => u.unit === unit)!.short;
+  const defaults = [
+    ...(['s', 'a', 'b', 'c', 'd'] as const).map((k) => `${k.toUpperCase()} ${priceAmount(DEFAULT_TIER_PRICES[k].amount)} ${unitShort(DEFAULT_TIER_PRICES[k].unit)}`),
+    DEFAULT_TIER_PRICES.e.amount > 0 ? `Hide below ${priceAmount(DEFAULT_TIER_PRICES.e.amount)} ${unitShort(DEFAULT_TIER_PRICES.e.unit)}` : 'nothing hidden',
+  ];
   const reset = h(
     'button',
     {
       class: 'btn ghost',
       id: 's-tierprice-reset',
-      title: `Back to ${PARENT_TIERS.map((k) => `${k.toUpperCase()} ${priceAmount(DEFAULT_TIER_PRICES[k].amount)} ${unitShort(DEFAULT_TIER_PRICES[k].unit)}`).join(', ')}`,
+      title: `Back to ${defaults.join(', ')}`,
       onclick: () => {
         resetTierPrices();
         host.currency.rerender();
@@ -1233,7 +1273,7 @@ function tierPricesCard(host: SimpleHost, data: MarketData): HTMLElement {
     icon('refresh', 15),
     'Reset',
   );
-  return card(h('div', { class: 's-tierprices-head' }, h('div', { class: 's-sub' }, 'Tier prices'), reset), grid, floor);
+  return card(h('div', { class: 's-tierprices-head' }, h('div', { class: 's-sub' }, 'Tier prices'), reset), grid);
 }
 
 // ---------------------------------------------------------------------------

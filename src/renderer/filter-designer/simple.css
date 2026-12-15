@@ -479,8 +479,14 @@ input[type='number'].s-tierprice-amount { width: 74px; padding: 6px 8px; border-
 .s-tierprice-kicker { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .s-tierprice.bad { border-color: var(--danger); }
 .s-tierprice.bad .s-tierprice-kicker { color: var(--danger); }
-.s-tierprice-hide { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--muted); font-size: 13px; }
-.s-tierprice-hide .ico { color: var(--gold); }
+.s-tierprice-rest { color: var(--muted); font-size: 13px; padding: 7px 0; }
+.s-hide-badge {
+  display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06); color: var(--muted); border: 1px dashed rgba(255, 255, 255, 0.2);
+}
+.s-tierprice-hidetier.on .s-hide-badge { background: rgba(255, 122, 102, 0.14); color: var(--danger); border-color: rgba(255, 122, 102, 0.45); border-style: solid; }
+.s-tierprice-hidetier.on .s-tierprice-kicker { color: var(--danger); }
+.s-tierprice-hide-label { font-size: 13px; white-space: nowrap; }
 
 /* Chase bases page and wizard step: the page or step names it already. */
 .s-chase .ch-title { display: none; }
