@@ -31,6 +31,10 @@ export class OverlayWindow {
   private readonly hiddenListeners: (() => void)[] = [];
   /** Height the page last asked for, in CSS pixels. */
   private contentHeight?: number;
+  /** How much wider than the panel the page last asked to be (the Min and Max column), in CSS pixels. */
+  private sideWidth = 0;
+  /** Whether clicks currently go through the see-through strip to the game. */
+  private passingThrough = false;
   /** Where the overlay was opened, so a resize keeps it on the same spot. */
   private anchor?: { cursor: { x: number; y: number }; display: Rect; workArea: Rect };
   /** True while a number field has the keyboard (the window is focusable then). */
@@ -46,10 +50,14 @@ export class OverlayWindow {
     private readonly onVisibilityChange: (visible: boolean) => void,
     private readonly watchCursor = true,
   ) {
-    ipcMain.on(IPC.resize, (event, height: unknown) => {
+    ipcMain.on(IPC.resize, (event, height: unknown, sideWidth: unknown) => {
       if (event.sender !== this.win?.webContents) return;
       if (typeof height !== 'number' || !Number.isFinite(height) || height <= 0) return;
-      this.fitHeight(height);
+      const side = typeof sideWidth === 'number' && Number.isFinite(sideWidth) && sideWidth > 0 ? sideWidth : 0;
+      this.fitContent(height, side);
+    });
+    ipcMain.on(IPC.passThrough, (event, on: unknown) => {
+      if (event.sender === this.win?.webContents) this.passThrough(on === true);
     });
     ipcMain.on(IPC.wantKeyboard, (event) => {
       if (event.sender === this.win?.webContents) this.lendKeyboard();
@@ -120,18 +128,33 @@ export class OverlayWindow {
     const win = this.ensure();
     if (!this.anchor) return;
     const { cursor, display, workArea } = this.anchor;
-    const next = overlayBounds(this.options, display, workArea, cursor, this.contentHeight);
+    const next = overlayBounds(this.options, display, workArea, cursor, this.contentHeight, this.sideWidth);
     const now = win.getBounds();
     if (now.x !== next.x || now.y !== next.y || now.width !== next.width || now.height !== next.height) {
       win.setBounds(next);
     }
   }
 
-  private fitHeight(height: number): void {
+  private fitContent(height: number, sideWidth: number): void {
     const next = Math.round(height);
-    if (next === this.contentHeight) return;
+    const side = Math.round(sideWidth);
+    if (next === this.contentHeight && side === this.sideWidth) return;
     this.contentHeight = next;
+    this.sideWidth = side;
     this.applyBounds();
+  }
+
+  /**
+   * The window is wider than its panel while the Min and Max column shows;
+   * the strip above and below that column is see-through, and the page asks
+   * for clicks there to reach the game. `forward` keeps mouse moves coming,
+   * so the page can take clicks back when the cursor returns to the panel.
+   */
+  private passThrough(on: boolean): void {
+    const win = this.win;
+    if (!win || win.isDestroyed() || on === this.passingThrough) return;
+    this.passingThrough = on;
+    win.setIgnoreMouseEvents(on, { forward: true });
   }
 
   /** Shows the overlay (docked or beside the cursor) without stealing focus. */
@@ -156,6 +179,7 @@ export class OverlayWindow {
     const wasTyping = this.typing;
     this.typing = false;
     this.stopCursorWatch();
+    this.passThrough(false);
     // Also closes one that's waiting for the game to come back to the front.
     // Hiding the window while it has focus gives focus back to the game.
     if (win && overlayGate.hide(win)) {

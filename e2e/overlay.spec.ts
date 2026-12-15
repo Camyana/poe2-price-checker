@@ -90,7 +90,9 @@ test('prices a rare item with stat filters and re-searches after edits', async (
   await expect(page.locator('.est-fig.cheapest .price')).toHaveText('4 ex');
   await expect(page.locator('.est-fig.expected .price')).toHaveText('5 ex');
   await expect(page.locator('.est-sub')).toContainText('Range: 4–7 ex');
-  await expect(page.locator('.est-rel b')).toHaveText('Medium');
+  // 42 listed, but the 5th cheapest asks 2.25× the cheapest.
+  await expect(page.locator('.est-rel b')).toHaveText('Moderate');
+  await expect(page.locator('.est-score')).toHaveText('65');
   await expect(page.locator('.listing')).toHaveCount(5);
   await expect(page.locator('.results-count')).toHaveText('5/42');
   // Each tooltip line is a filter: item level, 6 mods, the any-element damage
@@ -103,7 +105,8 @@ test('prices a rare item with stat filters and re-searches after edits', async (
   await expect(page.locator('.tt-more')).toHaveText('Show 5 more totals');
   await expect(page.locator('.tt-totals .tt-line:visible')).toHaveText([/Total Elemental Resistance: 67/, /Total maximum Life: 82/]);
   await expect(page.locator('.listing .presence.online')).toHaveCount(4);
-  await expect(page.locator('.spread rect')).toHaveCount(5);
+  // Just the estimate's figures: no chart of the listings.
+  await expect(page.locator('.estimate .spread')).toHaveCount(0);
   await snapshot(page, 'rare-ring');
   await page.locator('.tt-more').click();
   await expect(page.locator('.tt-totals .tt-line:visible')).toHaveCount(7);

@@ -12,7 +12,7 @@ import type {
   StatGroupDraft,
   Toggle,
 } from '../core/pricing/types';
-import type { ValueEstimate } from '../core/pricing/estimate';
+import { reliabilityLevel, type ValueEstimate } from '../core/pricing/estimate';
 import { clampStatCount, defaultStatCount, matchUnits } from '../core/pricing/stat-count';
 import { minPercentFor, propertyMin, statBounds } from '../core/pricing/bounds';
 import type { ListedItem, ListedModKind, Versus } from '../core/pricing/listed-item';
@@ -450,7 +450,7 @@ interface LineOptions {
   onToggle?: (on: boolean) => void;
   /** The tier (P1, S3...) or roll (90%) in the left gutter. */
   gutter?: { text: string; cls: string; title?: string };
-  /** Min and max, shown at the right while the filter is on. minOnly: no Max. */
+  /** Min and max, in the column beside the card; greyed out and disabled while the filter is off. minOnly: no Max. */
   range?: { min?: number; max?: number; minOnly?: boolean; set: (r: Range) => void };
   /** Hover text for the line. */
   title?: string;
@@ -460,8 +460,9 @@ interface LineOptions {
 
 /**
  * One tooltip line. Selectable lines are highlighted while their filter is
- * on, like the game's own search highlight, and show their Min and Max.
- * Each switch sends a bubbling "change" so the match count can follow.
+ * on, like the game's own search highlight, and their Min and Max can be
+ * edited only then. Each switch sends a bubbling "change" so the match count
+ * can follow.
  */
 function ttLine(o: LineOptions): HTMLElement {
   const row = el('div', { class: `tt-line tone-${o.tone}` });
@@ -486,6 +487,7 @@ function ttLine(o: LineOptions): HTMLElement {
     const show = (on: boolean) => {
       row.classList.toggle('on', on);
       row.setAttribute('aria-checked', String(on));
+      for (const input of right.querySelectorAll('input')) input.disabled = !on;
     };
     show(!!o.on);
     row.addEventListener('click', (e) => {
@@ -708,7 +710,8 @@ function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
   if (!sections.length) body.append(el('div', { class: 'notice' }, 'No filters for this item type.'));
 
   const profiles = profileRow(draft);
-  return el('div', { class: 'card tooltip' }, body, profiles);
+  // "sided": Min and Max sit in a column beside the card, so the lines stay centred on it.
+  return el('div', { class: 'card tooltip sided' }, body, profiles);
 }
 
 /* ---------- Unidentified unique: which one is it? ---------- */
@@ -824,24 +827,15 @@ function profileRow(draft: SearchDraft): HTMLElement | null {
 
 /* ---------- Estimated value ---------- */
 
-/** Whether the estimate's details (median, count, spread) are open; kept across checks. */
-let estimateOpen = true;
-
 /**
  * The cheapest other listing and the expected sale price (the middle of the
- * 3 cheapest, none with fewer listed: see estimate.ts), with the range and
- * reliability; under them the median, count, the player's own ask and the spread.
+ * 3 cheapest, none with fewer listed: see estimate.ts), with the range, the
+ * reliability score and, when the player has one listed, their own ask.
  * The player's own listings (marked `own`) are left out of all but "Yours".
  */
 function renderEstimate(result: PriceResult): HTMLElement {
   const e: ValueEstimate | null | undefined = result.estimate;
-  const head = el('button', { class: 'est-head', type: 'button', 'aria-expanded': String(estimateOpen) }, 'Estimated Value', el('span', { class: 'chev' }));
-  const card = el('div', { class: `card estimate${estimateOpen ? ' open' : ''}` }, head);
-  head.addEventListener('click', () => {
-    estimateOpen = !estimateOpen;
-    card.classList.toggle('open', estimateOpen);
-    head.setAttribute('aria-expanded', String(estimateOpen));
-  });
+  const card = el('div', { class: 'card estimate' }, el('div', { class: 'est-head' }, 'Estimated Value'));
   if (!e) {
     card.append(el('div', { class: 'est-empty' }, result.total ? 'No priced listings to estimate from.' : 'Nothing listed to estimate from.'));
     return card;
@@ -851,6 +845,8 @@ function renderEstimate(result: PriceResult): HTMLElement {
   const expected = e.expected
     ? priceEl(e.expected, 'price est-big')
     : el('span', { class: 'est-big est-none' }, '?', el('small', {}, 'too few listed'));
+  const level = reliabilityLevel(e.score);
+  const yours = result.listings.find((l) => l.own);
   card.append(
     el(
       'div',
@@ -867,29 +863,16 @@ function renderEstimate(result: PriceResult): HTMLElement {
       'div',
       { class: 'est-sub' },
       el('span', {}, 'Range: ', rangeEl(e.low, e.high)),
-      el('span', { class: 'est-rel', title: e.why }, 'Reliability: ', el('b', { class: `rel-${e.reliability}` }, capitalise(e.reliability))),
+      el(
+        'span',
+        { class: 'est-rel', title: `${e.why} Reliability ${e.score} out of 100.` },
+        'Reliability: ',
+        el('b', { class: `rel-${level.toLowerCase().replace(' ', '-')}` }, level),
+        el('span', { class: 'est-score' }, String(e.score)),
+      ),
+      yours ? el('span', { class: 'est-yours', title: 'Your own listing: not counted in the estimate' }, 'Yours: ', priceEl(yours, 'price')) : null,
     ),
   );
-  const s = result.summary;
-  if (s) {
-    const shown = (which: 'min' | 'median'): Price => s.shown?.[which] ?? { amount: s[which], currency: s.currency };
-    const stat = (label: string, value: Node, title?: string) => el('div', { class: 'est-stat', ...(title ? { title } : {}) }, el('span', { class: 'est-label' }, label), value);
-    const yours = result.listings.find((l) => l.own);
-    card.append(
-      el(
-        'div',
-        { class: 'est-details' },
-        el(
-          'div',
-          { class: 'est-stats' },
-          stat('Median', priceEl(shown('median'), 'price est-median')),
-          stat('Listed', el('span', { class: 'est-count' }, String(result.total)), 'Other listings that match (yours left out)'),
-          yours ? stat('Yours', priceEl(yours, 'price est-yours'), 'Your own listing: not counted in the estimate') : null,
-        ),
-        spreadChart(result.listings.filter((l) => !l.own), s.currency),
-      ),
-    );
-  }
   return card;
 }
 
@@ -1123,7 +1106,8 @@ function showItemCard(row: HTMLElement, item: ListedItem): void {
   const gap = 6;
   const edge = 8;
   card.style.left = `${panel.left + 10}px`;
-  card.style.width = `${panel.width - 20}px`;
+  // Over the panel only, not the Min and Max column beside it.
+  card.style.width = `${panel.width - sideWidth() - 20}px`;
   document.body.append(card);
   const natural = card.offsetHeight;
   const above = box.top - panel.top - gap - edge;
@@ -1345,9 +1329,23 @@ function renderResult(result: PriceResult, item?: ItemSummary): void {
   content.replaceChildren(...nodes);
 }
 
+/**
+ * Whether the item's lines get the Min and Max column beside them, outside
+ * the panel (the window widens for it). Trade searches have it; bulk items
+ * don't. Before the result is in, magic, rare and unique items are known to be searched.
+ */
+function hasSideColumn(state: OverlayState): boolean {
+  if (state.status === 'result') return state.result.draft.kind === 'search';
+  if (state.status === 'idle') return false;
+  return ['Magic', 'Rare', 'Unique'].includes(state.item?.rarity ?? '');
+}
+
 function render(state: OverlayState): void {
   hideItemCard();
   const result = state.status === 'result' ? state.result : undefined;
+  panelEl.classList.toggle('with-side', hasSideColumn(state));
+  // The column may have gone, or main stopped passing clicks when it closed; the next mouse move decides again.
+  setPassThrough(false);
   renderHeader(state.item, result?.league);
   if (state.status === 'idle') {
     actions = {};
@@ -1360,6 +1358,14 @@ function render(state: OverlayState): void {
 /* ---------- Window size ---------- */
 
 let reportedHeight = 0;
+let reportedSide = 0;
+
+/** CSS pixels the Min and Max column adds beside the panel (its gap included), or 0 without one. */
+function sideWidth(): number {
+  if (!panelEl.classList.contains('with-side')) return 0;
+  const style = getComputedStyle(panelEl);
+  return (parseFloat(style.getPropertyValue('--side')) || 0) + (parseFloat(style.getPropertyValue('--side-gap')) || 0);
+}
 
 /**
  * Tells main how tall the window must be to show everything without
@@ -1373,11 +1379,38 @@ function fitWindow(): void {
   // A pixel spare: content heights are fractional (the price chart scales with
   // the width), and a window a fraction short shows a needless scrollbar.
   needed = Math.ceil(needed) + 1;
-  if (needed > 1 && needed !== reportedHeight) {
+  const side = Math.round(sideWidth());
+  if (needed > 1 && (needed !== reportedHeight || side !== reportedSide)) {
     reportedHeight = needed;
-    api.resize(needed);
+    reportedSide = side;
+    api.resize(needed, side);
   }
 }
+
+/*
+ * Beside the panel, above and below the Min and Max column, the window is
+ * see-through: clicks there go to the game. Main keeps sending mouse moves
+ * while they do, so the overlay takes clicks back when the cursor returns.
+ */
+let passingThrough = false;
+
+function overSeeThrough(x: number, y: number): boolean {
+  const side = sideWidth();
+  if (!side) return false;
+  const panel = panelEl.getBoundingClientRect();
+  if (x < panel.right - side) return false;
+  const column = content.querySelector('.tooltip.sided')?.getBoundingClientRect();
+  const inColumn = !!column && y >= column.top && y <= column.bottom;
+  return !inColumn;
+}
+
+function setPassThrough(on: boolean): void {
+  if (on === passingThrough) return;
+  passingThrough = on;
+  api.passThrough(on);
+}
+
+window.addEventListener('mousemove', (e) => setPassThrough(overSeeThrough(e.clientX, e.clientY)), { passive: true });
 
 // The panel grows and shrinks with its content, and also changes size when
 // main resizes the window, so this catches both.
@@ -1405,7 +1438,7 @@ function typingField(target: EventTarget | null): HTMLElement | null {
   const label = target.closest('label');
   const control = target.closest('input, textarea, select') ?? (label instanceof HTMLLabelElement ? label.control : null);
   if (!(control instanceof HTMLElement)) return null;
-  if (control instanceof HTMLInputElement && NOT_TYPED_IN.has(control.type)) return null;
+  if (control instanceof HTMLInputElement && (NOT_TYPED_IN.has(control.type) || control.disabled)) return null;
   return control;
 }
 

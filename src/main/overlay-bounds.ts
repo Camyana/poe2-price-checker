@@ -20,7 +20,8 @@ export const MIN_OVERLAY_HEIGHT = 180;
  * measured, in CSS pixels before zoom. It is scaled, kept at least
  * MIN_OVERLAY_HEIGHT, and capped at the work area height (the page scrolls
  * its listings past that). Before the page has measured anything the
- * minimum is used.
+ * minimum is used. `sideWidth` (CSS pixels) widens the window past
+ * overlay.width for the Min and Max column beside a trade search's tooltip.
  *
  * In "inventory" mode it sits flush against the left edge of the in-game
  * inventory panel, top-aligned with it. PoE2's UI scales with screen height,
@@ -36,9 +37,11 @@ export function overlayBounds(
   workArea: Rect,
   cursor: { x: number; y: number },
   contentHeight?: number,
+  sideWidth = 0,
 ): Rect {
   const scale = clampNumber(options.scale, 0.5, 2, 1);
-  const width = Math.round(options.width * scale);
+  const side = clampNumber(sideWidth, 0, 400, 0);
+  const width = Math.round((options.width + side) * scale);
   const wanted = Math.max(MIN_OVERLAY_HEIGHT, Number.isFinite(contentHeight) ? contentHeight! : 0);
   // Rounded up: a window a fraction of a pixel short makes the listings scroll by 1px.
   const height = Math.min(Math.ceil(wanted * scale), workArea.height);

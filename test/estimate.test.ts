@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { estimateValue } from '../src/core/pricing/estimate';
+import { estimateValue, reliabilityLevel, reliabilityScore } from '../src/core/pricing/estimate';
 import type { Listing } from '../src/core/pricing/types';
 
 // 1 div = 100 ex; an alch is worth 0.5 ex.
@@ -31,6 +31,22 @@ describe('value estimate', () => {
     const few = estimateValue(ex(10, 11), 2, RATES)!;
     expect(few.reliability).toBe('low');
     expect(few.why).toBe("Only 2 listed, so there's little to go on.");
+  });
+
+  it('scores reliability out of 100, in five steps', () => {
+    // Many listed and the cheapest few within a few percent of each other.
+    expect(reliabilityScore(1374, 1.06)).toBeGreaterThanOrEqual(90);
+    expect(reliabilityLevel(reliabilityScore(1374, 1.06))).toBe('Very High');
+    expect(estimateValue(ex(10, 10, 11, 12, 13, 15, 18), 42, RATES)!.score).toBe(89);
+    // Far apart: the count alone keeps it from the bottom.
+    expect(reliabilityLevel(reliabilityScore(30, 5))).toBe('Low');
+    // One listing says nothing, however it is priced.
+    expect(estimateValue(ex(144), 1, RATES)!.score).toBe(0);
+    expect(reliabilityLevel(0)).toBe('Very Low');
+    // More listings never lower it, and nor does a closer cheapest few.
+    expect(reliabilityScore(40, 1.5)).toBeGreaterThanOrEqual(reliabilityScore(10, 1.5));
+    expect(reliabilityScore(10, 1.2)).toBeGreaterThan(reliabilityScore(10, 2));
+    expect([90, 70, 50, 30, 29].map(reliabilityLevel)).toEqual(['Very High', 'High', 'Moderate', 'Low', 'Very Low']);
   });
 
   it('has no expected sale price with fewer than 3 listed, only the cheapest', () => {

@@ -131,6 +131,8 @@ await Promise.all([
 
 await cp('src/renderer/index.html', 'dist/renderer/index.html');
 await cp('src/renderer/styles.css', 'dist/renderer/styles.css');
+// The price overlay's item font (Marcellus SC) and its licence.
+await cp('src/renderer/fonts', 'dist/renderer/fonts', { recursive: true });
 await cp('src/renderer/filter-designer/index.html', 'dist/renderer/filter-designer/index.html');
 await cp('src/renderer/filter-designer/designer.css', 'dist/renderer/filter-designer/designer.css');
 await cp('src/renderer/filter-designer/simple.css', 'dist/renderer/filter-designer/simple.css');

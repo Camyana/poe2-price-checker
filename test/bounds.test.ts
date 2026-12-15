@@ -35,6 +35,12 @@ describe('saved configs', () => {
     expect(mergeConfig({ trade: { listingStatus: 'online' } }).trade.listingStatus).toBe('securable');
     expect(mergeConfig({ trade: { listingStatus: 'available' } }).trade.listingStatus).toBe('available');
   });
+
+  it('open the price overlay at full size, reading the old 85% zoom default as that', () => {
+    expect(DEFAULT_CONFIG.overlay.scale).toBe(1);
+    expect(mergeConfig({ overlay: { scale: 0.85 } }).overlay.scale).toBe(1);
+    expect(mergeConfig({ overlay: { scale: 0.9 } }).overlay.scale).toBe(0.9);
+  });
 });
 
 describe('exact mins setting', () => {

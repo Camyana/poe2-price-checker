@@ -14,6 +14,8 @@ export const IPC = {
   openExternal: 'overlay:open-external',
   close: 'overlay:close',
   resize: 'overlay:resize',
+  /** The cursor is over (true) or off (false) the see-through strip beside the panel. */
+  passThrough: 'overlay:pass-through',
   setExactMins: 'overlay:set-exact-mins',
   wantKeyboard: 'overlay:want-keyboard',
   /** Main asks the overlay to open its trade search (a global Ctrl+O never reaches the page). */
@@ -49,8 +51,17 @@ export interface OverlayBridge {
   history(draft: ExchangeDraft, range: HistoryRange, currency: string): Promise<PriceHistory | null>;
   openExternal(url: string): void;
   close(): void;
-  /** Reports the height the content needs, in CSS pixels, so main can fit the window. */
-  resize(height: number): void;
+  /**
+   * Reports the size the content needs, in CSS pixels, so main can fit the
+   * window: its height, and how much wider than the panel it is (the Min and
+   * Max column beside a trade search's tooltip; 0 without one).
+   */
+  resize(height: number, sideWidth: number): void;
+  /**
+   * Lets clicks through to the game while the cursor is over the empty,
+   * see-through strip beside the panel (above and below the Min and Max column).
+   */
+  passThrough(on: boolean): void;
   /** Remembers the "Mins under your rolls" switch (pricing.exactMins) for later checks. */
   setExactMins(exact: boolean): void;
   /**

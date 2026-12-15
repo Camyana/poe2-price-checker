@@ -168,7 +168,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     position: 'inventory',
     width: 500,
     height: 760,
-    scale: 0.85,
+    scale: 1,
     inventoryWidthRatio: 0.6163,
     hideWhenUnfocused: true,
   },
@@ -192,8 +192,8 @@ export const DEFAULT_CONFIG: AppConfig = {
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
 
 /**
- * Old defaults that turned out to clash with the game. A saved config still
- * holding one gets the current default instead.
+ * Old defaults that turned out to clash with the game or were replaced. A
+ * saved config still holding one gets the current default instead.
  */
 const RETIRED_DEFAULTS: { path: [keyof AppConfig, string]; value: string | number }[] = [
   // D and W move the character, so these hotkeys never reached the app.
@@ -205,6 +205,9 @@ const RETIRED_DEFAULTS: { path: [keyof AppConfig, string]; value: string | numbe
   // "online" is in-person trades only; most listings are instant buyout, a
   // separate set (a trap tool, 2026-12-14: 0 online, 47 instant buyout).
   { path: ['trade', 'listingStatus'], value: 'online' },
+  // The price overlay opened at 85% zoom until 2026-12-15; its text was too
+  // small to read beside the game's own tooltips, so it is full size now.
+  { path: ['overlay', 'scale'], value: 0.85 },
 ];
 
 /** Fills any missing or wrongly-typed keys from the defaults. */

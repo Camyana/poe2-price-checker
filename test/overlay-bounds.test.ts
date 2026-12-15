@@ -11,8 +11,15 @@ describe('overlayBounds', () => {
     const b = overlayBounds(DEFAULT_CONFIG.overlay, display, workArea, { x: 2000, y: 700 }, 600);
     const panel = Math.round(1440 * DEFAULT_CONFIG.overlay.inventoryWidthRatio); // 887
     expect(b.y).toBe(0);
-    expect(b.width).toBe(Math.round(500 * scale));
+    expect(b.width).toBe(Math.round(DEFAULT_CONFIG.overlay.width * scale));
     expect(b.x + b.width).toBe(2560 - panel);
+  });
+
+  it('widens for the Min and Max column, still flush with the inventory panel', () => {
+    const plain = overlayBounds(DEFAULT_CONFIG.overlay, display, workArea, { x: 2000, y: 700 }, 600);
+    const b = overlayBounds({ ...DEFAULT_CONFIG.overlay, scale: 1 }, display, workArea, { x: 2000, y: 700 }, 600, 106);
+    expect(b.width).toBe(DEFAULT_CONFIG.overlay.width + 106);
+    expect(b.x + b.width).toBe(plain.x + plain.width);
   });
 
   it('fits the height to the content, scaled by the zoom', () => {

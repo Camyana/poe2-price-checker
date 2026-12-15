@@ -62,8 +62,11 @@ test('leaves the keyboard to the game until a number field is clicked', async ()
   // Lines switch by mouse without taking the keyboard.
   await armour.locator('.tt-text').click();
   await expect(armour).toHaveAttribute('aria-checked', 'false');
+  // Its boxes stay in view, greyed out and disabled while it is off.
+  await expect(armour.locator('input[type=number]').first()).toBeDisabled();
   await armour.locator('.tt-text').click();
   await expect(armour).toHaveAttribute('aria-checked', 'true');
+  await expect(armour.locator('input[type=number]').first()).toBeEnabled();
   expect(await focusable()).toBe(false);
 
   // A number field borrows it, so you can type a min.

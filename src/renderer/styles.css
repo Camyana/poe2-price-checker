@@ -17,9 +17,9 @@
   --accent: #d9a74a;
   --accent-strong: #f0c062;
   --accent-ink: #1d1406;
-  --text: #e8e2d6;
-  --label: #8c877d;
-  --muted: #8a8478;
+  --text: #ece6da;
+  --label: #a39d91;
+  --muted: #a09a8d;
   --mod: #8888ff;
   --mod-on: #b9b9ff;
   --chip-on: rgba(92, 92, 168, 0.42);
@@ -32,20 +32,52 @@
   --danger: #ff6e5a;
   --corrupted: #e03a2a;
   --warning: #f1c76b;
+  --rel-very-high: #4fe08a;
   --rel-high: #5fd06f;
-  --rel-medium: #e8bd4f;
-  --rel-low: #ec6a4f;
+  --rel-moderate: #e8bd4f;
+  --rel-low: #ef8f4c;
+  --rel-very-low: #ff5f4f;
   --normal: #d8d4cc;
   --magic: #8888ff;
   --rare: #f2dc64;
   --unique: #d9894a;
   --gem: #2fc0b5;
   --currency: #c9b98f;
-  --serif: 'Fontin SmallCaps', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
+  --serif: 'Item Lines', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
+  /*
+   * Item lines: a small caps face (lowercase letters drawn as small capitals).
+   * Palatino's own small caps shrank the digits ("+46" came out half height);
+   * these keep full-height figures. Constantia, which ships with Windows, is
+   * the fallback.
+   */
+  --serif-text: 'Item Lines', Constantia, 'Palatino Linotype', Georgia, serif;
   --sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  /*
+   * The Min and Max column, outside the panel to the right of a trade
+   * search's tooltip, and the gap between them. The window widens by both.
+   */
+  --side: 100px;
+  --side-gap: 6px;
+  --side-total: calc(var(--side) + var(--side-gap));
   font-family: var(--sans);
-  font-size: 13px;
+  font-size: 15px;
   color: var(--text);
+  /*
+   * Small caps faces (Fontin SmallCaps, Marcellus SC) draw their own small
+   * capitals and have one weight; never fake small caps or bold on top: a
+   * faked bold smears the numbers. Palatino and Constantia have real ones.
+   */
+  font-synthesis: style;
+}
+
+/*
+ * The item lines' face: Fontin SmallCaps, the game's own, when the player
+ * has it installed; else Marcellus SC (SIL Open Font License, fonts/OFL.txt),
+ * which ships with the app.
+ */
+@font-face {
+  font-family: 'Item Lines';
+  src: local('Fontin SmallCaps'), local('Fontin-SmallCaps'), url('fonts/MarcellusSC-Regular.ttf') format('truetype');
 }
 
 * { box-sizing: border-box; }
@@ -77,6 +109,38 @@ html, body {
   overflow: hidden;
 }
 
+/*
+ * With the Min and Max column the window is wider than the panel, and the
+ * strip beside it is see-through except for the column itself (clicks there
+ * reach the game: see overSeeThrough in overlay.ts). The panel's own frame is
+ * drawn underneath, over its usual width only; every part but the tooltip
+ * keeps to that width.
+ */
+.panel.with-side {
+  isolation: isolate;
+  background: none;
+  border: none;
+  padding: 1px;
+  box-shadow: none;
+}
+.panel.with-side::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: var(--side-total);
+  background: var(--bg);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px #2c2720, inset 0 0 0 2px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+.panel.with-side .titlebar { margin-right: var(--side-total); border-radius: 3px 3px 0 0; }
+.panel.with-side .banner { margin-right: calc(var(--side-total) + 12px); }
+.panel.with-side .content { padding-right: 0; }
+.panel.with-side .content > :not(.sided) { margin-right: calc(var(--side-total) + 12px); }
+
 /* ---------- Title bar ---------- */
 
 .titlebar {
@@ -89,7 +153,7 @@ html, body {
   background: linear-gradient(180deg, #1b1915, #13110e);
   border-bottom: 1px solid #2c2720;
   color: var(--label);
-  font-size: 12px;
+  font-size: 13px;
   -webkit-app-region: drag;
 }
 .app-mark { flex: none; color: var(--accent); }
@@ -185,8 +249,8 @@ html, body {
   overflow-wrap: anywhere;
   text-shadow: 0 1px 3px #000;
 }
-.item-name { font-size: 19px; font-weight: 700; }
-.item-base { font-size: 17px; font-weight: 700; }
+.item-name { font-size: 20px; font-weight: 700; }
+.item-base { font-size: 18px; font-weight: 700; }
 .banner .item-base { color: inherit; }
 .banner.rarity-Normal .item-base, .banner.rarity-Normal .item-name { color: var(--normal); }
 .banner.rarity-Magic .item-base { color: var(--magic); }
@@ -230,13 +294,63 @@ html, body {
   margin: 0 1px;
 }
 .tt-body { padding: 6px 4px 6px; }
+
+/*
+ * A search's tooltip, with the Min and Max column outside the panel: each
+ * line spans the card and the column, so the card and the column's own
+ * panel are drawn underneath. The card ends where the banner does (13px:
+ * the content's padding and the tooltip's 1px inset), and each line stays
+ * centred on it.
+ */
+.tooltip.sided {
+  --card-end: calc(var(--side-total) + 13px);
+  position: relative;
+  isolation: isolate;
+  margin-right: 0;
+  background: none;
+  border: none;
+}
+.tooltip.sided::before,
+.tooltip.sided::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+.tooltip.sided::before {
+  left: 0;
+  right: var(--card-end);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.25));
+  border: 1px solid #2e2920;
+  border-top: none;
+  border-radius: 0 0 3px 3px;
+}
+.tooltip.sided::after {
+  right: 0;
+  width: var(--side);
+  background: var(--bg);
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px #2c2720, inset 0 0 0 2px rgba(0, 0, 0, 0.6);
+}
+.tooltip.sided .tt-body { padding: 6px 0; }
+.tooltip.sided .tt-line { grid-template-columns: 34px minmax(0, 1fr) 34px calc(var(--card-end) - var(--side)) var(--side); }
+.tooltip.sided .tt-range { grid-column: 5; justify-content: center; padding: 0; }
+.tooltip.sided .tt-range .field { width: 44px; }
+/* Everything else in the tooltip centres on the card. */
+.tooltip.sided .tt-sep { margin-right: calc(70px + var(--card-end)); }
+.tooltip.sided .unique-picker,
+.tooltip.sided .tt-body > .notice,
+.tooltip.sided .profiles { margin-right: var(--card-end); }
+.tooltip.sided .tt-more { width: calc(100% - var(--card-end)); margin: 3px 0 0; }
 .tt-colhead {
   height: 0;
   position: relative;
   top: -1px;
   padding-left: 6px;
   color: var(--label);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -250,13 +364,13 @@ html, body {
 
 .tt-line {
   display: grid;
-  grid-template-columns: 38px minmax(0, 1fr) 104px;
+  grid-template-columns: 34px minmax(0, 1fr) 98px;
   align-items: center;
-  min-height: 23px;
+  min-height: 27px;
 }
 .tt-gutter {
   padding-left: 6px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.03em;
   font-variant-numeric: tabular-nums;
@@ -271,11 +385,12 @@ html, body {
 
 .tt-text {
   text-align: center;
-  font-family: var(--serif);
+  font-family: var(--serif-text);
   font-variant: small-caps;
-  font-size: 14.5px;
-  letter-spacing: 0.015em;
-  line-height: 1.3;
+  font-variant-numeric: lining-nums tabular-nums;
+  /* As large as the game's own tooltip text beside it, and crisp: no spacing or shadow added. */
+  font-size: 18px;
+  line-height: 1.25;
   color: var(--mod);
   padding: 1px 0;
 }
@@ -288,7 +403,7 @@ html, body {
   transition: background-color 0.1s;
 }
 .tt-label { color: var(--label); }
-.tt-value { color: #f2eee6; }
+.tt-value { color: #fff; }
 .tt-value.v-aug { color: var(--magic); }
 
 .tone-prop { color: var(--label); }
@@ -310,7 +425,7 @@ html, body {
   padding: 0 4px;
   font-family: var(--sans);
   font-variant: normal;
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -333,9 +448,9 @@ html, body {
 .tt-line.on.tone-implicit .tt-chip { color: var(--mod-on); }
 .tt-line.on .tt-label { color: #b5b0a5; }
 
-/* Min and Max sit at the right, only while the line's filter is on. */
-.tt-range { display: flex; justify-content: flex-end; gap: 4px; padding-right: 4px; }
-.tt-line:not(.on) .tt-range { visibility: hidden; }
+/* Min and Max sit at the right (outside the panel in a sided tooltip), greyed out while the line's filter is off. */
+.tt-range { display: flex; justify-content: flex-end; gap: 4px; padding-right: 2px; }
+.field:has(input:disabled) { opacity: 0.35; cursor: default; }
 
 /* Unidentified unique: the uniques on its base, by their art. The one
    picked glows in the unique colour; hovering a tile names it below. */
@@ -397,7 +512,7 @@ html, body {
   border: none;
   color: var(--muted);
   font: inherit;
-  font-size: 12px;
+  font-size: 14px;
   cursor: pointer;
 }
 .tt-more:hover { color: var(--text); }
@@ -412,8 +527,7 @@ html, body {
   display: inline-block;
   transition: transform 0.12s;
 }
-.tt-more.open .chev,
-.estimate.open .est-head .chev { transform: translateY(1px) rotate(-135deg); }
+.tt-more.open .chev { transform: translateY(1px) rotate(-135deg); }
 
 /* Quick Price / Broad, as diamond radio buttons. */
 .profiles {
@@ -428,8 +542,8 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: #cfc9bc;
-  font-size: 13.5px;
+  color: #d8d2c5;
+  font-size: 15.5px;
   cursor: pointer;
 }
 .profile input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
@@ -449,8 +563,8 @@ html, body {
   display: flex;
   align-items: center;
   gap: 2px;
-  width: 48px;
-  height: 21px;
+  width: 46px;
+  height: 25px;
   background: rgba(0, 0, 0, 0.55);
   border: 1px solid #3a342a;
   border-radius: 2px;
@@ -465,7 +579,8 @@ html, body {
   outline: none;
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: 14px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: right;
   padding: 0;
@@ -473,7 +588,7 @@ html, body {
 }
 .field input::-webkit-outer-spin-button,
 .field input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.field input::placeholder { color: rgba(255, 255, 255, 0.28); font-size: 10.5px; text-align: center; }
+.field input::placeholder { color: rgba(255, 255, 255, 0.32); font-size: 11px; font-weight: 400; text-align: center; }
 
 /* ---------- Prices: amount and currency art ---------- */
 
@@ -485,43 +600,34 @@ html, body {
 
 .estimate { text-align: center; padding: 6px 12px 10px; background: rgba(255, 255, 255, 0.03); }
 .est-head {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  background: none;
-  border: none;
   color: var(--text);
-  font: inherit;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
-  cursor: pointer;
   padding: 2px 4px;
 }
 /* Cheapest and expected sale price, side by side. */
 .est-pair { display: grid; grid-template-columns: 1fr 1fr; margin: 3px 0 2px; }
 .est-fig { display: flex; flex-direction: column; align-items: center; gap: 1px; cursor: help; }
 .est-fig + .est-fig { border-left: 1px solid var(--line); }
-.est-big { display: inline-flex; align-items: center; gap: 5px; font-size: 21px; font-weight: 700; line-height: 1.25; }
+.est-big { display: inline-flex; align-items: center; gap: 5px; font-size: 24px; font-weight: 700; line-height: 1.25; }
 .est-big .cur-icon { width: 24px; height: 24px; }
 .est-fig.cheapest .est-big { color: var(--accent-strong); }
 .est-none { color: var(--muted); font-weight: 600; flex-direction: column; gap: 0; }
-.est-none small { font-size: 10.5px; font-weight: 400; line-height: 1.1; }
-.est-sub { display: flex; justify-content: center; gap: 14px; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.est-none small { font-size: 11.5px; font-weight: 400; line-height: 1.1; }
+.est-sub { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; color: var(--muted); font-size: 13.5px; margin-top: 2px; }
 .est-sub .price-range { color: var(--text); }
 .est-sub .cur-icon { width: 15px; height: 15px; }
 .est-rel { cursor: help; }
+/* The score out of 100, after its level. */
+.est-score { margin-left: 5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rel-very-high { color: var(--rel-very-high); }
 .rel-high { color: var(--rel-high); }
-.rel-medium { color: var(--rel-medium); }
+.rel-moderate { color: var(--rel-moderate); }
 .rel-low { color: var(--rel-low); }
+.rel-very-low { color: var(--rel-very-low); }
+.est-yours .price { color: #8fc3ea; }
 .est-empty { color: var(--muted); padding: 6px 0 2px; }
-.est-details { display: none; margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); }
-.estimate.open .est-details { display: block; }
-.est-stats { display: flex; justify-content: space-around; margin-bottom: 6px; }
-.est-stat { display: flex; flex-direction: column; align-items: center; gap: 1px; }
-.est-label { color: var(--label); font-size: 11px; }
-.est-stat .price, .est-count { font-size: 14px; font-weight: 600; }
-.est-min { color: var(--accent-strong); }
-.est-yours { color: #8fc3ea; }
+.est-label { color: var(--label); font-size: 13px; }
 
 /* The price of each listing found, cheapest first. */
 .spread { width: 100%; height: 40px; display: block; }
@@ -574,13 +680,13 @@ html, body {
 kbd {
   font-family: var(--sans);
   font-variant: normal;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0;
   padding: 1px 5px;
   border-radius: 3px;
   border: 1px solid currentColor;
-  opacity: 0.5;
+  opacity: 0.55;
 }
 
 /* ---------- Results: count, options, listings table ---------- */
@@ -593,7 +699,7 @@ kbd {
   grid-template-columns: 56px 1fr 56px;
   align-items: center;
   margin-bottom: 7px;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
 }
 .results-count { font-variant-numeric: tabular-nums; }
@@ -607,7 +713,7 @@ kbd {
 .segmented { display: flex; border: 1px solid #3a342a; border-radius: 2px; overflow: hidden; background: rgba(0, 0, 0, 0.35); }
 .seg {
   font: inherit;
-  font-size: 12px;
+  font-size: 14px;
   padding: 4px 10px;
   background: transparent;
   border: none;
@@ -617,14 +723,14 @@ kbd {
 .seg + .seg { border-left: 1px solid #3a342a; }
 .seg:hover { color: var(--text); }
 .seg.active { background: rgba(217, 167, 74, 0.16); color: var(--accent-strong); }
-.hint { color: var(--muted); font-size: 12px; }
+.hint { color: var(--muted); font-size: 14px; }
 .match { display: flex; align-items: center; gap: 4px; }
 .match-field { width: 46px; }
 
 .listing-head,
 .listing {
   display: grid;
-  grid-template-columns: 24px 104px 38px minmax(0, 1fr) 62px;
+  grid-template-columns: 24px 110px 42px minmax(0, 1fr) 76px;
   align-items: center;
   gap: 6px;
 }
@@ -633,8 +739,8 @@ kbd {
   background: #1b1915;
   border: 1px solid #27231d;
   border-bottom: none;
-  color: #cfc8ba;
-  font-size: 12px;
+  color: #ddd6c9;
+  font-size: 14px;
   font-weight: 600;
 }
 .listing-head span:nth-child(3), .listing-head span:last-child { text-align: center; }
@@ -642,7 +748,7 @@ kbd {
 .listings { border: 1px solid #27231d; }
 .listing {
   padding: 4px 6px;
-  min-height: 28px;
+  min-height: 34px;
   border-top: 1px solid rgba(255, 255, 255, 0.04);
   transition: background-color 0.1s;
 }
@@ -654,21 +760,21 @@ kbd {
 .eye { display: grid; place-items: center; width: 20px; height: 18px; border-radius: 2px; background: rgba(255, 255, 255, 0.05); color: var(--muted); }
 .eye:empty { background: none; }
 .listing.has-item:hover .eye { color: var(--text); background: rgba(255, 255, 255, 0.1); }
-.listing-price { display: flex; flex-direction: column; align-items: flex-end; padding-right: 8px; font-weight: 700; font-size: 13.5px; }
+.listing-price { display: flex; flex-direction: column; align-items: flex-end; padding-right: 8px; font-weight: 700; font-size: 16px; }
 .listing.cheapest .listing-price > .price { color: var(--accent-strong); }
-.asked { color: var(--muted); font-size: 10.5px; font-weight: 400; }
-.col-num { text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+.asked { color: var(--muted); font-size: 12px; font-weight: 400; }
+.col-num { text-align: center; color: #c4bdb0; font-variant-numeric: tabular-nums; }
 .seller { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.seller-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cfc8ba; }
+.seller-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e2dccf; }
 /* The player's own listing: shown, not counted. */
 .listing.own { background: rgba(143, 195, 234, 0.07); }
 .listing.own .listing-price > .price { color: #8fc3ea; }
-.you-tag { flex: none; padding: 0 5px; border-radius: 3px; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: #8fc3ea; border: 1px solid rgba(143, 195, 234, 0.45); line-height: 14px; }
+.you-tag { flex: none; padding: 0 5px; border-radius: 3px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: #8fc3ea; border: 1px solid rgba(143, 195, 234, 0.45); line-height: 14px; }
 .presence { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--offline); }
 .presence.unknown { background: transparent; }
 .presence.online { background: var(--online); box-shadow: 0 0 6px rgba(79, 209, 107, 0.6); }
 .presence.instant { background: var(--accent); box-shadow: 0 0 6px rgba(217, 167, 74, 0.6); }
-.age { color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
+.age { color: var(--muted); font-size: 14px; text-align: right; white-space: nowrap; }
 
 /* ---------- Currency Exchange cards ---------- */
 
@@ -679,14 +785,14 @@ kbd {
   align-items: center;
   padding: 10px 14px;
 }
-.hero-label { color: var(--label); font-size: 12px; }
+.hero-label { color: var(--label); font-size: 13px; }
 .hero-price { font-size: 26px; font-weight: 700; line-height: 1.1; color: var(--accent-strong); white-space: nowrap; }
 .hero-price .cur-icon { width: 26px; height: 26px; }
 .hero-secondary { border-left: 1px solid var(--line-strong); padding-left: 14px; }
 .hero-median { font-size: 17px; font-weight: 600; white-space: nowrap; }
-.hero-listed { color: var(--muted); font-size: 12px; margin-top: 1px; }
+.hero-listed { color: var(--muted); font-size: 13px; margin-top: 1px; }
 .hero.compact .hero-price { font-size: 20px; }
-.hero-alt { color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hero-alt { color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .market {
   display: flex;
@@ -699,7 +805,7 @@ kbd {
 .market.empty { justify-content: flex-start; }
 .market-price { font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--accent-strong); white-space: nowrap; }
 .market-price .cur-icon { width: 28px; height: 28px; }
-.market-meta { color: var(--muted); font-size: 12px; text-align: right; line-height: 1.5; }
+.market-meta { color: var(--muted); font-size: 13px; text-align: right; line-height: 1.5; }
 .market.empty .market-meta { text-align: left; }
 .market-change { font-weight: 600; }
 .market-change.up { color: var(--online); }
@@ -712,7 +818,7 @@ kbd {
 .range-toggle { display: flex; border: 1px solid #3a342a; border-radius: 2px; overflow: hidden; }
 .range-toggle .range {
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   padding: 3px 10px;
   background: transparent;
@@ -725,16 +831,16 @@ kbd {
 .range-toggle .range.active { background: rgba(217, 167, 74, 0.16); color: var(--accent-strong); }
 .history-chart { width: 100%; height: 150px; display: block; cursor: crosshair; }
 .history-chart .grid { stroke: var(--line-strong); stroke-dasharray: 3 3; }
-.history-chart .axis { fill: var(--muted); font-size: 11px; font-family: var(--sans); }
+.history-chart .axis { fill: var(--muted); font-size: 12px; font-family: var(--sans); }
 .history-chart .volume { fill: rgba(255, 255, 255, 0.1); }
 .history-chart .area { fill: rgba(217, 167, 74, 0.14); }
 .history-chart .price-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .history-chart .price-dot, .history-chart .marker { fill: var(--accent-strong); stroke: #1a140c; stroke-width: 1.5; }
 .history-chart .guide { stroke: rgba(255, 255, 255, 0.25); }
-.history-readout { font-size: 12px; color: var(--text); margin-top: 2px; min-height: 16px; font-variant-numeric: tabular-nums; }
+.history-readout { font-size: 13px; color: var(--text); margin-top: 2px; min-height: 16px; font-variant-numeric: tabular-nums; }
 .history-readout .when { color: var(--muted); }
-.history-foot { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 11px; margin-top: 4px; }
-.history-empty { color: var(--muted); font-size: 12px; padding: 24px 0; text-align: center; }
+.history-foot { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; margin-top: 4px; }
+.history-empty { color: var(--muted); font-size: 13px; padding: 24px 0; text-align: center; }
 
 /*
  * Hovering a listing shows the item on sale, laid out like the game's own
@@ -755,7 +861,7 @@ kbd {
   border: 1px solid color-mix(in srgb, var(--rc) 50%, transparent);
   border-radius: 3px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.55);
-  font-size: 12.5px;
+  font-size: 13.5px;
   line-height: 1.35;
   text-align: center;
   opacity: 0;
@@ -808,7 +914,7 @@ kbd {
   margin-left: 6px;
   padding: 0 4px;
   font-family: var(--sans);
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
   line-height: 1.4;
@@ -834,7 +940,7 @@ kbd {
 .ic-socketed { color: #a9c1ea; }
 
 /* Better or worse than the same stat on the item being checked. */
-.ic-vs { margin-left: 6px; font-size: 9px; vertical-align: 1px; }
+.ic-vs { margin-left: 6px; font-size: 10px; vertical-align: 1px; }
 .ic-vs.up { color: #7fdc8c; }
 .ic-vs.down { color: #ff7b6b; }
 
@@ -856,7 +962,7 @@ kbd {
   padding: 5px 10px 6px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .ic-key {
   width: 14px;
@@ -868,7 +974,7 @@ kbd {
 
 
 .notice { color: var(--muted); }
-.warning { color: var(--warning); font-size: 12px; }
+.warning { color: var(--warning); font-size: 14px; }
 .error { color: var(--danger); white-space: pre-wrap; padding: 12px; }
 
 .loading { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--muted); padding: 22px 4px; }

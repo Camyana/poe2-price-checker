@@ -44,14 +44,22 @@ leave that slot empty or pick another key.
 - The overlay shows your item like the game's tooltip, with each mod's
   prefix or suffix tier (P1, S3...) at the left. Every line is a filter:
   click it to search on it (it's highlighted while on) and set its min and
-  max at the right. Pick **Quick Price** (mins at your exact values) or
+  max in the column outside the panel, beside the tooltip, which keeps the
+  lines centred (a line's boxes are greyed out while it is off). Pick **Quick Price** (mins at your exact values) or
   **Broad** (mins 5% under), then **Search** (or Enter).
+- The tooltip uses the game's own font, Fontin SmallCaps, when it's installed
+  on your PC (free for personal use from
+  [exljbris](https://www.exljbris.com/fontin.html); install
+  `Fontin-SmallCaps.ttf` and restart the app). Otherwise it uses the bundled
+  Marcellus SC (SIL Open Font License, `src/renderer/fonts/OFL.txt`).
 - Lines without a number (Prospero's Coin suffixes like "Strikes deal Splash
   Damage", unique effects) are filters too. A line the trade site has no
   filter for is shown greyed out. Relic lines are searched as the site's
   Sanctum stats. A corrupted item is compared with other corrupted ones.
-- **Estimated Value** is read off the listings found: the middle of the
-  cheapest few, a range, and a reliability rating (hover it for why). It is
+- **Estimated Value** is read off the listings found: the cheapest, the
+  expected sale price (the middle of the 3 cheapest), a range, and a
+  reliability score out of 100, from Very Low to Very High, which rises with
+  how many match and how closely the cheapest agree (hover it for why). It is
   not a sales model, so it has no per-mod multipliers.
 - The overlay never takes the keyboard from the game, so Ctrl+click (sell,
   disenchant) works with it up. Clicking a number field lends it the
@@ -456,8 +464,8 @@ The tray menu's **Open settings file** opens `config.json` in
 | `pricing.allowMissingFilters` | `1` | With 4+ stat filters on, how many a listing may miss. Only used with `autoSelectMods` off; the mods it picks must all match. Adjust per search with **Match _n_ of _m_** in the overlay. `0` = all must match. |
 | `pricing.exchangeCurrency` | `exalted` | Currency that bulk items are priced in. |
 | `overlay.position` | `inventory` | `inventory` docks the overlay to the left of the in-game inventory at full height; `cursor` floats it beside the mouse. |
-| `overlay.width` / `height` | `500` / `760` | Size before scaling (height only used in `cursor` mode). |
-| `overlay.scale` | `0.85` | Zoom for the whole overlay. |
+| `overlay.width` / `height` | `500` / `760` | Size before scaling (height only used in `cursor` mode). The Min and Max column beside a trade search's tooltip is added to this width. |
+| `overlay.scale` | `1` | Zoom for the whole overlay. Settings still on the old default, `0.85`, move to `1` (Dec 15 2026); pick another value, such as `0.9`, to keep it smaller. |
 | `overlay.inventoryWidthRatio` | `0.6163` | Inventory panel width ÷ screen height. Nudge it if the overlay overlaps the panel or leaves a gap. |
 | `hotkeys.guideToggle` | `CommandOrControl+Shift+G` | Shows or hides the campaign guide. |
 | `hotkeys.guideNext` / `guidePrev` | `CommandOrControl+Shift+Right` / `Left` | Steps the guide by hand. |

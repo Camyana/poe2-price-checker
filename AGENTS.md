@@ -286,6 +286,10 @@ edit them by hand, re-run the script:
   `src/main/index.ts`).
 - Don't ship the game's sound files. The designer reads the alert sounds
   from the player's own install at run time (`src/main/game-sounds.ts`).
+- Don't ship Fontin SmallCaps, the game's font: its licence forbids
+  redistributing it. The price overlay uses it when the player has it
+  installed (`local()` in `src/renderer/styles.css`) and otherwise the bundled
+  Marcellus SC (`src/renderer/fonts/`, SIL Open Font License).
 
 ## Code style
 

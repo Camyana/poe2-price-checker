@@ -15,14 +15,19 @@
  *   asked 24 chaos and the old estimate said it was worth that).
  *   It used to be the middle of the cheapest 5, which read too generous.
  * - Range: the cheapest listing up to the 80th percentile of those fetched.
- * - Reliability: high when plenty match and the cheapest few agree, low when
+ * - Reliability: a score from 0 to 100, shown in five steps from Very Low to
+ *   Very High. High when plenty match and the cheapest few agree, low when
  *   only a couple match or their prices are far apart.
  */
 import { displayPrice } from './normalize';
 import type { MarketRates } from './currency-market';
 import type { Listing, Price } from './types';
 
+/** The reliability score in three steps, for the sales tracker's dots. */
 export type Reliability = 'high' | 'medium' | 'low';
+
+/** The reliability score in five steps, for the price overlay. */
+export type ReliabilityLevel = 'Very High' | 'High' | 'Moderate' | 'Low' | 'Very Low';
 
 export interface ValueEstimate {
   /** Expected sale price; missing when fewer than EXPECTED_FROM are listed. */
@@ -31,6 +36,8 @@ export interface ValueEstimate {
   low: Price;
   /** The 80th percentile of the listings fetched. */
   high: Price;
+  /** How far to trust it, 0 to 100 (reliabilityScore). */
+  score: number;
   reliability: Reliability;
   /** Why the reliability is what it is, for the overlay tooltip. */
   why: string;
@@ -48,9 +55,32 @@ export function expectedOf(sorted: number[]): number | undefined {
   return middle(sorted.slice(0, EXPECTED_FROM));
 }
 
-/** Reliability bars: total listings and how far the 5th cheapest is above the cheapest. */
-const HIGH = { total: 10, spread: 1.5 };
-const MEDIUM = { total: 4, spread: 2.5 };
+/** From this many matching listings on, the count no longer lowers the reliability score. */
+const PLENTY = 20;
+/** When the 5th cheapest asks this many times the cheapest, the cheapest few don't agree at all. */
+const FAR_APART = 4;
+/** Fewer listed than this reads as "only a few" in the reliability's explanation. */
+const FEW_LISTED = 4;
+
+/**
+ * How far to trust an estimate, 0 to 100. How many match sets the ceiling
+ * (one listing scores 0, PLENTY or more can reach 100) and how closely the
+ * cheapest few agree fills it: when they are far apart the score keeps 40% of
+ * that ceiling, because many listings still say something.
+ */
+export function reliabilityScore(listed: number, spread: number): number {
+  const depth = listed <= 1 ? 0 : Math.min(1, Math.log(listed) / Math.log(PLENTY));
+  const agree = Math.min(1, Math.max(0, 1 - Math.log(Math.max(1, spread)) / Math.log(FAR_APART)));
+  return Math.round(100 * depth * (0.4 + 0.6 * agree));
+}
+
+export function reliabilityLevel(score: number): ReliabilityLevel {
+  return score >= 90 ? 'Very High' : score >= 70 ? 'High' : score >= 50 ? 'Moderate' : score >= 30 ? 'Low' : 'Very Low';
+}
+
+function reliabilityOf(score: number): Reliability {
+  return score >= 70 ? 'high' : score >= 50 ? 'medium' : 'low';
+}
 
 export function estimateValue(listings: Listing[], total: number, rates?: MarketRates | null): ValueEstimate | null {
   const worth = worths(listings, rates);
@@ -64,9 +94,14 @@ export function estimateValue(listings: Listing[], total: number, rates?: Market
 
   const listed = Math.max(total, n);
   const spread = few[few.length - 1]! / low;
-  const reliability: Reliability =
-    listed >= HIGH.total && spread <= HIGH.spread ? 'high' : listed >= MEDIUM.total && spread <= MEDIUM.spread ? 'medium' : 'low';
-  const estimate: ValueEstimate = { low: show(low), high: show(high), reliability, why: explain(listed, few.length, spread) };
+  const score = reliabilityScore(listed, spread);
+  const estimate: ValueEstimate = {
+    low: show(low),
+    high: show(high),
+    score,
+    reliability: reliabilityOf(score),
+    why: explain(listed, few.length, spread),
+  };
   if (expected !== undefined) estimate.expected = show(expected);
   return estimate;
 }
@@ -100,9 +135,9 @@ function middle(sorted: number[]): number {
 
 function explain(listed: number, few: number, spread: number): string {
   const count = `${listed} listed`;
-  if (listed < MEDIUM.total) return `Only ${count}, so there's little to go on.`;
+  if (listed < FEW_LISTED) return `Only ${count}, so there's little to go on.`;
   const times = `${Math.round(spread * 10) / 10}×`;
-  if (spread > MEDIUM.spread) return `${count}, but prices are far apart: the ${ordinal(few)} cheapest asks ${times} the cheapest.`;
+  if (spread > 2.5) return `${count}, but prices are far apart: the ${ordinal(few)} cheapest asks ${times} the cheapest.`;
   return `${count}; the ${few} cheapest are within ${times} of each other.`;
 }
 
