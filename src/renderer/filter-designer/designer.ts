@@ -6,6 +6,8 @@ import {
   canReceive,
   categories,
   categoryKey,
+  filterDisplayName,
+  filterFileName,
   categoryLabel,
   EFFECT_COLORS,
   FONT_SIZE_MAX,
@@ -317,6 +319,56 @@ async function saveAs(): Promise<void> {
   }
   await refreshListing();
   status(`Saved as ${state.file.name}.`);
+}
+
+/**
+ * Renames the open filter's file (the name the game lists it by). Unsaved
+ * edits stay; the spoken-name settings kept for this filter follow it.
+ */
+async function renameFile(typed: string): Promise<boolean> {
+  if (!state.file) return false;
+  const checked = filterFileName(typed);
+  if ('error' in checked) {
+    status(checked.error, true);
+    return false;
+  }
+  const old = state.file;
+  if (checked.name === old.name) return true;
+  const taken = state.listing?.files.some((f) => f.path !== old.path && f.name.toLowerCase() === checked.name.toLowerCase());
+  if (taken) {
+    status(`There is already a filter called ${filterDisplayName(checked.name)}. Pick another name.`, true);
+    return false;
+  }
+  let renamed: { name: string; path: string };
+  try {
+    renamed = await api.renameFilter(old.path, checked.name);
+  } catch (err) {
+    // Electron prefixes errors from the main process; show only the reason.
+    status((err as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), true);
+    return false;
+  }
+  state.file = { ...old, name: renamed.name, path: renamed.path };
+  const settings = state.tts.settings;
+  let moved = false;
+  if (settings.offFor.includes(old.name)) {
+    settings.offFor = settings.offFor.map((f) => (f === old.name ? renamed.name : f));
+    moved = true;
+  }
+  if (settings.offTiers && old.name in settings.offTiers) {
+    const { [old.name]: tiers, ...rest } = settings.offTiers;
+    settings.offTiers = { ...rest, [renamed.name]: tiers! };
+    moved = true;
+  }
+  if (settings.voiceFor && old.name in settings.voiceFor) {
+    const { [old.name]: voice, ...rest } = settings.voiceFor;
+    settings.voiceFor = { ...rest, [renamed.name]: voice! };
+    moved = true;
+  }
+  if (moved) await persistTtsSettings();
+  await refreshListing();
+  renderAll();
+  status(`Renamed to ${filterDisplayName(renamed.name)}. In game, pick it again: Options > Game > Item Filter.`);
+  return true;
 }
 
 async function refreshListing(): Promise<void> {
@@ -2095,6 +2147,7 @@ const simpleHost: SimpleHost = {
   status,
   openPath,
   openDialog: openFromDialog,
+  rename: renameFile,
   starter: async () => {
     if (isDirty() && !confirm('Discard your unsaved changes to this filter?')) return;
     try {

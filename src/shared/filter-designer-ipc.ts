@@ -8,6 +8,7 @@ export const FD_IPC = {
   openDialog: 'filter-designer:open-dialog',
   saveFilter: 'filter-designer:save',
   saveAs: 'filter-designer:save-as',
+  renameFilter: 'filter-designer:rename',
   catalog: 'filter-designer:catalog',
   openFolder: 'filter-designer:open-folder',
   alertSounds: 'filter-designer:alert-sounds',
@@ -132,6 +133,8 @@ export interface FilterDesignerBridge {
   openDialog(): Promise<LoadedFilter | null>;
   saveFilter(path: string, text: string): Promise<SaveResult>;
   saveAs(text: string, suggestedName: string): Promise<SaveResult | null>;
+  /** Renames a filter file in its folder (its .bak goes along); `name` is what the player typed. */
+  renameFilter(path: string, name: string): Promise<{ name: string; path: string }>;
   catalog(): Promise<CatalogItem[]>;
   openFolder(): Promise<void>;
   /** Loads the 16 alert sounds from the PoE2 install (cached after the first time). */

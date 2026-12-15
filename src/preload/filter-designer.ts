@@ -7,6 +7,7 @@ const bridge: FilterDesignerBridge = {
   openDialog: () => ipcRenderer.invoke(FD_IPC.openDialog),
   saveFilter: (path, text) => ipcRenderer.invoke(FD_IPC.saveFilter, path, text),
   saveAs: (text, name) => ipcRenderer.invoke(FD_IPC.saveAs, text, name),
+  renameFilter: (path, name) => ipcRenderer.invoke(FD_IPC.renameFilter, path, name),
   catalog: () => ipcRenderer.invoke(FD_IPC.catalog),
   openFolder: () => ipcRenderer.invoke(FD_IPC.openFolder),
   alertSounds: () => ipcRenderer.invoke(FD_IPC.alertSounds),

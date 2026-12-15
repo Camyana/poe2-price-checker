@@ -1,8 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
-import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { catalogFromTradeStatic, type CatalogItem } from '../core/filter/catalog';
+import { filterDisplayName, filterFileName } from '../core/filter/file-names';
 import { isTtsClipFile } from '../core/filter/tts';
 import { isVoiceId, voiceClipPath, type VoicePackInfo } from '../core/filter/voices';
 import type { TradeStaticGroup } from '../core/trade/types';
@@ -69,6 +70,7 @@ export class FilterDesigner {
     ipcMain.handle(FD_IPC.openDialog, () => this.openDialog());
     ipcMain.handle(FD_IPC.saveFilter, (_e, path: string, text: string) => this.save(path, text));
     ipcMain.handle(FD_IPC.saveAs, (_e, text: string, name: string) => this.saveAs(text, name));
+    ipcMain.handle(FD_IPC.renameFilter, (_e, path: string, name: string) => this.rename(path, name));
     ipcMain.handle(FD_IPC.catalog, () => this.catalog());
     ipcMain.handle(FD_IPC.alertSounds, () => loadAlertSounds());
     ipcMain.handle(FD_IPC.locateGame, () => this.locateGame());
@@ -203,6 +205,30 @@ export class FilterDesigner {
     await writeFile(path, text, 'utf8');
     this.backedUp.add(path);
     return { path };
+  }
+
+  /** Renames a filter in its own folder; its backup goes along. Never replaces another file. */
+  private async rename(path: string, typed: string): Promise<{ name: string; path: string }> {
+    assertFilterPath(path);
+    const checked = filterFileName(String(typed ?? ''));
+    if ('error' in checked) throw new Error(checked.error);
+    const target = join(dirname(path), checked.name);
+    if (target === path) return { name: basename(path), path };
+    // Windows names ignore case: "my filter" -> "My filter" is the same file, so let it through,
+    // but never onto another filter, whatever its case.
+    const sameFile = target.toLowerCase() === path.toLowerCase();
+    const taken = (await readdir(dirname(path))).find((n) => n.toLowerCase() === checked.name.toLowerCase() && n.toLowerCase() !== basename(path).toLowerCase());
+    if (taken || (!sameFile && existsSync(target))) {
+      throw new Error(`There is already a filter called ${filterDisplayName(taken ?? checked.name)}. Pick another name.`);
+    }
+    await rename(path, target);
+    const bak = `${path}.bak`;
+    if (existsSync(bak) && (sameFile || !existsSync(`${target}.bak`))) {
+      await rename(bak, `${target}.bak`).catch((err: Error) => log.warn(`Filter designer: kept ${bak}: ${err.message}`));
+    }
+    if (this.backedUp.delete(path)) this.backedUp.add(target);
+    log.info(`Renamed loot filter ${path} to ${target}`);
+    return { name: checked.name, path: target };
   }
 
   private async locateGame(): Promise<AlertSoundsResult | null> {

@@ -239,6 +239,72 @@ test('no filter yet: setup gets NeverSink\'s filter', async () => {
   await expect(page.locator('.s-file.active .s-file-name')).toHaveText('NeverSink (2)');
 });
 
+test('rename: from Home and from the wizard; the file and its backup follow', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await openSimple(join(fixtures, 'build-strictness.filter'));
+  copyFileSync(join(fixtures, 'parent-tiers.filter'), join(filterDir, 'Other.filter'));
+  writeFileSync(join(filterDir, 'My filter.filter.bak'), 'backup');
+  await page.locator('.s-rail-btn[data-page="home"]').click();
+  await expect(page.locator('#s-filter-name')).toHaveText('My filter');
+
+  // Escape leaves the name as it was.
+  await page.locator('.s-rename[data-rename="hero"]').click();
+  const input = page.locator('.s-rename-input[data-rename="hero"]');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('My filter');
+  await input.fill('Nope');
+  await input.press('Escape');
+  await expect(page.locator('#s-filter-name')).toHaveText('My filter');
+
+  // A name Windows can't use, or one taken by another filter, is refused and the box stays open.
+  await page.locator('.s-rename[data-rename="hero"]').click();
+  await input.fill('maps/strict');
+  await input.press('Enter');
+  await expect(page.locator('#status')).toContainText("can't have");
+  await expect(input).toBeVisible();
+  await input.fill('other');
+  await input.press('Enter');
+  await expect(page.locator('#status')).toContainText('already a filter called Other');
+  await expect(input).toBeVisible();
+
+  // Enter renames the file; the backup goes along, and nothing else is written.
+  await input.fill('Shadow campaign');
+  await input.press('Enter');
+  await expect(page.locator('#s-filter-name')).toHaveText('Shadow campaign');
+  await expect(page.locator('#status')).toContainText('Renamed to Shadow campaign');
+  await expect(page.locator('#file-pill')).toContainText('Shadow campaign');
+  expect(existsSync(join(filterDir, 'Shadow campaign.filter'))).toBe(true);
+  expect(existsSync(join(filterDir, 'My filter.filter'))).toBe(false);
+  expect(readFileSync(join(filterDir, 'Shadow campaign.filter.bak'), 'utf8')).toBe('backup');
+  expect(readFileSync(join(filterDir, 'Shadow campaign.filter'), 'utf8')).toBe(readFileSync(join(fixtures, 'build-strictness.filter'), 'utf8'));
+
+  // Edits still save to the renamed file.
+  await page.locator('.s-rail-btn[data-page="loot"]').click();
+  await page.locator('.s-bar[data-level="4"]').click();
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  expect(readFileSync(join(filterDir, 'Shadow campaign.filter'), 'utf8')).toContain('# TYPE:     4-VERY-STRICT');
+  expect(existsSync(join(filterDir, 'My filter.filter'))).toBe(false);
+
+  // The wizard's last step shows the name the game lists, and renames there too (clicking away keeps it).
+  await page.locator('#s-open-setup').click();
+  for (let i = 0; i < 8 && (await page.locator('.s-wizard-title').textContent()) !== 'Ready to play'; i++) await page.locator('#s-wiz-next').click();
+  await expect(page.locator('#s-wizard .s-path b')).toHaveText('Shadow campaign');
+  await page.locator('.s-rename[data-rename="play"]').click();
+  const playInput = page.locator('.s-rename-input[data-rename="play"]');
+  await playInput.fill('Shadow maps');
+  await page.locator('.s-wizard-title').click();
+  await expect(page.locator('#s-wizard .s-path b')).toHaveText('Shadow maps');
+  expect(existsSync(join(filterDir, 'Shadow maps.filter'))).toBe(true);
+  expect(existsSync(join(filterDir, 'Shadow campaign.filter'))).toBe(false);
+  await shot(page, 'simple-rename-wizard');
+  await page.keyboard.press('Escape');
+  await page.locator('.s-rail-btn[data-page="home"]').click();
+  await expect(page.locator('#s-filter-name')).toHaveText('Shadow maps');
+  await page.locator('.s-rename[data-rename="hero"]').click();
+  await shot(page, 'simple-rename-home');
+});
+
 test('setup fits a small window with many filters: the list scrolls, the buttons stay in view', async () => {
   test.skip(!!realFilter, 'Assertions target the bundled fixture.');
   const page = await launch(join(fixtures, 'build-strictness.filter'));
@@ -257,6 +323,18 @@ test('setup fits a small window with many filters: the list scrolls, the buttons
   await expect(page.locator('.s-file').last()).toBeInViewport();
   await expect(page.locator('#s-wiz-next')).toBeInViewport();
   await shot(page, 'simple-wizard-many-filters-small');
+  // Outside the wizard, the rail is taller than the window: it scrolls, and so does the page.
+  await page.keyboard.press('Escape');
+  const fits = await page.evaluate(() => {
+    const simple = document.querySelector('.simple')!.getBoundingClientRect();
+    const pageEl = document.querySelector('.s-page')!;
+    const rail = document.querySelector('.s-rail')!;
+    return { pageBottom: pageEl.getBoundingClientRect().bottom, simpleBottom: simple.bottom, railScrolls: rail.scrollHeight > rail.clientHeight };
+  });
+  expect(fits.pageBottom).toBeLessThanOrEqual(fits.simpleBottom + 1);
+  expect(fits.railScrolls).toBe(true);
+  await page.locator('.s-page').evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  await expect(page.locator('.s-home .s-play')).toBeInViewport();
 });
 
 test('loot and class pages, and the switch to the full editor and back', async () => {

@@ -26,11 +26,14 @@ body:not(.mode-simple) .simple-only { display: none !important; }
 .simple {
   flex: 1; min-height: 0;
   display: grid; grid-template-columns: 96px minmax(0, 1fr);
+  /* One row the window's height: a rail taller than a small window scrolls instead of stretching the page. */
+  grid-template-rows: minmax(0, 1fr);
 }
 .s-rail {
   display: flex; flex-direction: column; align-items: stretch; gap: 4px;
   padding: 14px 10px; border-right: 1px solid var(--line);
   background: rgba(0, 0, 0, 0.25);
+  min-height: 0; overflow-y: auto; scrollbar-width: none;
 }
 .s-rail-btn {
   position: relative;
@@ -517,3 +520,21 @@ input[type='number'].s-tierprice-amount { width: 74px; padding: 6px 8px; border-
 .s-style-row-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .s-wizard-card[data-step='style'] .s-styles { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 .s-wizard-card[data-step='style'] .s-style-ground { min-height: 128px; }
+
+/* Renaming the filter (Home banner, wizard's last step) ---------------------- */
+.s-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; vertical-align: middle; }
+.s-name h1 { min-width: 0; }
+.s-rename { color: var(--muted); flex: none; }
+.s-rename:hover { color: var(--gold); }
+.s-name-hero .s-rename { margin-top: 4px; }
+.s-name-play .s-rename { width: 26px; height: 26px; padding: 0; }
+.s-rename-input {
+  min-width: 0; width: min(420px, 100%); padding: 6px 10px; border-radius: 9px;
+  border: 1px solid var(--gold-line); background: rgba(0, 0, 0, 0.45); color: #fff3dc; font: inherit;
+}
+.s-rename-input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(240, 169, 59, 0.15); }
+.s-name-hero .s-rename-input { margin-top: 4px; font-family: var(--serif); font-size: 24px; font-weight: 600; }
+.s-name-play .s-rename-input { width: 220px; padding: 4px 8px; font-size: 14px; font-weight: 600; color: var(--gold); }
+.s-name.editing .btn.icon { flex: none; }
+.s-name-play.editing .btn.icon { width: 28px; height: 28px; padding: 0; }
+.s-rename-input::selection { background: rgba(240, 169, 59, 0.35); color: #fff; }

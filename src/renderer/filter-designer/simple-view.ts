@@ -125,6 +125,8 @@ export interface SimpleHost {
   status(message: string, warn?: boolean): void;
   openPath(path: string): Promise<void>;
   openDialog(): Promise<void>;
+  /** Renames the open filter's file; false (with a status message) when it can't. */
+  rename(name: string): Promise<boolean>;
   /** Downloads NeverSink's filter and opens it. */
   starter(): Promise<void>;
   catalog(): CatalogItem[];
@@ -167,6 +169,10 @@ const ui = {
   wizardEntered: false,
   busy: false,
   gearOpen: false,
+  /** Where the filter's name is being edited: the Home banner or the wizard's last step. */
+  renaming: undefined as 'hero' | 'play' | undefined,
+  /** What has been typed so far, so a redraw while renaming keeps it. */
+  renameDraft: undefined as string | undefined,
 };
 
 // ---------------------------------------------------------------------------
@@ -178,6 +184,7 @@ export function simplePage(): SimplePage {
 
 export function showPage(page: SimplePage, host: SimpleHost): void {
   ui.page = page;
+  ui.renaming = undefined;
   localStorage.setItem(PAGE_KEY, page);
   host.rerender();
   document.querySelector('.s-page')?.scrollTo({ top: 0 });
@@ -291,6 +298,99 @@ function filterTitle(file: LoadedFilter | null): string {
   return file ? file.name.replace(/\.filter$/i, '') : '';
 }
 
+/**
+ * The filter's name with a pencil to rename it (the game lists filters by
+ * file name). Editing: Enter or clicking away keeps the name, Escape doesn't.
+ */
+function filterName(host: SimpleHost, where: 'hero' | 'play', shown: HTMLElement): HTMLElement {
+  const name = filterTitle(host.file());
+  if (ui.renaming !== where) {
+    return h(
+      'span',
+      { class: `s-name s-name-${where}` },
+      shown,
+      h(
+        'button',
+        {
+          class: 'btn ghost icon s-rename',
+          'data-rename': where,
+          title: 'Rename',
+          'aria-label': 'Rename filter',
+          onclick: () => {
+            ui.renaming = where;
+            ui.renameDraft = undefined;
+            host.rerender();
+          },
+        },
+        icon('pencil', where === 'hero' ? 18 : 15),
+      ),
+    );
+  }
+  let done = false;
+  const input = h('input', {
+    type: 'text',
+    class: 's-rename-input',
+    'data-rename': where,
+    value: ui.renameDraft ?? name,
+    maxlength: '120',
+    spellcheck: 'false',
+    'aria-label': 'Filter name',
+  }) as HTMLInputElement;
+  const stop = () => {
+    done = true;
+    ui.renaming = undefined;
+    ui.renameDraft = undefined;
+    host.rerender();
+  };
+  const commit = async () => {
+    if (done) return;
+    if (input.value.trim() === name || !input.value.trim()) {
+      stop();
+      return;
+    }
+    done = true;
+    if (await host.rename(input.value)) {
+      ui.renaming = undefined;
+      ui.renameDraft = undefined;
+      host.rerender();
+    } else {
+      done = false;
+      input.focus();
+      input.select();
+    }
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void commit();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      stop();
+    }
+  });
+  input.addEventListener('input', () => (ui.renameDraft = input.value));
+  // Clicking away keeps the name; a redraw that replaces the input doesn't.
+  input.addEventListener('blur', () => setTimeout(() => input.isConnected && void commit()));
+  const fresh = ui.renameDraft === undefined;
+  requestAnimationFrame(() => {
+    input.focus();
+    if (fresh) input.select();
+  });
+  const ok = h('button', { class: 'btn primary icon s-rename-ok', title: 'Rename', 'aria-label': 'Save name' }, icon('check', 16));
+  // Mousedown, not click: the input's blur would get there first.
+  ok.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    void commit();
+  });
+  const cancel = h('button', { class: 'btn ghost icon s-rename-cancel', title: 'Cancel', 'aria-label': 'Cancel rename' }, icon('close', 16));
+  cancel.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    stop();
+  });
+  return h('span', { class: `s-name s-name-${where} editing` }, input, ok, cancel);
+}
+
 function ago(ms: number): string {
   const min = Math.round((Date.now() - ms) / 60000);
   if (min < 1) return 'just now';
@@ -368,7 +468,7 @@ function homePage(host: SimpleHost, doc: FilterDocument): HTMLElement {
     h(
       'section',
       { class: 's-hero' },
-      h('div', { class: 's-hero-text' }, h('div', { class: 's-kicker' }, 'Your filter'), h('h1', { id: 's-filter-name' }, filterTitle(file))),
+      h('div', { class: 's-hero-text' }, h('div', { class: 's-kicker' }, 'Your filter'), filterName(host, 'hero', h('h1', { id: 's-filter-name' }, filterTitle(file)))),
       h(
         'div',
         { class: 's-hero-actions' },
@@ -396,7 +496,7 @@ function miniBars(level: number): HTMLElement {
 }
 
 /** How to get the filter into the game: save, pick it, reload. */
-function playStrip(host: SimpleHost, compact: boolean): HTMLElement {
+function playStrip(host: SimpleHost, compact: boolean, renamable = false): HTMLElement {
   const dirty = host.dirty();
   const name = filterTitle(host.file());
   const save = h(
@@ -430,7 +530,20 @@ function playStrip(host: SimpleHost, compact: boolean): HTMLElement {
       'div',
       { class: 's-steps' },
       step(1, save),
-      step(2, h('span', { class: 's-path' }, 'Options', icon('arrowRight', 14), 'Game', icon('arrowRight', 14), 'Item Filter', icon('arrowRight', 14), h('b', {}, name))),
+      step(
+        2,
+        h(
+          'span',
+          { class: 's-path' },
+          'Options',
+          icon('arrowRight', 14),
+          'Game',
+          icon('arrowRight', 14),
+          'Item Filter',
+          icon('arrowRight', 14),
+          renamable ? filterName(host, 'play', h('b', {}, name)) : h('b', {}, name),
+        ),
+      ),
       step(3, copy),
     ),
   );
@@ -1382,6 +1495,7 @@ export function closeWizardIfOpen(host: SimpleHost): boolean {
 
 function closeWizard(host: SimpleHost): void {
   ui.wizard = undefined;
+  ui.renaming = undefined;
   ui.wizardEntered = false;
   localStorage.setItem(SETUP_DONE_KEY, '1');
   host.rerender();
@@ -1442,7 +1556,7 @@ function wizard(host: SimpleHost): HTMLElement {
       break;
     case 'play':
       title = 'Ready to play';
-      body = playStrip(host, true);
+      body = playStrip(host, true, true);
       break;
     default:
       title = 'Pick a filter';

@@ -102,7 +102,11 @@ tiles with the game's class portraits, loaded from the PoE2 wiki; gear under
 each tier S to E needs, in ex, chaos or div, shared with the Currency tab) and **Sounds**
 (one alert sound per tier, spoken names on or off). **Advanced** at the top
 right opens the full editor below on the same filter, and **Simple** goes
-back; the app remembers which you used last. Code:
+back; the app remembers which you used last. The pencil by the filter's name
+(Home, and the wizard's last step) renames the file, which is the name the
+game lists under Item Filter; its `.bak` and spoken-name settings go along,
+and a name another filter has (in any case) or Windows can't use is refused
+(`src/core/filter/file-names.ts`). Code:
 `src/renderer/filter-designer/simple-view.ts`, `simple.css`, `icons.ts`.
 
 **Advanced** uses the same look (`advanced.css`): the same top bar, where the
