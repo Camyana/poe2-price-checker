@@ -44,6 +44,23 @@ export class TradeApiError extends Error {
 export const FETCH_BATCH_SIZE = 10;
 
 /**
+ * Set on the RequestInit handed to `fetchImpl`: how long the request waited
+ * for rate limit room before it was sent, in ms. A wrapping fetch (the check
+ * log) can read it; a plain fetch ignores it.
+ */
+export const WAITED_MS: unique symbol = Symbol.for('poe2pc.waitedMs');
+
+/** How long a search and its fetched listings can be reused when the same search comes again. */
+export const RECENT_MS = 60_000;
+/** At most this many recent searches and fetches are kept. */
+const RECENT_MAX = 40;
+
+/** Asks a search or fetch to reuse an identical one from the last `reuseMs`. */
+export interface ReuseOptions {
+  reuseMs?: number;
+}
+
+/**
  * Thin, rate-limited client for the trade2 endpoints. It knows nothing about
  * items or pricing: see ../pricing for that.
  */
@@ -58,6 +75,8 @@ export class TradeApi {
   private leaguesEntry?: { at: number; promise: Promise<TradeLeague[]> };
   /** Last list that loaded, kept so a failed refresh can fall back to it. */
   private lastGoodLeagues?: TradeLeague[];
+  /** Recent searches and fetches, for a check of the same item again (see RECENT_MS). */
+  private readonly recent = new Map<string, { at: number; promise: Promise<unknown> }>();
 
   constructor(private readonly options: TradeApiOptions) {
     this.realm = options.realm ?? 'poe2';
@@ -127,27 +146,60 @@ export class TradeApi {
     return this.cachedData<{ result: TradeItemGroup[] }>('items').then((r) => r.result);
   }
 
-  search(league: string, query: SearchQuery): Promise<SearchResponse> {
-    return this.request<SearchResponse>(
-      'search',
-      'POST',
-      `/api/trade2/search/${this.realm}/${encodeURIComponent(league)}`,
-      query,
+  /**
+   * Runs a search. With `reuseMs`, the same search (same league and query)
+   * made in the last `reuseMs` is answered from memory: checking an item a
+   * second time is then instant. Every search is remembered either way.
+   */
+  search(league: string, query: SearchQuery, options: ReuseOptions = {}): Promise<SearchResponse> {
+    return this.remembered(`search ${league} ${JSON.stringify(query)}`, options.reuseMs, () =>
+      this.request<SearchResponse>(
+        'search',
+        'POST',
+        `/api/trade2/search/${this.realm}/${encodeURIComponent(league)}`,
+        query,
+      ),
     );
   }
 
-  async fetch(searchId: string, hashes: string[]): Promise<FetchedListing[]> {
-    const out: FetchedListing[] = [];
-    for (let i = 0; i < hashes.length; i += FETCH_BATCH_SIZE) {
-      const batch = hashes.slice(i, i + FETCH_BATCH_SIZE).join(',');
-      const res = await this.request<FetchResponse>(
-        'fetch',
-        'GET',
-        `/api/trade2/fetch/${batch}?query=${encodeURIComponent(searchId)}`,
-      );
-      for (const entry of res.result) if (entry) out.push(entry);
+  /** Fetches listings of a search; `reuseMs` as for search(). */
+  fetch(searchId: string, hashes: string[], options: ReuseOptions = {}): Promise<FetchedListing[]> {
+    return this.remembered(`fetch ${searchId} ${hashes.join(',')}`, options.reuseMs, async () => {
+      const out: FetchedListing[] = [];
+      for (let i = 0; i < hashes.length; i += FETCH_BATCH_SIZE) {
+        const batch = hashes.slice(i, i + FETCH_BATCH_SIZE).join(',');
+        const res = await this.request<FetchResponse>(
+          'fetch',
+          'GET',
+          `/api/trade2/fetch/${batch}?query=${encodeURIComponent(searchId)}`,
+        );
+        for (const entry of res.result) if (entry) out.push(entry);
+      }
+      return out;
+    });
+  }
+
+  /**
+   * Answers from the recent list when an identical request is young enough
+   * (or still on its way), otherwise asks and remembers the answer. Failures
+   * are forgotten.
+   */
+  private remembered<T>(key: string, reuseMs: number | undefined, load: () => Promise<T>): Promise<T> {
+    const now = this.now();
+    const hit = this.recent.get(key);
+    if (hit && reuseMs && now - hit.at < Math.min(reuseMs, RECENT_MS)) return hit.promise as Promise<T>;
+    const promise = load();
+    const entry = { at: now, promise };
+    this.recent.delete(key);
+    this.recent.set(key, entry);
+    promise.catch(() => {
+      if (this.recent.get(key) === entry) this.recent.delete(key);
+    });
+    for (const [k, v] of this.recent) {
+      if (this.recent.size <= RECENT_MAX && now - v.at < RECENT_MS) break;
+      this.recent.delete(k);
     }
-    return out;
+    return promise;
   }
 
   exchange(league: string, query: ExchangeQuery): Promise<ExchangeResponse> {
@@ -179,14 +231,17 @@ export class TradeApi {
     if (this.options.poesessid) headers.Cookie = `POESESSID=${this.options.poesessid}`;
 
     const timeoutMs = this.options.timeoutMs ?? 15_000;
+    const queuedAt = Date.now();
     const response = await this.limiter.schedule(bucket, async () => {
       try {
-        return await this.fetchImpl(this.baseUrl + path, {
+        const init: RequestInit & { [WAITED_MS]?: number } = {
           method,
           headers,
           body: body === undefined ? undefined : JSON.stringify(body),
           signal: AbortSignal.timeout(timeoutMs),
-        });
+        };
+        init[WAITED_MS] = Date.now() - queuedAt;
+        return await this.fetchImpl(this.baseUrl + path, init);
       } catch (err) {
         if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
           throw new TradeApiError(`The trade site didn't answer within ${timeoutMs / 1000}s. Try again.`, 0);

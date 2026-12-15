@@ -5,6 +5,7 @@ import { ExchangeHistory } from '../core/pricing/exchange-history';
 import { PriceChecker } from '../core/pricing/price-checker';
 import { UniqueArt } from '../core/pricing/unique-art';
 import type { ExchangeDraft, HistoryRange, QueryDraft } from '../core/pricing/types';
+import { RateLimiter } from '../core/trade/rate-limiter';
 import { TradeApi } from '../core/trade/trade-api';
 import { IPC } from '../shared/ipc';
 import { acceleratorModifiers } from '../core/copy-keys';
@@ -55,6 +56,14 @@ app.on('window-all-closed', () => undefined);
 
 let tray: Tray | null = null;
 
+/**
+ * One rate limiter for every trade client: the overlay's checker is rebuilt
+ * on settings reloads and sign-in, and the reward overlay and designer have
+ * their own clients, but they all spend the same per-IP budget. Separate
+ * limiters each thought they had all of it.
+ */
+const tradeLimiter = new RateLimiter();
+
 function createApi(store: ConfigStore): TradeApi {
   const config = store.get();
   const contact = config.trade.contact ? ` (contact: ${config.trade.contact})` : '';
@@ -63,6 +72,7 @@ function createApi(store: ConfigStore): TradeApi {
     poesessid: config.trade.poesessid || undefined,
     baseUrl: e2e ? process.env.POE2PC_TRADE_BASE_URL : undefined,
     fetchImpl: loggedFetch(poeFetch),
+    limiter: tradeLimiter,
   });
 }
 

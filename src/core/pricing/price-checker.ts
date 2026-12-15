@@ -1,6 +1,6 @@
 import type { AppConfig } from '../config';
 import type { ParsedItem } from '../item/types';
-import type { TradeApi } from '../trade/trade-api';
+import { RECENT_MS, type TradeApi } from '../trade/trade-api';
 import type { MarketSource } from './currency-market';
 import { currencyIcons } from './currency-icons';
 import { ExchangeProvider } from './exchange-provider';
@@ -39,7 +39,10 @@ export class PriceChecker {
 
   /** `excludeAccount`: leave this seller's listings out (the sale tracker pricing Cam's own). */
   async check(item: ParsedItem, options: { excludeAccount?: string } = {}): Promise<PriceResult> {
-    const ctx = await this.context();
+    // Checking the same item again within a minute reuses the last answer:
+    // the trade site takes a second or more per request. Searching from the
+    // overlay (rerun) always asks again.
+    const ctx: PricingContext = { ...(await this.context()), reuseMs: RECENT_MS };
     for (const provider of this.providers) {
       if (await provider.canHandle(item, ctx)) {
         const draft = await provider.createDraft(item, ctx);

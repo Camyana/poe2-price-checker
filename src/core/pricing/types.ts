@@ -296,6 +296,11 @@ export interface PricingContext {
   market?: MarketSource;
   /** Art of uniques seen in listings, for the unidentified unique picker. */
   art?: UniqueArt;
+  /**
+   * A check of an item (not an edited search): the same search made within
+   * this many ms is answered from memory instead of asking the trade site again.
+   */
+  reuseMs?: number;
 }
 
 /**

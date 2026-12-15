@@ -145,7 +145,8 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
   async run(draft: SearchDraft, ctx: PricingContext): Promise<PriceResult> {
     // Looked up alongside the search: prices are shown in exalted or divine.
     const rates = currencyRates(ctx, draft.league);
-    let search = await ctx.api.search(draft.league, buildSearchQuery(draft));
+    const reuse = { reuseMs: ctx.reuseMs };
+    let search = await ctx.api.search(draft.league, buildSearchQuery(draft), reuse);
     // Nothing listed for exalted or divine: the item may be worth less than an
     // exalt. Listings priced in alchemy come first; failing those, any currency
     // (Cam, 2026-12-14: Redblade Banners are all listed for chaos). Any
@@ -156,10 +157,10 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
     const price = draft.misc.priceCurrency;
     if (search.total === 0 && price?.enabled && price.value === EXALTED_OR_DIVINE) {
       const anyDraft: SearchDraft = { ...draft, misc: { ...draft.misc, priceCurrency: { ...price, enabled: false } } };
-      const any = await ctx.api.search(draft.league, buildSearchQuery(anyDraft));
+      const any = await ctx.api.search(draft.league, buildSearchQuery(anyDraft), reuse);
       if (any.total > 0) {
         const misc = { ...draft.misc, priceCurrency: { enabled: true, value: CHEAP_CURRENCY } };
-        const alch = await ctx.api.search(draft.league, buildSearchQuery({ ...draft, misc }));
+        const alch = await ctx.api.search(draft.league, buildSearchQuery({ ...draft, misc }), reuse);
         if (alch.total > 0) {
           search = alch;
           shownIn = 'alch';
@@ -173,7 +174,7 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
     }
     const count = Math.min(Math.max(ctx.config.pricing.listingCount, 1), 20);
     const fetched = search.result.length
-      ? await ctx.api.fetch(search.id, search.result.slice(0, count))
+      ? await ctx.api.fetch(search.id, search.result.slice(0, count), reuse)
       : [];
     // Unique art for the unidentified unique picker, from whatever came back.
     ctx.art?.remember(fetched);

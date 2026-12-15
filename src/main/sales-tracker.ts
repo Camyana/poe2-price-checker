@@ -29,6 +29,7 @@ import {
 } from '../core/sales/ledger';
 import { scanAccount } from '../core/sales/scan';
 import { valuationFrom } from '../core/sales/valuation';
+import { userActivity } from '../core/trade/activity';
 import { RateLimitWaitError } from '../core/trade/rate-limiter';
 import { TradeApiError, type TradeApi } from '../core/trade/trade-api';
 import { SALES_IPC, type QueueStatus, type SaleDetail, type SaleItemView, type SalesView, type ScanView } from '../shared/sales-ipc';
@@ -38,6 +39,14 @@ import { log } from './logger';
 /** Share of each trade rate limit window the tracker leaves free: by day for Cam's own checks, less at night. */
 const DAY_RESERVE = 0.35;
 const NIGHT_RESERVE = 0.1;
+/**
+ * The queue's next price check and a scheduled look at the listings wait
+ * this long after Cam's own last price check, so they never queue in front
+ * of his next one (the trade site takes over a second per request).
+ */
+const QUIET_AFTER_CHECK_MS = 30_000;
+/** The lighter night reserve only once Cam hasn't price checked anything for this long. */
+const NIGHT_IDLE_MS = 10 * 60 * 1000;
 /** Pause between two price checks of the queue, on top of waiting for rate limit room. */
 const DAY_GAP_MS = 6_000;
 const NIGHT_GAP_MS = 2_000;
@@ -229,19 +238,22 @@ export class SalesTracker {
   /* ---------- scanning ---------- */
 
   private reserve(): number {
-    return this.isNight() ? NIGHT_RESERVE : DAY_RESERVE;
+    // Playing late: the night window opened, but Cam is still checking prices.
+    return this.isNight() && userActivity.idleMs() >= NIGHT_IDLE_MS ? NIGHT_RESERVE : DAY_RESERVE;
   }
 
   private isNight(): boolean {
     return inNightWindow(new Date(), this.config.nightStart, this.config.nightEnd);
   }
 
-  /** Waits until a request leaves `reserve` of every rate limit window free. */
-  /** Waits for the queue's share of rate limit room, showing the wait in the window's dock. */
+  /**
+   * Waits for the queue's share of rate limit room, and until Cam's own
+   * price checks have been quiet a while, showing the wait in the window's dock.
+   */
   private async waitForRoom(api: TradeApi, bucket: 'search' | 'fetch'): Promise<void> {
     for (;;) {
       if (this.stopRequested) throw new Stopped();
-      const wait = api.roomWait(bucket, this.reserve());
+      const wait = Math.max(api.roomWait(bucket, this.reserve()), userActivity.holdMs(QUIET_AFTER_CHECK_MS));
       if (wait <= 0) break;
       this.queue.waitingUntil = Date.now() + wait;
       this.push();
@@ -253,14 +265,18 @@ export class SalesTracker {
     }
   }
 
-  /** Waits for the scan's share of rate limit room, or gives up when that would take long. */
+  /**
+   * Waits for the scan's share of rate limit room, or gives up when that
+   * would take long. A scan already running pauses while Cam price checks.
+   */
   private async waitForScanRoom(api: TradeApi, bucket: 'search' | 'fetch'): Promise<void> {
     const reserve = this.reserve();
     for (;;) {
       const wait = api.roomWait(bucket, reserve, Math.min(reserve, SCAN_LONG_RESERVE));
-      if (wait <= 0) return;
       if (wait > SCAN_MAX_WAIT_MS) throw new ScanDeferred(wait);
-      await sleep(wait);
+      const pause = Math.max(wait, userActivity.holdMs(0));
+      if (pause <= 0) return;
+      await sleep(pause);
     }
   }
 
@@ -269,6 +285,8 @@ export class SalesTracker {
     const account = this.config.account;
     if (!account || this.scanView.running) return;
     if (!manual && Date.now() < this.scanRetryAt) return;
+    // Cam is price checking: the next minute's tick starts it once he's been quiet a while.
+    if (!manual && userActivity.holdMs(QUIET_AFTER_CHECK_MS) > 0) return;
     const previous = this.scanView;
     this.scanView = { running: true, at: previous.at };
     this.push();

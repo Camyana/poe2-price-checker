@@ -7,6 +7,7 @@ import type { PricingContext, SearchDraft } from '../src/core/pricing/types';
 import { DEFAULT_CONFIG } from '../src/core/config';
 import { BaseTypeIndex } from '../src/core/trade/static-index';
 import type { TradeApi } from '../src/core/trade/trade-api';
+import { UserActivity } from '../src/core/trade/activity';
 import type { FetchedListing, SearchQuery, TradeItemGroup } from '../src/core/trade/types';
 
 /** Cam's unidentified unique Shortsword, 2026-12-15. */
@@ -213,6 +214,25 @@ describe('unique art lookup', () => {
     await art.lookup(busy as unknown as TradeApi, ['Mock'], [{ name: 'Bluefang', type: 'Shortsword' }], none);
     expect(busy.search).not.toHaveBeenCalled();
     expect(none).not.toHaveBeenCalled();
+  });
+
+  it('waits while a price check runs, so it never sits in front of one', async () => {
+    const api = fakeApi({ League: { Bluefang: [listing({ name: 'Bluefang', rarity: 'Unique', icon: ART.Bluefang })] } });
+    const activity = new UserActivity(() => 0);
+    const done = activity.begin();
+    const slept: number[] = [];
+    const art = new UniqueArt({
+      activity,
+      sleep: async (ms) => {
+        slept.push(ms);
+        // Cam's check ends while the lookup waits.
+        if (slept.length === 2) done();
+      },
+    });
+    await art.lookup(api as unknown as TradeApi, ['League'], [{ name: 'Bluefang', type: 'Shortsword' }], () => undefined);
+    expect(slept).toEqual([250, 250]);
+    expect(api.search).toHaveBeenCalledTimes(1);
+    expect(art.get('Bluefang')).toBe(ART.Bluefang);
   });
 
   it('looks up only what the shown draft is missing, in the league and Standard', async () => {

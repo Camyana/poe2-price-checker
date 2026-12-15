@@ -4,8 +4,9 @@ import type { PriceChecker } from '../core/pricing/price-checker';
 import type { ExchangeDraft, HistoryRange, PriceHistory, QueryDraft } from '../core/pricing/types';
 import type { ItemSummary } from '../shared/ipc';
 import type { ModifierKey } from '../core/copy-keys';
+import { userActivity } from '../core/trade/activity';
 import { captureItemText } from './item-capture';
-import { logItemText } from './check-log';
+import { logItemText, logResult } from './check-log';
 import { log } from './logger';
 import type { OverlayWindow } from './overlay-window';
 
@@ -46,6 +47,7 @@ export class PriceCheckService {
 
   /** `held`: modifiers the user is holding for the hotkey (see captureItemText). */
   async checkItemUnderCursor(held?: ReadonlySet<ModifierKey>): Promise<void> {
+    const startedAt = Date.now();
     // The advanced copy (Ctrl+Alt+C) adds each mod's roll range, which says
     // which of a unique's mods vary between copies. It parses the same. But
     // its Alt pins the hovered tooltip in the game while "Pin popups" is on
@@ -56,10 +58,11 @@ export class PriceCheckService {
       log.info('No item text on the clipboard');
       return;
     }
-    await this.checkText(text);
+    await this.checkText(text, startedAt);
   }
 
-  async checkText(text: string): Promise<void> {
+  /** `startedAt`: when the hotkey was pressed, for the check log's timing. */
+  async checkText(text: string, startedAt = Date.now()): Promise<void> {
     const gen = ++this.generation;
     logItemText(text);
     let item: ParsedItem;
@@ -75,10 +78,14 @@ export class PriceCheckService {
     this.overlay.show();
     await this.overlay.send({ status: 'loading', item: summary });
 
+    // Background trade work (the sale tracker, art lookups) waits while this runs.
+    const done = userActivity.begin();
     try {
       const result = await this.checker.check(item);
       if (gen === this.generation) {
         await this.overlay.send({ status: 'result', item: summary, result });
+        logResult(Date.now() - startedAt);
+        done();
         this.findUniqueArt(result.draft);
       }
     } catch (err) {
@@ -86,6 +93,8 @@ export class PriceCheckService {
       if (gen === this.generation) {
         await this.overlay.send({ status: 'error', item: summary, message: errorMessage(err) });
       }
+    } finally {
+      done();
     }
   }
 
@@ -121,18 +130,24 @@ export class PriceCheckService {
   }
 
   async rerun(draft: QueryDraft): Promise<void> {
+    const startedAt = Date.now();
     const gen = ++this.generation;
     const item = this.overlay.state?.item;
     await this.overlay.send({ status: 'loading', item });
+    const done = userActivity.begin();
     try {
       const result = await this.checker.rerun(draft);
       if (gen === this.generation) {
         await this.overlay.send({ status: 'result', item, result });
+        logResult(Date.now() - startedAt);
+        done();
         this.findUniqueArt(result.draft);
       }
     } catch (err) {
       log.error('Re-search failed', err);
       if (gen === this.generation) await this.overlay.send({ status: 'error', item, message: errorMessage(err) });
+    } finally {
+      done();
     }
   }
 }

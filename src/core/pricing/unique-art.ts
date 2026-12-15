@@ -1,3 +1,4 @@
+import { userActivity, type UserActivity } from '../trade/activity';
 import type { TradeApi } from '../trade/trade-api';
 import type { FetchedListing, SearchQuery } from '../trade/types';
 
@@ -26,6 +27,8 @@ export interface UniqueArtOptions {
   maxWaitMs?: number;
   /** Tests pass a fake one. */
   sleep?: (ms: number) => Promise<void>;
+  /** Lookups wait while a price check runs. Default: the app's tracker. */
+  activity?: UserActivity;
 }
 
 /**
@@ -118,13 +121,17 @@ export class UniqueArt {
     return undefined;
   }
 
-  /** Waits until a request leaves the reserve free. False when that would take too long. */
+  /**
+   * Waits until a request leaves the reserve free and no price check is
+   * running (a lookup sent during one would sit in front of its request).
+   * False when that would take too long.
+   */
   private async waitForRoom(api: TradeApi, bucket: 'search' | 'fetch'): Promise<boolean> {
-    const { reserve = 0.4, longReserve = 0.5, maxWaitMs = 60_000 } = this.options;
+    const { reserve = 0.4, longReserve = 0.5, maxWaitMs = 60_000, activity = userActivity } = this.options;
     const sleep = this.options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
     let waited = 0;
     for (;;) {
-      const wait = api.roomWait(bucket, reserve, longReserve);
+      const wait = Math.max(api.roomWait(bucket, reserve, longReserve), activity.holdMs(0));
       if (wait <= 0) return true;
       if (waited + wait > maxWaitMs) return false;
       await sleep(wait);
