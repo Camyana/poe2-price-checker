@@ -3,7 +3,8 @@ import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs
 import { join } from 'node:path';
 import { bundledModDatabase } from '../core/mods/load';
 import { groupRevealOptions, matchRevealOptions, type OcrLine } from '../core/mods/reveal';
-import { findRewardRows, fuzzyNameLookup, priceRewardRows, type RewardRow } from '../core/pricing/reward-rows';
+import { findRewardRows, fuzzyNameLookup, isKnownRow, priceRewardRows, type RewardPrices, type RewardRow } from '../core/pricing/reward-rows';
+import { RewardTradePrices } from '../core/pricing/reward-trade';
 import type { PricingContext } from '../core/pricing/types';
 import { REVEAL_IPC, type RevealState } from '../shared/reveal-ipc';
 import { log } from './logger';
@@ -42,6 +43,11 @@ export class RevealOverlay {
   /** Set when the check under way was closed (hotkey again or Esc): its result is dropped. */
   private cancelled = false;
   private lookup: { index: object; idFor: (name: string) => string | undefined } | undefined;
+  private gemLookup: { index: object; gemFor: (name: string) => string | undefined } | undefined;
+  /** Trade prices of reward gems, kept between checks. */
+  private readonly tradePrices = new RewardTradePrices();
+  /** The reward list on screen while its gem rows are still being priced; `stopped` once it's closed. */
+  private rewardRun: { stopped: boolean } | null = null;
 
   constructor(
     private readonly hotkeyLabel: () => string,
@@ -71,6 +77,7 @@ export class RevealOverlay {
     }
     this.busy = true;
     this.cancelled = false;
+    this.stopRewardRun();
     const cursor = screen.getCursorScreenPoint();
     const display = screen.getDisplayNearestPoint(cursor);
     // Loads the overlay page (first use only) while the screen is captured.
@@ -130,14 +137,47 @@ export class RevealOverlay {
       const idFor = (n: string) => index.idFor(n);
       this.lookup = { index, idFor: fuzzyNameLookup(idFor, index.names()) };
     }
-    const rows = findRewardRows(lines, this.lookup.idFor, (id) => index.groupFor(id));
+    const rows = findRewardRows(lines, this.lookup.idFor, (id) => index.groupFor(id), await this.gemNames(ctx));
     return known(rows) >= 2 ? { rows, ctx } : undefined;
   }
 
+  /** Gem names for "Skill Level 20: ..." rows, from the trade site's item list. Undefined if it won't load. */
+  private async gemNames(ctx: PricingContext): Promise<((name: string) => string | undefined) | undefined> {
+    try {
+      const bases = await ctx.data.baseTypes();
+      if (this.gemLookup?.index !== bases) {
+        this.gemLookup = { index: bases, gemFor: fuzzyNameLookup((n) => bases.gemFor(n), bases.gemNames()) };
+      }
+      return this.gemLookup.gemFor;
+    } catch (err) {
+      log.warn('Reward prices: gem list unavailable', err);
+      return undefined;
+    }
+  }
+
+  /**
+   * Shows the list with its Currency Exchange prices at once, then prices
+   * its gems on the trade site and fills each in as it comes.
+   */
   private async showRewardRows(rows: RewardRow[], ctx: PricingContext, display: Display): Promise<void> {
+    this.stopRewardRun();
     const priced = await priceRewardRows(rows, ctx);
+    await this.show(display, this.rewardState(priced, display));
+    if (!priced.rows.some((r) => r.pending) || !this.win || !overlayGate.isOpen(this.win)) return;
+    const run = { stopped: false };
+    this.rewardRun = run;
+    const win = this.win;
+    void this.tradePrices
+      .priceGems(priced, ctx, () => this.update(this.rewardState(priced, display)), () => run.stopped || !overlayGate.isOpen(win))
+      .catch((err) => log.warn('Reward gem prices failed', err))
+      .finally(() => {
+        if (this.rewardRun === run) this.rewardRun = null;
+      });
+  }
+
+  private rewardState(priced: RewardPrices, display: Display): RevealState {
     const { x: ox, y: oy } = display.bounds;
-    await this.show(display, {
+    return {
       status: 'rewards',
       rows: priced.rows.map((r) => ({ ...r, box: { ...r.box, x: r.box.x - ox, y: r.box.y - oy } })),
       currency: priced.currency,
@@ -145,28 +185,45 @@ export class RevealOverlay {
       best: priced.best,
       warning: priced.warning,
       hotkey: this.hotkeyLabel(),
-    });
+    };
+  }
+
+  /** Gem prices still coming in for the list on screen stop coming. */
+  private stopRewardRun(): void {
+    if (this.rewardRun) this.rewardRun.stopped = true;
+    this.rewardRun = null;
+  }
+
+  /** New prices for the list already up: redrawn in place, and it stays up a while longer. */
+  private update(state: RevealState): void {
+    const win = this.win;
+    if (!win || win.isDestroyed() || !overlayGate.isOpen(win)) return;
+    this.lastState = state;
+    win.webContents.send(REVEAL_IPC.state, state);
+    if (this.hideTimer) clearTimeout(this.hideTimer);
+    this.hideTimer = setTimeout(() => this.hide(), AUTO_HIDE_MS);
   }
 
   /** Matches OCR lines (in screen DIPs) and shows the badges. Test hook too. */
   async showLines(lines: OcrLine[], display: Display = screen.getPrimaryDisplay()): Promise<void> {
     const options = groupRevealOptions(lines);
-    if (!options.length) {
-      await this.showMessage(display, 'No reveal options found. Open the Well of Souls reveal, then press the hotkey.');
+    const result = options.length ? matchRevealOptions(bundledModDatabase(), options, this.lastItem()) : undefined;
+    // Stray HUD text or a list it can't price matches nothing: a "Not recognised"
+    // badge beside each line of it would only get in the way.
+    const known = result?.options.filter((o) => o.status !== 'unknown') ?? [];
+    if (!result || !known.length) {
+      await this.showMessage(display, 'No reveal options found. Open the Well of Souls reveal or a reward list, then press the hotkey.');
       return;
     }
-    const result = matchRevealOptions(bundledModDatabase(), options, this.lastItem());
     // Badges are drawn in window coordinates.
     const { x: ox, y: oy } = display.bounds;
-    // Stray HUD text caught in the scan area matches nothing: drop it when real options were found.
-    const known = result.options.filter((o) => o.status !== 'unknown');
-    const shown = known.length ? known : result.options;
-    const shifted = shown.map((o) => ({ ...o, box: { ...o.box, x: o.box.x - ox, y: o.box.y - oy } }));
+    const shifted = known.map((o) => ({ ...o, box: { ...o.box, x: o.box.x - ox, y: o.box.y - oy } }));
     await this.show(display, { status: 'result', ...result, options: shifted, hotkey: this.hotkeyLabel() });
   }
 
   hide(): void {
     if (this.busy) this.cancelled = true;
+    this.stopRewardRun();
     if (this.hideTimer) clearTimeout(this.hideTimer);
     this.hideTimer = null;
     // Also closes badges waiting for the game to come back to the front.
@@ -302,7 +359,7 @@ export class RevealOverlay {
 }
 
 function known(rows: RewardRow[]): number {
-  return rows.filter((r) => r.id).length;
+  return rows.filter(isKnownRow).length;
 }
 
 /**

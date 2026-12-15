@@ -53,6 +53,8 @@ export class BaseTypeIndex {
   private readonly types: string[];
   /** Unique names by base type, in the trade site's order. */
   private readonly uniques = new Map<string, string[]>();
+  /** Gem names by lower case, as the trade site spells them ("Fragments Of The Past"). */
+  private readonly gems = new Map<string, string>();
 
   constructor(groups: TradeItemGroup[]) {
     const set = new Set<string>();
@@ -60,6 +62,7 @@ export class BaseTypeIndex {
       for (const entry of group.entries) {
         if (!entry.type) continue;
         set.add(entry.type);
+        if (group.id === 'gem' && !this.gems.has(entry.type.toLowerCase())) this.gems.set(entry.type.toLowerCase(), entry.type);
         if (entry.flags?.unique && entry.name) {
           const names = this.uniques.get(entry.type) ?? [];
           // Legacy and alternate versions share a name: one choice each.
@@ -75,6 +78,16 @@ export class BaseTypeIndex {
   /** Finds the base type inside a magic item's name. */
   resolve(magicName: string): string | undefined {
     return this.types.find((t) => magicName.includes(t));
+  }
+
+  /** Every skill, support and spirit gem the trade site lists. */
+  gemNames(): string[] {
+    return [...this.gems.values()];
+  }
+
+  /** "fragments of the past" -> "Fragments Of The Past"; undefined when it isn't a gem. */
+  gemFor(name: string): string | undefined {
+    return this.gems.get(name.toLowerCase());
   }
 
   /**

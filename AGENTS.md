@@ -117,7 +117,7 @@ one shared `RateLimiter` (`core/trade/rate-limiter.ts`), created once in
 | --- | --- | --- | --- | --- |
 | Price check overlay (Ctrl+E) | `price-check-service.ts`, `overlay-window.ts`, `overlay-bounds.ts`, `item-capture.ts`, `check-log.ts` | `item/`, `pricing/`, `trade/` | `renderer/index.html`, `overlay.ts`, `styles.css` | `test/parser`, `query-builder`, `mod-value`, `pseudo`, ... `e2e/overlay.spec.ts`, `unique-picker.spec.ts` |
 | Mod tier checker (F6) | `tier-checker.ts` | `mods/tier-check.ts`, `mods/mod-db.ts`, `mods/mod-data.json` | `renderer/tiers/` | `test/tiers.test.ts`, `e2e/tiers.spec.ts` |
-| Screen check: reveal tiers and reward prices (Ctrl+Q, F7) | `reveal-overlay.ts`, `windows-ocr.ts` (+ `assets/ocr.ps1`) | `mods/reveal.ts`, `pricing/reward-rows.ts` | `renderer/reveal/` | `test/reveal`, `reward-rows`, `e2e/reveal.spec.ts`, `rewards.spec.ts` |
+| Screen check: reveal tiers and reward prices (Ctrl+Q, F7) | `reveal-overlay.ts`, `windows-ocr.ts` (+ `assets/ocr.ps1`) | `mods/reveal.ts`, `pricing/reward-rows.ts` (rows, exchange prices), `pricing/reward-trade.ts` (gem rows via trade search) | `renderer/reveal/` | `test/reveal`, `reward-rows`, `reward-trade`, `e2e/reveal.spec.ts`, `rewards.spec.ts` |
 | Loot filter designer (Ctrl+Shift+F) | `filter-designer.ts`, `game-sounds.ts`, `designer-market.ts` | `filter/` (parse, tiers, styles, strictness, build, chase bases, voices) | `renderer/filter-designer/` | `test/filter`, `parent-tiers`, `build-strictness`, `chase-bases`, `currency-tiers`..., `e2e/filter-designer.spec.ts`, `simple-mode.spec.ts`... |
 | Campaign guide (Ctrl+Shift+G) | `campaign-guide.ts`, `client-log.ts`, `log-tailer.ts` | `guide/campaign.ts` (route), `guide/engine.ts`, `guide/log-parser.ts` | `renderer/guide/` | `test/guide.test.ts`, `e2e/guide.spec.ts` |
 | Money making guides (Ctrl+O) | `money-guides.ts` | `farming/` (`guides.ts` is the content) | `renderer/money-guides/` | `test/farming.test.ts` |
@@ -129,6 +129,16 @@ one shared `RateLimiter` (`core/trade/rate-limiter.ts`), created once in
 | Auto-update | `updater.ts` | `update-status.ts` | | `test/update-status.test.ts` |
 
 Main-process paths are under `src/main/`, core paths under `src/core/`.
+
+The screen check reads a reward list in two steps. `findRewardRows` keeps
+OCR lines that name a Currency Exchange item, a pile of one ("Verisium
+Pile") or, with the trade site's gem list (`BaseTypeIndex.gemFor`), a
+Runeshape gem row ("Skill Level 20: Conductive Runes"); lines lined up with
+two or more of those are rows too. `priceRewardRows` prices the exchange rows
+at once and marks gem rows pending; `RewardTradePrices.priceGems` then runs
+one trade search per gem (cached 30 minutes), waiting for rate limit room
+so price checks never queue behind it, and `reveal-overlay.ts` redraws the
+tags as each answer comes in.
 
 In the filter designer, `designer.ts` is the Advanced editor and the shell
 both modes share (state, undo, save, voices); `simple-view.ts` is Simple mode

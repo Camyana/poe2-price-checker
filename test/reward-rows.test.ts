@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG } from '../src/core/config';
 import type { OcrLine } from '../src/core/mods/reveal';
 import type { MarketSource } from '../src/core/pricing/currency-market';
-import { findRewardRows, fuzzyNameLookup, priceRewardRows, splitCount } from '../src/core/pricing/reward-rows';
-import { StaticIndex } from '../src/core/trade/static-index';
-import type { TradeStaticGroup } from '../src/core/trade/types';
+import { findRewardRows, fuzzyNameLookup, isKnownRow, parseGemReward, priceRewardRows, splitCount } from '../src/core/pricing/reward-rows';
+import { BaseTypeIndex, StaticIndex } from '../src/core/trade/static-index';
+import type { TradeItemGroup, TradeStaticGroup } from '../src/core/trade/types';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PricingContext } from '../src/core/pricing/types';
@@ -143,7 +143,7 @@ describe('A live Runes of Aldur page (Windows OCR of test/fixtures/reveal/aldur-
     line(1433, 1180, 213, 25, 'Not on the exchange'),
   ];
   const summary = (lines: OcrLine[]) =>
-    findRewardRows(lines, lookup, (id) => index.groupFor(id)).map((r) => `${r.count}x ${r.id ?? `(${r.name})`}`);
+    findRewardRows(lines, lookup, (id) => index.groupFor(id)).map((r) => (r.pile ? `pile of ${r.id}` : `${r.count}x ${r.id ?? `(${r.name})`}`));
 
   it('reads "IX" and "lx" as 1x', () => {
     expect(splitCount('IX Chaos Orb')).toEqual({ count: 1, name: 'Chaos Orb' });
@@ -154,6 +154,7 @@ describe('A live Runes of Aldur page (Windows OCR of test/fixtures/reveal/aldur-
   it('matches names OCR split or misread', () => {
     expect(lookup('Greater Orb of Au mentation')).toBe('greater-orb-of-augmentation');
     expect(lookup('Chaos 0rb')).toBe('chaos');
+    // A pile is its own row kind (a stack of Verisium), not a name of the exchange.
     expect(lookup('Verisium Pile')).toBeUndefined();
     expect(lookup('UUiscovered')).toBeUndefined();
     expect(lookup('Currency Exchange prices from')).toBeUndefined();
@@ -162,7 +163,7 @@ describe('A live Runes of Aldur page (Windows OCR of test/fixtures/reveal/aldur-
   it('finds every row read at 1x', () => {
     expect(summary(ONE_X)).toEqual([
       '1x alch',
-      '1x (Verisium Pile)',
+      'pile of verisium',
       '1x greater-orb-of-transmutation',
       '1x greater-orb-of-augmentation',
       '1x chaos',
@@ -175,7 +176,7 @@ describe('A live Runes of Aldur page (Windows OCR of test/fixtures/reveal/aldur-
   it('finds all nine rows read at 2x', () => {
     expect(summary(TWO_X)).toEqual([
       '1x alch',
-      '1x (Verisium Pile)',
+      'pile of verisium',
       '1x greater-orb-of-transmutation',
       '1x greater-orb-of-augmentation',
       '1x chaos',
@@ -184,5 +185,102 @@ describe('A live Runes of Aldur page (Windows OCR of test/fixtures/reveal/aldur-
       '1x regal',
       '1x exalted',
     ]);
+  });
+});
+
+describe('parseGemReward', () => {
+  const GEMS: Record<string, string> = { 'conductive runes': 'Conductive Runes', 'fragments of the past': 'Fragments Of The Past', 'concussive runes': 'Concussive Runes' };
+  const gemFor = (n: string) => GEMS[n.toLowerCase()];
+
+  it('reads the level and kind of a Runeshape gem row', () => {
+    expect(parseGemReward('Skill Level 20: Conductive Runes', gemFor)).toEqual({ name: 'Conductive Runes', level: 20, support: false });
+    expect(parseGemReward('Skill: Fragments of the Past', gemFor)).toEqual({ name: 'Fragments Of The Past', support: false });
+    expect(parseGemReward('Support: Concussive Runes', gemFor)).toEqual({ name: 'Concussive Runes', support: true });
+  });
+
+  it('forgives OCR slips in the prefix', () => {
+    expect(parseGemReward('Skill Level 2O; Conductive Runes.', gemFor)).toEqual({ name: 'Conductive Runes', level: 20, support: false });
+    expect(parseGemReward('SkiII Level 20 Conductive Runes', gemFor)).toEqual({ name: 'Conductive Runes', level: 20, support: false });
+  });
+
+  it('needs a gem after the prefix', () => {
+    expect(parseGemReward('Skill: Nothing Real', gemFor)).toBeUndefined();
+    expect(parseGemReward('Conductive Runes', gemFor)).toBeUndefined();
+    expect(parseGemReward('Skill Level Eternal March lift', gemFor)).toBeUndefined();
+  });
+});
+
+describe('A live Runeshape Combinations list (Windows OCR of test/fixtures/reveal/runeshape-live.png)', () => {
+  const statics = JSON.parse(readFileSync(join(__dirname, 'fixtures/live-static.json'), 'utf8')) as { result: TradeStaticGroup[] };
+  const items = JSON.parse(readFileSync(join(__dirname, 'fixtures/live-gems.json'), 'utf8')) as { result: TradeItemGroup[] };
+  const index = new StaticIndex(statics.result);
+  const bases = new BaseTypeIndex(items.result);
+  const idFor = fuzzyNameLookup((n) => index.idFor(n), index.names());
+  const gemFor = fuzzyNameLookup((n) => bases.gemFor(n), bases.gemNames());
+  const line = (x: number, y: number, width: number, height: number, text: string): OcrLine => ({ text, x, y, width, height });
+  // Read at 2x, as the screen check reads a list once it finds one. The
+  // screenshot has the old "Not recognised" tags on it; one covered the
+  // Eternal March row, which is put back here as the other rows read.
+  const TWO_X = [
+    line(471, 292, 448, 71, 'Ruweshape Combimüou'),
+    line(627, 419, 720, 41, 'Skill Level 20: Conductive Runes'),
+    line(813, 545, 533, 51, 'Skill Level 20: Repulsion'),
+    line(661, 671, 687, 41, 'Skill Level 20: Frostflame Nova'),
+    line(617, 799, 732, 49, 'Skill Level 20: Fragments Of The Past'),
+    line(711, 923, 636, 41, 'Skill Level 20: Eternal March'),
+    line(677, 1049, 673, 52, 'Skill Level 20: Detonate Living'),
+    line(1054, 1175, 294, 40, 'Verisium Pile'),
+    line(741, 1304, 606, 48, 'Support: Concussive Runes'),
+    line(821, 1427, 526, 41, 'Skill: Conductive Runes'),
+    line(1007, 1553, 339, 51, 'Skill: Repulsion'),
+    line(855, 1679, 494, 40, 'Skill: Frostflame Nova'),
+  ];
+  const describeRow = (r: ReturnType<typeof findRewardRows>[number]) =>
+    r.gem ? `${r.gem.support ? 'support' : 'skill'} ${r.gem.name}${r.gem.level ? ` lvl ${r.gem.level}` : ''}` : r.pile ? `pile of ${r.id}` : `${r.count}x ${r.id}`;
+
+  it('lists the trade site gems by name', () => {
+    expect(bases.gemNames().length).toBeGreaterThan(1000);
+    expect(bases.gemFor('fragments of the past')).toBe('Fragments Of The Past');
+    expect(bases.gemFor('Verisium')).toBeUndefined();
+  });
+
+  it('finds every gem row and the Verisium Pile', () => {
+    expect(findRewardRows(TWO_X, idFor, (id) => index.groupFor(id), gemFor).map(describeRow)).toEqual([
+      'skill Conductive Runes lvl 20',
+      'skill Repulsion lvl 20',
+      'skill Frostflame Nova lvl 20',
+      'skill Fragments Of The Past lvl 20',
+      'skill Eternal March lvl 20',
+      'skill Detonate Living lvl 20',
+      'pile of verisium',
+      'support Concussive Runes',
+      'skill Conductive Runes',
+      'skill Repulsion',
+      'skill Frostflame Nova',
+    ]);
+  });
+
+  it('without the gem list, only the pile is known: too little to call it a reward list', () => {
+    // Why the list used to fall through to the Well of Souls check ("Not recognised" beside each row).
+    expect(findRewardRows(TWO_X, idFor, (id) => index.groupFor(id)).filter(isKnownRow)).toHaveLength(1);
+  });
+
+  it('prices the pile per Verisium and leaves the gems for the trade site', async () => {
+    const market: MarketSource = {
+      name: 'poe.ninja',
+      price: async (_l, id) => (id === 'verisium' ? { value: 0.0001, primary: 'divine', rates: { exalted: 70 } } : undefined),
+      rates: async () => ({ primary: 'divine', rates: { exalted: 70 } }),
+      history: async () => undefined,
+    };
+    const config = { ...DEFAULT_CONFIG, pricing: { ...DEFAULT_CONFIG.pricing, exchangeCurrency: 'divine' } };
+    const ctx = { config, league: 'Test', market } as unknown as PricingContext;
+    const r = await priceRewardRows(findRewardRows(TWO_X, idFor, (id) => index.groupFor(id), gemFor), ctx);
+    const pile = r.rows[6]!;
+    expect(pile.each).toBeCloseTo(0.0001);
+    expect(pile.total).toBeUndefined();
+    expect(r.rows.filter((row) => row.pending)).toHaveLength(10);
+    expect(r.best).toBeUndefined();
+    // Trade prices are counted in exalted: 1 ex is 1/70 div.
+    expect(r.perExalted).toBeCloseTo(1 / 70);
   });
 });

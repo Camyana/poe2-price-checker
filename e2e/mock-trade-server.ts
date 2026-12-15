@@ -161,6 +161,8 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
       return send({
         result: [
           { id: 'accessory', label: 'Accessories', entries: [{ type: 'Sapphire Ring' }] },
+          // Gems a Runeshape Combinations list can give.
+          { id: 'gem', label: 'Gems', entries: [{ type: 'Conductive Runes' }, { type: 'Repulsion' }, { type: 'Concussive Runes' }] },
           {
             id: 'weapon',
             label: 'Weapons',

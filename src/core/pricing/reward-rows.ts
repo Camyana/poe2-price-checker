@@ -1,12 +1,25 @@
 import type { OcrLine } from '../mods/reveal';
-import type { MarketPrice } from './currency-market';
+import { convert, type MarketPrice } from './currency-market';
 import type { PricingContext } from './types';
 
 /**
- * Reward lists read off the screen, such as the Runes of Aldur page: rows
- * like "2x Exalted Orb" or "Verisium Pile". Each row is matched to a trade
- * exchange item and priced with the Currency Exchange (poe.ninja) prices.
+ * Reward lists read off the screen, such as the Runes of Aldur pages: rows
+ * like "2x Exalted Orb" or "Verisium Pile", and on the Runeshape
+ * Combinations list gems: "Skill Level 20: Conductive Runes", "Skill:
+ * Repulsion", "Support: Concussive Runes". Currency rows are matched to a
+ * trade exchange item and priced with the Currency Exchange (poe.ninja)
+ * prices here; gems aren't on the exchange, so reward-trade.ts prices them
+ * with trade searches afterwards.
  */
+
+/** A gem a reward row gives. */
+export interface GemReward {
+  /** Its name as the trade site spells it, e.g. "Fragments Of The Past". */
+  name: string;
+  /** "Skill Level 20: ..." gives a level 20 gem. Without a level, listings of any level are compared. */
+  level?: number;
+  support: boolean;
+}
 
 export interface RewardRow {
   count: number;
@@ -14,14 +27,27 @@ export interface RewardRow {
   /** Trade exchange id, e.g. "exalted". Undefined: a row of the list that isn't on the exchange. */
   id?: string;
   group?: string;
+  /** A gem: priced with a trade search (reward-trade.ts), not the exchange. */
+  gem?: GemReward;
+  /**
+   * A stack of the exchange item `id` whose size the list doesn't show
+   * ("Verisium Pile" is some Verisium): only the price of one is known.
+   */
+  pile?: boolean;
   box: { x: number; y: number; width: number; height: number };
 }
 
 export interface PricedRow extends RewardRow {
-  /** Price of one, in `currency`. Undefined when the exchange has no price. */
+  /** Price of one, in `currency`. Undefined when there is no price. */
   each?: number;
   /** count x each. */
   total?: number;
+  /** Gem rows: the trade search hasn't answered yet. */
+  pending?: boolean;
+  /** Gem rows: how many matching listings the trade site has. */
+  listed?: number;
+  /** Gem rows: why there is no price, e.g. "None on trade". */
+  note?: string;
 }
 
 export interface RewardPrices {
@@ -33,6 +59,16 @@ export interface RewardPrices {
   /** Index of the most valuable row, if any priced. */
   best?: number;
   warning?: string;
+  /**
+   * How much of `currency` one exalted is worth, to show trade prices
+   * (counted in exalted) in it. Undefined when the rates didn't load.
+   */
+  perExalted?: number;
+}
+
+/** Whether a row was recognised: an exchange item (a pile too) or a gem. */
+export function isKnownRow(row: RewardRow): boolean {
+  return !!row.id || !!row.gem;
 }
 
 // OCR reads "1x" as "IX", "lx", "Ix" or "|x": a lone I, l, | or i counts as 1.
@@ -47,6 +83,54 @@ export function splitCount(text: string): { count: number; name: string } {
     if (count > 0) return { count, name: m[2]!.trim() };
   }
   return { count: 1, name: clean };
+}
+
+/**
+ * A gem row of the Runeshape Combinations list (Dec 15 2026): "Skill Level
+ * 20: Conductive Runes", "Skill: Repulsion", "Support: Concussive Runes".
+ * OCR can drop or misread the colon, and read "Skill" with a 1 or | for an l.
+ */
+const GEM_REWARD = /^(sk[il1|]{3}|supp?ort|spirit|meta)(?:\s+gem)?(?:\s+level\s*([\dOoIl|]{1,2}))?\s*[:;.,]?\s*(.+)$/i;
+
+/** "Skill Level 20: Conductive Runes" -> a level 20 Conductive Runes; undefined unless the rest names a gem. */
+export function parseGemReward(name: string, gemFor: (name: string) => string | undefined): GemReward | undefined {
+  const m = GEM_REWARD.exec(name.replace(/\s+/g, ' ').trim());
+  if (!m) return undefined;
+  const rest = m[3]!.trim();
+  const gem = gemFor(rest) ?? gemFor(trimJunk(rest));
+  if (!gem) return undefined;
+  const level = m[2] ? Number(m[2].replace(/[Oo]/g, '0').replace(/[Il|]/g, '1')) : 0;
+  const reward: GemReward = { name: gem, support: /^su/i.test(m[1]!) };
+  if (level > 0) reward.level = level;
+  return reward;
+}
+
+/** "Verisium Pile": some Verisium, how much the list doesn't say. */
+const PILE = /^(.+?)\s+pile$/i;
+
+/** OCR sometimes adds a stray trailing dot or quote. */
+function trimJunk(name: string): string {
+  return name.replace(/[^A-Za-z' -]+$/, '').trim();
+}
+
+/** The reward one OCR line names, or undefined when it names nothing known. */
+function matchRow(
+  line: OcrLine,
+  idFor: (name: string) => string | undefined,
+  groupFor: (id: string) => string | undefined,
+  gemFor: ((name: string) => string | undefined) | undefined,
+): RewardRow | undefined {
+  const { count, name } = splitCount(line.text);
+  if (name.length < 3) return undefined;
+  const box = boxOf(line);
+  const id = idFor(name) ?? idFor(trimJunk(name));
+  if (id) return { count, name, id, group: groupFor(id), box };
+  const gem = gemFor && parseGemReward(name, gemFor);
+  if (gem) return { count, name, gem, box };
+  const pile = PILE.exec(trimJunk(name));
+  const of = pile ? idFor(pile[1]!) : undefined;
+  if (of) return { count: 1, name, id: of, group: groupFor(of), pile: true, box };
+  return undefined;
 }
 
 /** Lowercase letters and digits only: OCR splits and joins words ("Au mentation"). */
@@ -105,28 +189,27 @@ export function fuzzyNameLookup(
 }
 
 /**
- * Finds the OCR lines that name an exchange item. `idFor` maps an item name
- * to its trade id (StaticIndex.idFor), so anything else on screen is skipped.
+ * Finds the OCR lines that name a reward: an exchange item, a pile of one,
+ * or with `gemFor` a gem ("Skill Level 20: Conductive Runes"). `idFor` maps
+ * an item name to its trade id (StaticIndex.idFor) and `gemFor` a gem name
+ * to the trade site's spelling (BaseTypeIndex.gemFor), so anything else on
+ * screen is skipped.
  */
 export function findRewardRows(
   lines: OcrLine[],
   idFor: (name: string) => string | undefined,
   groupFor: (id: string) => string | undefined = () => undefined,
+  gemFor?: (name: string) => string | undefined,
 ): RewardRow[] {
   const rows: RewardRow[] = [];
   const rest: OcrLine[] = [];
   for (const line of lines) {
-    const { count, name } = splitCount(line.text);
-    // OCR sometimes adds a stray trailing dot or quote.
-    const id = name.length < 3 ? undefined : idFor(name) ?? idFor(name.replace(/[^A-Za-z' -]+$/, '').trim());
-    if (!id) {
-      rest.push(line);
-      continue;
-    }
-    rows.push({ count, name, id, group: groupFor(id), box: boxOf(line) });
+    const row = matchRow(line, idFor, groupFor, gemFor);
+    if (row) rows.push(row);
+    else rest.push(line);
   }
   // Lists are right- or left-aligned. Lines lined up with two or more known
-  // rows and inside the list are rows too (items the exchange doesn't list).
+  // rows and inside the list are rows too (items with no price).
   if (rows.length >= 2) {
     const height = median(rows.map((r) => r.box.height));
     const rights = rows.map((r) => r.box.x + r.box.width);
@@ -173,10 +256,19 @@ function median(values: number[]): number {
   return sorted[Math.floor(sorted.length / 2)] ?? 0;
 }
 
-/** Prices reward rows with the Currency Exchange prices, in the configured currency. */
+/**
+ * Prices reward rows with the Currency Exchange prices, in the configured
+ * currency. Gem rows come back `pending`: reward-trade.ts prices them.
+ */
 export async function priceRewardRows(rows: RewardRow[], ctx: PricingContext): Promise<RewardPrices> {
   const currency = ctx.config.pricing.exchangeCurrency || 'exalted';
-  const out: RewardPrices = { rows: rows.map((r) => ({ ...r })), currency, source: ctx.market?.name ?? 'none', league: ctx.league };
+  const out: RewardPrices = {
+    rows: rows.map((r) => (r.gem ? { ...r, pending: true } : { ...r })),
+    currency,
+    source: ctx.market?.name ?? 'none',
+    league: ctx.league,
+  };
+  if (currency === 'exalted') out.perExalted = 1;
   if (!ctx.market) {
     out.warning = 'No Currency Exchange price source is set up.';
     return out;
@@ -203,13 +295,23 @@ export async function priceRewardRows(rows: RewardRow[], ctx: PricingContext): P
     const rate = perPrimary(currency);
     if (!rate) return;
     row.each = p.value * rate;
-    row.total = row.each * row.count;
+    // A pile's size isn't shown: only one is priced, and it can't be the best.
+    if (!row.pile) row.total = row.each * row.count;
   });
-  let best = -1;
-  out.rows.forEach((r, i) => {
-    if (r.total !== undefined && (best < 0 || r.total > out.rows[best]!.total!)) best = i;
-  });
-  if (best >= 0) out.best = best;
+  if (rates && currency !== 'exalted') {
+    const one = convert(1, 'exalted', currency, rates);
+    if (one) out.perExalted = one;
+  }
+  out.best = bestRow(out.rows);
   if (failed) out.warning = `Couldn't load some prices from ${ctx.market.name}.`;
   return out;
+}
+
+/** Index of the row worth the most in all, or undefined when none is priced. */
+export function bestRow(rows: PricedRow[]): number | undefined {
+  let best = -1;
+  rows.forEach((r, i) => {
+    if (r.total !== undefined && (best < 0 || r.total > rows[best]!.total!)) best = i;
+  });
+  return best >= 0 ? best : undefined;
 }

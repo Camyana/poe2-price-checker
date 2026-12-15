@@ -380,10 +380,21 @@ hotkey, Esc, or after a minute.
   Orb", "Verisium Pile"...) gets its value beside it from the Currency
   Exchange prices (poe.ninja), in your `pricing.exchangeCurrency`. Stacks show
   the total and the price of one, and the most valuable row is outlined in
-  gold. Rows the exchange doesn't list show "?".
+  gold. A pile ("Verisium Pile") shows the price of one, since the list
+  doesn't say how many are in it. Rows with no price show "?".
+- **The Runeshape Combinations list:** gem rows ("Skill Level 20: Conductive
+  Runes", "Skill: Repulsion", "Support: Concussive Runes") aren't on the
+  Currency Exchange, so each is priced with a trade search: that gem, at the
+  row's level (any level when it gives none), not corrupted, instant buyout.
+  The tag shows the middle of the 3 cheapest asks and how many are listed.
+  Currency rows show at once and gem prices fill in top to bottom, a few
+  seconds apart, because the trade site's search limit is shared with your
+  price checks; a gem is searched once per half hour. If the limit is too
+  full, the rows left say "Trade site busy".
 
 The whole screen is read first to look for a reward list; if there isn't
-one, the middle of the screen is read again for reveal options.
+one, the middle of the screen is read again for reveal options. When neither
+is found, a short message says so.
 
 Mod data comes from [Path of Building's PoE2 fork](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
 (MIT; item data (c) Grinding Gear Games) and is bundled as

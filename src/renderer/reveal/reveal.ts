@@ -67,23 +67,50 @@ function amount(n: number): string {
   return (Math.round(n * 1000) / 1000).toString();
 }
 
+type RewardRow = Extract<RevealState, { status: 'rewards' }>['rows'][number];
+
+/** The big price and the small line under it, for one row of a reward list. */
+function rewardTag(row: RewardRow, unit: string, best: boolean): { main: HTMLElement; info: string[] } {
+  const info: string[] = [];
+  if (row.pending) {
+    return { main: el('div', 'price pending', el('div', 'spinner')), info: ['Checking trade…'] };
+  }
+  if (row.pile) {
+    // Only one is priced: the list doesn't say how many are in the pile.
+    const main = el('div', 'price', row.each !== undefined ? `${amount(row.each)} ${unit}` : '?', row.each !== undefined ? el('small', '', ' each') : null);
+    return { main, info: [row.each !== undefined ? 'Pile size not shown' : 'No exchange price'] };
+  }
+  const priced = row.total !== undefined;
+  const main = el('div', `price ${best ? 'best' : ''}`, priced ? `${amount(row.total!)} ${unit}` : '?');
+  if (row.gem) {
+    const level = row.gem.level ? `lvl ${row.gem.level}` : row.gem.support ? '' : 'any level';
+    if (level) info.push(level);
+    if (row.note) info.push(row.note);
+    else if (row.listed !== undefined) info.push(`${row.listed} on trade`);
+  } else {
+    if (priced && row.count > 1) info.push(`${amount(row.each!)} ${unit} each`);
+    if (!priced) info.push(row.id ? 'No exchange price' : 'No price found');
+  }
+  if (best) info.push('Best value');
+  return { main, info };
+}
+
 function renderRewards(state: Extract<RevealState, { status: 'rewards' }>): void {
   const unit = CURRENCY_LABELS[state.currency] ?? state.currency;
   const right = Math.max(...state.rows.map((r) => r.box.x + r.box.width));
   state.rows.forEach((row, i) => {
-    const priced = row.total !== undefined;
-    const main = el('div', `price ${i === state.best ? 'best' : ''}`, priced ? `${amount(row.total!)} ${unit}` : '?');
-    const info: (string | Node)[] = [];
-    if (priced && row.count > 1) info.push(`${amount(row.each!)} ${unit} each`);
-    if (!priced) info.push(row.id ? 'No exchange price' : 'Not on the exchange');
-    if (i === state.best) info.push('Best value');
+    const best = i === state.best;
+    const { main, info } = rewardTag(row, unit, best);
     layer.append(
-      place(el('div', `reveal-badge reward ${i === state.best ? 'is-best' : ''}`, main, info.length ? el('div', 'info', info.join(' · ')) : null), right + 18, row.box.y + row.box.height / 2),
+      place(el('div', `reveal-badge reward ${best ? 'is-best' : ''}`, main, info.length ? el('div', 'info', info.join(' · ')) : null), right + 18, row.box.y + row.box.height / 2),
     );
   });
   const top = Math.min(...state.rows.map((r) => r.box.y));
   // Above the price column, so it doesn't cover a row of the list.
-  const caption = el('div', 'reveal-caption reward-caption', 'Currency Exchange prices from ', el('b', '', state.source), `  ·  ${state.hotkey} hides`);
+  const from = state.rows.some((r) => r.gem)
+    ? ['Prices from ', el('b', '', state.source), ' and the ', el('b', '', 'trade site')]
+    : ['Currency Exchange prices from ', el('b', '', state.source)];
+  const caption = el('div', 'reveal-caption reward-caption', ...from, `  ·  ${state.hotkey} hides`);
   layer.append(place(caption, right + 18, top - 22));
   if (state.warning) {
     const bottom = Math.max(...state.rows.map((r) => r.box.y + r.box.height));

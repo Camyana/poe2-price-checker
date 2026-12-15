@@ -50,7 +50,8 @@ test('prices each row of a reward list with Currency Exchange prices', async () 
   const badges = page.locator('.reveal-badge.reward');
   await expect(badges).toHaveCount(4);
   // Mock poe.ninja: a chaos is 6 ex.
-  await expect(badges.nth(0)).toContainText('Not on the exchange');
+  // The mock exchange has no Verisium, so the pile has no price.
+  await expect(badges.nth(0)).toContainText('No price found');
   await expect(badges.nth(1).locator('.price')).toHaveText('6 ex');
   await expect(badges.nth(1)).toHaveClass(/is-best/);
   await expect(badges.nth(2).locator('.price')).toHaveText('2 ex');
@@ -59,6 +60,39 @@ test('prices each row of a reward list with Currency Exchange prices', async () 
 
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await page.screenshot({ path: join(root, 'e2e/screenshots', 'reward-prices.png'), omitBackground: true });
+});
+
+test('prices the gems of a Runeshape Combinations list on the trade site', async () => {
+  const RUNESHAPE = [
+    right('Skill Level 20: Conductive Runes', 300, 360),
+    right('Support: Concussive Runes', 363, 303),
+    right('Skill: Repulsion', 426, 169),
+    right('1x Chaos Orb', 489, 145),
+  ];
+  const shown = await app.evaluate(async (_e, lines) => {
+    return (globalThis as unknown as { __poe2pc: { rewardLines(l: unknown): Promise<boolean> } }).__poe2pc.rewardLines(lines);
+  }, RUNESHAPE);
+  expect(shown).toBe(true);
+
+  const find = () => app.windows().find((w) => w.url().includes('/reveal/'));
+  await expect.poll(() => !!find(), { timeout: 15_000 }).toBe(true);
+  const page = find()!;
+  const badges = page.locator('.reveal-badge.reward');
+  await expect(badges).toHaveCount(4);
+  // Mock listings ask 4, 5, 6, 7 and 9 ex: the middle of the 3 cheapest is 5 ex.
+  await expect(badges.nth(0).locator('.price')).toHaveText('5 ex', { timeout: 20_000 });
+  await expect(badges.nth(0)).toContainText('lvl 20');
+  await expect(badges.nth(0)).toContainText('42 on trade');
+  await expect(badges.nth(2).locator('.price')).toHaveText('5 ex', { timeout: 20_000 });
+  await expect(badges.nth(2)).toContainText('any level');
+  // A chaos is 6 ex on the mock exchange: still the best row.
+  await expect(badges.nth(3)).toHaveClass(/is-best/);
+  await expect(page.locator('.reveal-caption')).toContainText('trade site');
+  const gemSearch = server.searches.find((b) => JSON.stringify(b).includes('Conductive Runes')) as { query: { filters: unknown } };
+  expect(JSON.stringify(gemSearch.query.filters)).toContain('"gem_level":{"min":20}');
+
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.screenshot({ path: join(root, 'e2e/screenshots', 'reward-prices-runeshape.png'), omitBackground: true });
 });
 
 test('falls through to the reveal check when there is no reward list', async () => {
