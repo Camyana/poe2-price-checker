@@ -158,8 +158,13 @@ export interface ModValue {
   verdict: ModVerdict;
   /** One line for the overlay tooltip. */
   why: string;
-  /** Lines of one hybrid affix share this number. */
+  /**
+   * Lines of one affix share this number: a hybrid ("Conqueror's": physical
+   * damage and accuracy) or a desecrated mod with two lines is one affix.
+   */
   affix?: number;
+  /** The affix's name ("of Amanamu"), from the advanced copy or the mod table. */
+  affixName?: string;
   /** A hybrid's line judged as its own stat (life, mana...), not with the rest of the affix. */
   standalone?: boolean;
   /** The mod table's group ("FireDamage") and the mod's level, when known. */
@@ -251,9 +256,62 @@ export function modValues(item: ParsedItem, db: ModDatabase = bundledModDatabase
     if (row) {
       if (!rowIds.has(row)) rowIds.set(row, rowIds.size);
       value.affix = rowIds.get(row);
+      if (row.affix) value.affixName = row.affix;
     }
     return value;
   });
+}
+
+/** How many prefixes and suffixes an item has. A mod with two lines counts once. */
+export interface AffixCounts {
+  prefixes: number;
+  suffixes: number;
+  /** The most of each the item can have, when known: 3 on rare gear, 2 on rare jewels, 1 on magic items. */
+  max?: number;
+}
+
+/** "Unrevealed Desecrated Suffix": a desecrated mod not yet revealed still takes its slot. */
+const UNREVEALED = /^unrevealed\b(?:.*\b(prefix|suffix)\b)?/i;
+
+/**
+ * Counts the item's prefixes and suffixes the way the game does: one per
+ * affix, however many lines it has (the tier checker's rows, which the
+ * advanced copy's headers or the mod table group). Undefined for anything
+ * but magic and rare items, and when a line's side can't be told (a plain
+ * copy with a mod the table doesn't know).
+ */
+export function affixCounts(item: ParsedItem, db: ModDatabase = bundledModDatabase()): AffixCounts | undefined {
+  if (!item.identified || (item.rarity !== 'Magic' && item.rarity !== 'Rare')) return undefined;
+  let rows: ModTierRow[];
+  try {
+    rows = checkTiers(item.raw, db).rows;
+  } catch {
+    return undefined;
+  }
+  if (rows.some((r) => !r.type)) return undefined;
+  let prefixes = rows.filter((r) => r.type === 'Prefix').length;
+  let suffixes = rows.filter((r) => r.type === 'Suffix').length;
+  for (const mod of item.mods) {
+    const unrevealed = UNREVEALED.exec(mod.text);
+    if (!unrevealed) continue;
+    if (!unrevealed[1]) return undefined;
+    if (/prefix/i.test(unrevealed[1])) prefixes++;
+    else suffixes++;
+  }
+  if (prefixes + suffixes === 0) return undefined;
+  const counts: AffixCounts = { prefixes, suffixes };
+  const max = maxAffixes(item);
+  if (max !== undefined) counts.max = max;
+  return counts;
+}
+
+/** Same numbers as the tier checker's crafting card (tier-check.ts). */
+function maxAffixes(item: ParsedItem): number | undefined {
+  if (item.rarity === 'Magic') return 1;
+  if (/jewel/i.test(item.itemClass)) return 2;
+  // Waystones, tablets and the like follow their own rules.
+  if (/flask|charm|waystone|tablet|relic|map/i.test(item.itemClass)) return undefined;
+  return 3;
 }
 
 /**

@@ -342,7 +342,8 @@ html, body {
 .tooltip.sided .tt-sep { margin-right: calc(70px + var(--card-end)); }
 .tooltip.sided .unique-picker,
 .tooltip.sided .tt-body > .notice,
-.tooltip.sided .profiles { margin-right: var(--card-end); }
+.tooltip.sided .profiles,
+.tooltip.sided .tt-colhead { margin-right: var(--card-end); }
 .tooltip.sided .tt-more { width: calc(100% - var(--card-end)); margin: 3px 0 0; }
 .tt-colhead {
   height: 0;
@@ -382,6 +383,41 @@ html, body {
 /* Tier strength, from the value rules (see mod-value.ts): a valuable top tier stands out. */
 .tt-gutter.tier-top { text-shadow: 0 0 6px currentColor; }
 .tt-gutter.tier-low { opacity: 0.55; }
+
+/*
+ * A mod with two or more lines (a hybrid, or a desecrated mod with two
+ * stats) is one affix: one tier, centred on its lines, and a bracket
+ * joining them in the gutter.
+ */
+.tt-affix { position: relative; --affix-edge: var(--muted); }
+.tt-affix.a-prefix { --affix-edge: var(--prefix); }
+.tt-affix.a-suffix { --affix-edge: var(--suffix); }
+.tt-affix::before {
+  content: '';
+  position: absolute;
+  left: 29px;
+  top: 9px;
+  bottom: 9px;
+  width: 4px;
+  border: 1.5px solid var(--affix-edge);
+  border-right: none;
+  border-radius: 2px 0 0 2px;
+  opacity: 0.7;
+  pointer-events: none;
+}
+.tt-affix > .tt-affix-tier {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* The item's prefixes and suffixes, across from "Tiering". */
+.tt-colhead { display: flex; justify-content: space-between; }
+.tt-affix-count { display: flex; gap: 10px; padding-right: 8px; }
+.tt-affix-count > .a-prefix { color: var(--prefix); }
+.tt-affix-count > .a-suffix { color: var(--suffix); }
 
 .tt-text {
   text-align: center;

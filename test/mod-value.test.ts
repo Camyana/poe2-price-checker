@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseItem } from '../src/core/item/parser';
-import { modValues, statWorth, WORTH_BAR } from '../src/core/pricing/mod-value';
+import { affixCounts, modValues, statWorth, WORTH_BAR } from '../src/core/pricing/mod-value';
 import { propertyDrafts } from '../src/core/pricing/properties';
 import { SearchProvider, statDrafts } from '../src/core/pricing/search-provider';
 import { defaultStatCount } from '../src/core/pricing/stat-count';
@@ -235,6 +235,79 @@ describe('statDrafts with value rules', () => {
     const stats = statDrafts(item, live, { minPercent: 90, enableByDefault: true, preferPseudo: true });
     expect(stats.find((s) => s.label === 'Adds 4 to 9 Physical Damage to Attacks')?.enabled).toBe(true);
     expect(stats.every((s) => s.tier === undefined && s.why === undefined)).toBe(true);
+  });
+});
+
+describe('mods with more than one line', () => {
+  // A real bow (2026-12-15): a hybrid prefix ("Conqueror's": physical damage
+  // and accuracy) and a desecrated suffix with two lines. Each is one affix.
+  const bow = () => parseItem(fixture('items/rare-bow-desecrated-advanced.txt'));
+  const valueOf = (item: ReturnType<typeof parseItem>, line: string) => {
+    const i = item.mods.findIndex((m) => m.text === line);
+    expect(i).toBeGreaterThanOrEqual(0);
+    return modValues(item)![i]!;
+  };
+
+  it('puts the lines of one affix together', () => {
+    const item = bow();
+    const at = (line: string) => valueOf(item, line);
+    expect(at('60% increased Physical Damage').affix).toBe(at('+124 to Accuracy Rating').affix);
+    expect(at('149% increased Physical Damage').affix).not.toBe(at('60% increased Physical Damage').affix);
+    expect(at('18% increased Attack Speed')).toMatchObject({ side: 'suffix', tier: 1, affixName: 'of Amanamu' });
+    expect(at('Companions have 16% increased Attack Speed').affix).toBe(at('18% increased Attack Speed').affix);
+    // "Fractured Item" is a flag under the mods, not a mod line.
+    expect(item.mods.map((m) => m.text)).not.toContain('Fractured Item');
+  });
+
+  it('counts each affix once', () => {
+    expect(affixCounts(bow())).toEqual({ prefixes: 3, suffixes: 3, max: 3 });
+    expect(affixCounts(parseItem(fixture('items/rare-crossbow-advanced.txt')))).toEqual({ prefixes: 2, suffixes: 2, max: 3 });
+    expect(affixCounts(parseItem(fixture('items/abyss-amulet-advanced.txt')))).toEqual({ prefixes: 2, suffixes: 2, max: 3 });
+  });
+
+  it('finds a two-line desecrated mod in a plain copy by the mod table', () => {
+    const item = parseItem(
+      [
+        'Item Class: Bows',
+        'Rarity: Rare',
+        'Sorrow Song',
+        'Warmonger Bow',
+        '--------',
+        'Item Level: 80',
+        '--------',
+        '149% increased Physical Damage',
+        'Adds 19 to 30 Physical Damage (crafted)',
+        'Leeches 8.64% of Physical Damage as Life (fractured)',
+        '18% increased Attack Speed (desecrated)',
+        'Companions have 16% increased Attack Speed (desecrated)',
+        '--------',
+        'Fractured Item',
+      ].join('\n'),
+    );
+    expect(valueOf(item, '18% increased Attack Speed').affix).toBe(valueOf(item, 'Companions have 16% increased Attack Speed').affix);
+    expect(affixCounts(item)).toEqual({ prefixes: 2, suffixes: 2, max: 3 });
+  });
+
+  it('counts an unrevealed desecrated mod on its side', () => {
+    const text = fixture('items/rare-crossbow-advanced.txt') + '--------\nUnrevealed Desecrated Suffix\n';
+    expect(affixCounts(parseItem(text))).toEqual({ prefixes: 2, suffixes: 3, max: 3 });
+  });
+
+  it("doesn't count when a line's side is unknown", () => {
+    // The mana cost line isn't in the mod table, and a plain copy has no headers.
+    expect(affixCounts(parseItem(fixture('items/rare-ring.txt')))).toBeUndefined();
+    expect(affixCounts(parseItem(fixture('items/unique-body.txt')))).toBeUndefined();
+  });
+
+  it('gives the overlay filters the affix each line belongs to', () => {
+    const f = filters('rare-bow-desecrated-advanced.txt');
+    const speed = f.by('18% increased Attack Speed')!;
+    const companions = f.by('Companions have 16% increased Attack Speed')!;
+    expect(speed).toMatchObject({ affix: 'suffix', tier: 1, affixName: 'of Amanamu' });
+    expect(companions.affixGroup).toBe(speed.affixGroup);
+    expect(f.by('+124 to Accuracy Rating')?.affixGroup).toBe(f.by('60% increased Physical Damage')?.affixGroup);
+    const groups = new Set(f.stats.filter((s) => s.source !== 'pseudo').map((s) => s.affixGroup));
+    expect(groups.size).toBe(6);
   });
 });
 

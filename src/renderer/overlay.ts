@@ -16,6 +16,7 @@ import { reliabilityLevel, type ValueEstimate } from '../core/pricing/estimate';
 import { clampStatCount, defaultStatCount, matchUnits } from '../core/pricing/stat-count';
 import { minPercentFor, propertyMin, statBounds } from '../core/pricing/bounds';
 import type { ListedItem, ListedModKind, Versus } from '../core/pricing/listed-item';
+import type { AffixCounts } from '../core/pricing/mod-value';
 import type { Range } from '../core/trade/types';
 import type { ItemSummary, OverlayBridge, OverlayState } from '../shared/ipc';
 
@@ -531,8 +532,11 @@ function statGutter(stat: StatFilterDraft): LineOptions['gutter'] {
   return { text: `${letter}${stat.tier}`, cls: `g-${letter.toLowerCase()} ${tierClass(stat)}`, title: `${what} ${stat.tier}${of} on this base (1 is best)` };
 }
 
-/** A mod line as it reads on the item. Pseudo totals add the item's own total. */
-function statLine(stat: StatFilterDraft): HTMLElement {
+/**
+ * A mod line as it reads on the item. Pseudo totals add the item's own total.
+ * A line of a multi-line affix leaves its tier to the affix (see affixBlock).
+ */
+function statLine(stat: StatFilterDraft, inAffix = false): HTMLElement {
   const pseudo = stat.source === 'pseudo';
   const text: (Node | string)[] = pseudo && stat.itemValue !== undefined ? kv(stat.label, formatAmount(stat.itemValue)) : [stat.label];
   // Implicits and runes have their own section; other sources (fractured,
@@ -543,7 +547,7 @@ function statLine(stat: StatFilterDraft): HTMLElement {
     tone: pseudo ? 'total' : stat.source,
     on: stat.enabled,
     onToggle: (on) => (stat.enabled = on),
-    gutter: statGutter(stat),
+    gutter: inAffix ? undefined : statGutter(stat),
     title: stat.why,
     tags,
     range: {
@@ -555,6 +559,56 @@ function statLine(stat: StatFilterDraft): HTMLElement {
       },
     },
   });
+}
+
+/**
+ * The mod lines, each mod with two or more lines drawn as one affix: a
+ * hybrid ("Conqueror's": physical damage and accuracy) or a desecrated mod
+ * with two stats takes one prefix or suffix slot and has one tier, though
+ * each of its lines is still its own filter.
+ */
+function modLines(stats: StatFilterDraft[]): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  for (let i = 0; i < stats.length; ) {
+    const group = stats[i]!.affixGroup;
+    let end = i + 1;
+    while (group !== undefined && end < stats.length && stats[end]!.affixGroup === group) end++;
+    const run = stats.slice(i, end);
+    out.push(run.length > 1 ? affixBlock(run) : statLine(run[0]!));
+    i = end;
+  }
+  return out;
+}
+
+/** One affix's lines under one tier, with a bracket joining them in the gutter. */
+function affixBlock(stats: StatFilterDraft[]): HTMLElement {
+  const first = stats[0]!;
+  const side = first.affix ?? 'mod';
+  const block = el('div', { class: `tt-affix a-${side}` }, ...stats.map((s) => statLine(s, true)));
+  // The lines can be judged apart (the accuracy half of a hybrid is filler):
+  // the tier shows as strong as its best line.
+  const gutter = statGutter(stats.find((s) => s.verdict === 'valuable') ?? first);
+  const name = first.affixName ? `"${first.affixName}"` : 'This mod';
+  const note = `${name} is one ${side} with ${stats.length} lines.`;
+  const label = el('span', { class: `tt-gutter tt-affix-tier ${gutter?.cls ?? ''}` }, gutter?.text ?? '');
+  label.title = gutter?.title ? `${gutter.title}. ${note}` : note;
+  block.prepend(label);
+  return block;
+}
+
+/** "P 3/3  S 3/3": the item's prefixes and suffixes, a mod with two lines counted once. */
+function affixCountsEl(c: AffixCounts): HTMLElement {
+  const of = (n: number) => (c.max === undefined ? String(n) : `${n}/${c.max}`);
+  const max = c.max === undefined ? '' : ` of ${c.max} each`;
+  const title =
+    `${c.prefixes} prefix${c.prefixes === 1 ? '' : 'es'} and ${c.suffixes} suffix${c.suffixes === 1 ? '' : 'es'}${max}. ` +
+    'A mod with two lines (a hybrid, or a desecrated mod) is one affix.';
+  return el(
+    'span',
+    { class: 'tt-affix-count', title },
+    el('span', { class: 'a-prefix' }, `P ${of(c.prefixes)}`),
+    el('span', { class: 'a-suffix' }, `S ${of(c.suffixes)}`),
+  );
 }
 
 /** An "any of these" group as one line; Min is how many of its stats a listing needs. */
@@ -664,9 +718,9 @@ function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
 
   const grouped = new Map(STAT_SECTIONS.map((s) => [s.key, [] as StatFilterDraft[]]));
   for (const stat of draft.stats) grouped.get(STAT_SECTIONS.find((s) => s.takes(stat))!.key)!.push(stat);
-  add(grouped.get('inherent')!.map(statLine));
+  add(grouped.get('inherent')!.map((s) => statLine(s)));
   add([
-    ...[...grouped.get('prefix')!, ...grouped.get('suffix')!, ...grouped.get('other')!].map(statLine),
+    ...modLines([...grouped.get('prefix')!, ...grouped.get('suffix')!, ...grouped.get('other')!]),
     // Lines the trade site has no filter for: shown, never searched.
     ...(draft.unsearchable ?? []).map((text) =>
       ttLine({ text: [text], tone: 'unsearchable', title: "The trade site has no filter for this line, so the search can't use it." }),
@@ -674,7 +728,7 @@ function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
   ]);
 
   // Pseudo totals and "any element" groups: the ones that are on stay in view.
-  const totals = [...(draft.groups ?? []).map(groupLine), ...grouped.get('total')!.map(statLine)];
+  const totals = [...(draft.groups ?? []).map(groupLine), ...grouped.get('total')!.map((s) => statLine(s))];
   const folded = totals.filter((t) => !t.classList.contains('on')).length;
   if (totals.length) {
     const box = el('div', { class: `tt-totals${showHiddenTotals ? ' open' : ''}` }, ...totals);
@@ -702,9 +756,12 @@ function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
   }
 
   const body = el('div', { class: 'tt-body' });
-  // "Tiering" heads the gutter when any line has a tier or roll.
-  if (sections.some((s) => s.some((l) => l.querySelector('.tt-gutter')?.textContent))) {
-    body.append(el('div', { class: 'tt-colhead' }, 'Tiering'));
+  // "Tiering" heads the gutter when any line has a tier or roll; the
+  // prefix and suffix counts sit across from it.
+  const tiered = sections.some((s) => s.some((l) => l.querySelector('.tt-gutter')?.textContent));
+  const counts = draft.affixCounts;
+  if (tiered || counts) {
+    body.append(el('div', { class: 'tt-colhead' }, el('span', {}, tiered ? 'Tiering' : ''), counts ? affixCountsEl(counts) : null));
   }
   sections.forEach((lines, i) => body.append(...(i ? [el('div', { class: 'tt-sep' })] : []), ...lines));
   if (!sections.length) body.append(el('div', { class: 'notice' }, 'No filters for this item type.'));

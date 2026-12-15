@@ -13,7 +13,7 @@ import { listedItem, markMatches } from './listed-item';
 import { compareWithYours } from './compare';
 import { uniqueRolls, type UniqueRoll } from './unique-rolls';
 import { isLocalLine } from './local-stats';
-import { MID_SCORE, modValues, type AffixSide, type ModValue } from './mod-value';
+import { affixCounts, MID_SCORE, modValues, type ModValue } from './mod-value';
 import type {
   Listing,
   PriceProvider,
@@ -101,13 +101,15 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
         enableByDefault: !isUnique,
         preferPseudo,
         coveredMods,
-        affixes: values?.map((v) => v?.side),
+        affixes: values,
         // Without the value rules every mod line starts on.
         values: ctx.config.pricing.autoSelectMods ? values : undefined,
         unmatched,
         uniqueRolls: rolls,
       });
       if (unmatched.length) draft.unsearchable = unmatched;
+      const counts = values ? affixCounts(item) : undefined;
+      if (counts) draft.affixCounts = counts;
       // Value rules only switch on what sets the price, so every one of those
       // must match (a listing missing the resistance isn't the same ring).
       // The missing-filter allowance is for the old everything-on default.
@@ -261,8 +263,11 @@ export interface StatDraftOptions {
   preferPseudo: boolean;
   /** Mod lines already covered by another enabled filter (e.g. total armour); they start off. */
   coveredMods?: Set<number>;
-  /** Prefix or suffix for each of item.mods, for grouping in the overlay. */
-  affixes?: (AffixSide | undefined)[];
+  /**
+   * For each of item.mods: prefix or suffix, and which affix its line is part
+   * of, for grouping in the overlay. Given whether or not the value rules are.
+   */
+  affixes?: (Pick<ModValue, 'side' | 'affix' | 'affixName'> | undefined)[];
   /**
    * How each of item.mods was judged (see mod-value.ts). When given, only
    * valuable mods and the totals they feed start on; without it every mod
@@ -417,8 +422,10 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
       }
     }
     if (options.uniqueRolls) judgeUniqueRoll(draft, options.uniqueRolls[i], match.value, coveredMods.has(i));
-    const affix = options.affixes?.[i] ?? value?.side;
-    if (affix) draft.affix = affix;
+    const affix = options.affixes?.[i] ?? value;
+    if (affix?.side) draft.affix = affix.side;
+    if (affix?.affix !== undefined) draft.affixGroup = affix.affix;
+    if (affix?.affixName) draft.affixName = affix.affixName;
     drafts.push(withBounds(draft, match.value, minPercent));
   });
   return drafts;

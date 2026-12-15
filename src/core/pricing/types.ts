@@ -10,7 +10,7 @@ import type { TradeApi } from '../trade/trade-api';
 import type { TradeData } from './trade-data';
 import type { Range } from '../trade/types';
 import type { MarketSource } from './currency-market';
-import type { ModVerdict } from './mod-value';
+import type { AffixCounts, ModVerdict } from './mod-value';
 import type { ListedItem } from './listed-item';
 import type { ValueEstimate } from './estimate';
 import type { UniqueArt } from './unique-art';
@@ -29,6 +29,13 @@ export interface StatFilterDraft {
   source: string;
   /** Prefix or suffix, when the mod table or advanced copy says which. */
   affix?: 'prefix' | 'suffix';
+  /**
+   * Lines of one affix share this number (see ModValue.affix): the overlay
+   * draws a hybrid or two-line desecrated mod as one affix with one tier.
+   */
+  affixGroup?: number;
+  /** The affix's name ("of Amanamu"), when known. */
+  affixName?: string;
   /** The mod's tier on this base (1 = best), when the mod table knows it. */
   tier?: number;
   tierCount?: number;
@@ -116,6 +123,8 @@ export interface SearchDraft {
   exactMins?: boolean;
   /** The item's mod lines the trade site has no filter for (shown, not searched). */
   unsearchable?: string[];
+  /** The item's prefixes and suffixes, a mod with two lines counted once (see affixCounts). */
+  affixCounts?: AffixCounts;
   /**
    * Match at least this many of the enabled stat filters instead of all of
    * them (a trade "count" group). Undefined = all must match.

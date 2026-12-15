@@ -248,6 +248,9 @@ export function parseItem(text: string): ParsedItem {
         item.sanctified = true;
         continue;
       }
+      // A flag under the mods (2026-12-15, a bow with a fractured suffix),
+      // not a mod line: its fractured mod is marked on the mod itself.
+      if (/^Fractured Item$/i.test(line)) continue;
       // Advanced-view headers ("{ Prefix Modifier ... }") and reminder text.
       if (line.startsWith('{')) {
         headerSource = sourceFromHeader(line) ?? headerSource;

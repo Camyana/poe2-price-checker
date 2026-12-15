@@ -42,7 +42,11 @@ to switch.) In game, Ctrl+E is also the second skill bar's E slot by default, so
 leave that slot empty or pick another key.
 
 - The overlay shows your item like the game's tooltip, with each mod's
-  prefix or suffix tier (P1, S3...) at the left. Every line is a filter:
+  prefix or suffix tier (P1, S3...) at the left. A mod with two lines (a
+  hybrid such as physical damage and accuracy, or a desecrated mod with two
+  stats) is one affix: one tier, with a bracket joining its lines. The
+  item's prefixes and suffixes (P 3/3, S 2/3) show at the top right, each
+  affix counted once. Every line is a filter:
   click it to search on it (it's highlighted while on) and set its min and
   max in the column outside the panel, beside the tooltip, which keeps the
   lines centred (a line's boxes are greyed out while it is off). Pick **Quick Price** (mins at your exact values) or

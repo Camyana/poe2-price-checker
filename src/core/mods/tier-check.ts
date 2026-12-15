@@ -91,7 +91,7 @@ function modBlocks(text: string, item: ParsedItem): { blocks: ModBlock[]; advanc
         unrevealed++;
         continue;
       }
-      if (line.startsWith('(') || /^(Corrupted|Mirrored|Unidentified|Sanctified|Note:)/i.test(line)) continue;
+      if (line.startsWith('(') || /^(Corrupted|Mirrored|Unidentified|Sanctified|Fractured Item$|Note:)/i.test(line)) continue;
       const mod = parseModLine(line);
       if (current) {
         if (current.skip) continue;
