@@ -210,3 +210,44 @@ test('picking a base keeps the page where it is (advanced, simple, setup)', asyn
   await expect(page.locator('.s-page .ch-row')).toHaveCount(0);
   await picksStayPut(page, '.s-page');
 });
+
+test('chase whole groups: all rings and all amulets at item level 81+', async () => {
+  const page = await launch(process.env.POE2PC_CHASE_FIXTURE ? 'simple' : 'advanced');
+  if (process.env.POE2PC_CHASE_FIXTURE) {
+    await expect(page.locator('#s-wizard')).toBeVisible();
+    await page.locator('#s-wiz-close').click();
+    await page.locator('.s-rail-btn[data-page="chase"]').click();
+  } else {
+    await page.locator('#chase-view').click();
+  }
+  const card = page.locator('.ch');
+  // Browse Rings: the "All Rings" button sits next to the list.
+  await card.locator('.ch-group').selectOption('Rings');
+  await card.locator('.ch-group-slot [data-chase-group="Rings"]').click();
+  const rings = card.locator('.ch-row[data-chase="All Rings"]');
+  await expect(rings).toBeVisible();
+  await expect(rings.locator('.ch-meta')).toHaveText(/^\d+ bases$/);
+  await expect(card.locator('.ch-group-slot [data-chase-group="Rings"]')).toHaveClass(/active/);
+  await rings.locator('.ch-ilvl').selectOption('81');
+
+  // Search finds groups too; Enter takes the group when no base matches.
+  await card.locator('.ch-search').fill('amulets');
+  await expect(card.locator('.ch-results .ch-group-chip').first()).toHaveAttribute('data-chase-group', 'Amulets');
+  await card.locator('.ch-search').press('Enter');
+  await card.locator('.ch-row[data-chase="All Amulets"] .ch-ilvl').selectOption('81');
+  await expect(card.locator('.ch-row')).toHaveCount(2);
+  await page.screenshot({ path: `test-results/chase-groups${process.env.POE2PC_CHASE_FIXTURE ? '-real' : ''}.png` });
+
+  await page.keyboard.press('Control+s');
+  if (process.env.POE2PC_CHASE_FIXTURE) await expect(page.locator('#save')).toHaveText('Saved');
+  else await expect(page.locator('#dirty')).toHaveText('Saved');
+  const text = saved();
+  expect(firstRule(text)).toBe('Show # $type->chase $tier->allrings All Rings');
+  expect(text).toContain('All Rings\n\tClass == "Rings"\n\tRarity Normal Magic Rare\n\tItemLevel >= 81\n');
+  expect(text).toContain('All Amulets\n\tClass == "Amulets"\n\tRarity Normal Magic Rare\n\tItemLevel >= 81\n');
+
+  // Clicking the group again stops chasing it.
+  await card.locator('.ch-group').selectOption('Rings');
+  await card.locator('.ch-group-slot [data-chase-group="Rings"]').click();
+  await expect(card.locator('.ch-row[data-chase="All Rings"]')).toHaveCount(0);
+});

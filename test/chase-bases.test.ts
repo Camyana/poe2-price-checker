@@ -11,7 +11,9 @@ import {
   CHASE_STYLE,
   currentChaseLook,
   findBase,
+  findGroup,
   GEAR_BASES,
+  searchGroups,
   lookStyle,
   parseFilter,
   readChase,
@@ -118,5 +120,45 @@ describe('chase rules', () => {
     expect(rule.visibility).toBe('Show');
     expect(readStyle(rule)).toEqual(readStyle(blocks(parseFilter(serializeFilter(full))).find((b) => b.type === 'chase')!));
     expect(readStyle(rule).effect).toEqual(CHASE_STYLE.effect);
+  });
+
+  it('chases a whole group: every ring, or every evasion body armour, at item level 81+', () => {
+    const doc = parseFilter(text);
+    addChase(doc, { name: '', group: 'Rings', rarity: ['Normal', 'Magic', 'Rare'], itemLevel: 81 });
+    addChase(doc, { name: '', group: 'Body Armours|ev', rarity: ['Rare'] });
+    addChase(doc, { name: 'Warmonger Bow', rarity: ['Rare'] });
+    const out = serializeFilter(doc);
+    expect(out).toContain('Show # $type->chase $tier->allrings All Rings\n\tClass == "Rings"\n\tRarity Normal Magic Rare\n\tItemLevel >= 81\n');
+    expect(out).toContain(
+      'Show # $type->chase $tier->allbodyarmoursevasion All Body Armours · Evasion\n\tClass == "Body Armours"\n\tBaseArmour 0\n\tBaseEvasion > 0\n\tBaseEnergyShield 0\n\tRarity Rare\n',
+    );
+    const again = parseFilter(out);
+    expect(readChase(again)).toEqual([
+      { name: 'All Rings', group: 'Rings', rarity: ['Normal', 'Magic', 'Rare'], itemLevel: 81 },
+      { name: 'All Body Armours · Evasion', group: 'Body Armours|ev', rarity: ['Rare'], itemLevel: undefined },
+      { name: 'Warmonger Bow', rarity: ['Rare'], itemLevel: undefined },
+    ]);
+    // Editing a group keeps it a group; adding it again just updates it.
+    updateChase(again, 'All Rings', { itemLevel: 82, rarity: ['Rare'] });
+    addChase(again, { name: '', group: 'Body Armours|ev', rarity: ['Magic', 'Rare'] });
+    expect(chaseRules(again)).toHaveLength(3);
+    expect(readChase(again).slice(0, 2)).toEqual([
+      { name: 'All Rings', group: 'Rings', rarity: ['Rare'], itemLevel: 82 },
+      { name: 'All Body Armours · Evasion', group: 'Body Armours|ev', rarity: ['Magic', 'Rare'], itemLevel: undefined },
+    ]);
+    for (const c of readChase(again)) removeChase(again, c.name);
+    expect(serializeFilter(again)).toBe(text);
+  });
+
+  it('finds groups by name and has a group for each whole armour slot', () => {
+    expect(searchGroups('rings').map((g) => g.key)).toEqual(['Rings']);
+    expect(searchGroups('amulet').map((g) => g.key)).toEqual(['Amulets']);
+    expect(searchGroups('evasion boots')[0]?.key).toBe('Boots|ev');
+    expect(searchGroups('bows')[0]?.key).toBe('Bows');
+    expect(findGroup('Body Armours')?.bases.length).toBe(GEAR_BASES.filter((b) => b.itemClass === 'Body Armours').length);
+    const doc = parseFilter(text);
+    addChase(doc, { name: '', group: 'Body Armours', rarity: ['Rare'] });
+    expect(serializeFilter(doc)).toContain('All Body Armours\n\tClass == "Body Armours"\n\tRarity Rare\n');
+    expect(readChase(parseFilter(serializeFilter(doc)))[0]).toMatchObject({ name: 'All Body Armours', group: 'Body Armours' });
   });
 });

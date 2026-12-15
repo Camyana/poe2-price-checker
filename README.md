@@ -181,8 +181,13 @@ line) are read from their rules. Code: `src/core/filter/strictness.ts`,
 **Chase bases** (its own page in both modes, and a step of the setup
 wizard): pick gear bases
 you want to stand out, say Warmonger Bows. Find one by name or browse a kind
-of base (highest level first); each pick can be limited to some rarities and
-an item level (65+ to 82+). Every pick is a rule at the very top of the
+of base (highest level first). A whole group can be chased too: **All Rings**
+next to the list, or search "rings" (a class like Rings or Bows, a whole armour
+slot, or a slot and defence type such as Body Armours · Evasion, written as
+`Class` plus NeverSink's `BaseArmour`/`BaseEvasion`/`BaseEnergyShield`
+conditions). Each pick can be limited to some rarities and an item level
+(65+ to 82+), so "all rings and amulets at item level 81+" is two picks.
+Every pick is a rule at the very top of the
 filter (`$type->chase`, uniques left out), so it wins over the filter's own
 gear and hiding rules and shows at every strictness. Their look is a green
 "Chase" style of their own, or a copy of your S, A or B tier. The base list

@@ -80,12 +80,34 @@ export function baseGroups(): BaseGroup[] {
   for (const c of WEAPON_CLASSES) add('Weapons', c, c, GEAR_BASES.filter((b) => b.itemClass === c));
   for (const c of OFFHAND_CLASSES) add('Off-hands', c, c, GEAR_BASES.filter((b) => b.itemClass === c));
   for (const slot of ARMOUR_SLOTS) {
+    add('Armour', slot, `${slot} · All`, GEAR_BASES.filter((b) => b.itemClass === slot));
     for (const [d, name] of Object.entries(DEFENCE_NAMES)) {
       add('Armour', `${slot}|${d}`, `${slot} · ${name}`, GEAR_BASES.filter((b) => b.itemClass === slot && b.defence === d));
     }
   }
   for (const c of JEWELLERY) add('Jewellery', c, c, GEAR_BASES.filter((b) => b.itemClass === c));
   return out;
+}
+
+const groupByKey = new Map(baseGroups().map((g) => [g.key, g]));
+export const findGroup = (key: string): BaseGroup | undefined => groupByKey.get(key);
+
+/** What a group chase is called: "All Rings", "All Body Armours · Evasion". */
+export const groupChaseName = (g: BaseGroup): string => `All ${g.label.replace(/ · All$/, '')}`;
+
+/** Groups whose name matches the search ("rings", "evasion boots"…). */
+export function searchGroups(query: string, limit = 4): BaseGroup[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const singular = (w: string) => w.replace(/(ies)$/, 'y').replace(/(es|s)$/, '');
+  return [...groupByKey.values()]
+    .filter((g) => {
+      const label = g.label.toLowerCase();
+      return words.every((w) => label.includes(w) || label.includes(singular(w)));
+    })
+    // Closest name first: "bows" finds Bows before Crossbows.
+    .sort((a, b) => a.label.length - b.label.length)
+    .slice(0, limit);
 }
 
 /** Plain label for a base's group: "Bows", "Body Armours · Evasion". */
@@ -125,7 +147,10 @@ export type ChaseRarity = (typeof CHASE_RARITIES)[number];
 export const CHASE_ITEM_LEVELS = [65, 75, 79, 81, 82] as const;
 
 export interface ChaseBase {
+  /** The base's name, or for a group its name ("All Rings"). */
   name: string;
+  /** A whole group of bases instead of one (a baseGroups() key: "Rings", "Body Armours|ev"). */
+  group?: string;
   rarity: ChaseRarity[];
   /** Only items of at least this item level (crafting bases). */
   itemLevel?: number;
@@ -183,8 +208,12 @@ function rarityOf(line: BlockLine | undefined): ChaseRarity[] {
 /** Reads one chase rule back. */
 export function readChaseRule(block: FilterBlock): ChaseBase {
   const level = findLine(block, 'ItemLevel')?.values[0];
+  const base = findLine(block, 'BaseType')?.values[0];
+  const group = base ? undefined : groupOf(block);
+  const known = group ? findGroup(group) : undefined;
   return {
-    name: findLine(block, 'BaseType')?.values[0] ?? '',
+    name: base ?? (known ? groupChaseName(known) : group ? `All ${group.replace('|', ' · ')}` : ''),
+    ...(group ? { group } : {}),
     rarity: rarityOf(findLine(block, 'Rarity')),
     itemLevel: level === undefined ? undefined : Number(level),
   };
@@ -193,10 +222,41 @@ export function readChaseRule(block: FilterBlock): ChaseBase {
 /** The chase bases in the filter, in file order. */
 export const readChase = (doc: FilterDocument): ChaseBase[] => chaseRules(doc).map(readChaseRule).filter((c) => c.name);
 
+/** BaseArmour / BaseEvasion / BaseEnergyShield for each defence type ("> 0" or "0"), as NeverSink writes them. */
+const DEFENCE_STATS: Record<string, [boolean, boolean, boolean]> = {
+  ar: [true, false, false],
+  ev: [false, true, false],
+  es: [false, false, true],
+  arev: [true, true, false],
+  ares: [true, false, true],
+  eves: [false, true, true],
+  hybrid: [true, true, true],
+};
+const DEFENCE_KEYWORDS = ['BaseArmour', 'BaseEvasion', 'BaseEnergyShield'] as const;
+
+function groupLines(key: string): BlockLine[] {
+  const [itemClass, defence] = key.split('|');
+  const lines = [lineOf('Class', [itemClass!], '==', true)];
+  const stats = defence ? DEFENCE_STATS[defence] : undefined;
+  if (stats) DEFENCE_KEYWORDS.forEach((k, i) => lines.push(stats[i] ? lineOf(k, [0], '>') : lineOf(k, [0])));
+  return lines;
+}
+
+/** The group a rule's Class and defence lines stand for, if it is one of ours. */
+function groupOf(block: FilterBlock): string | undefined {
+  const cls = findLine(block, 'Class');
+  if (!cls || cls.values.length !== 1) return undefined;
+  const has = DEFENCE_KEYWORDS.map((k) => findLine(block, k));
+  if (has.every((l) => !l)) return cls.values[0];
+  const pattern = has.map((l) => !!l && l.operator === '>' && l.values[0] === '0');
+  const defence = Object.entries(DEFENCE_STATS).find(([, s]) => s.every((v, i) => v === pattern[i]))?.[0];
+  return defence ? `${cls.values[0]}|${defence}` : undefined;
+}
+
 function conditionLines(c: ChaseBase): BlockLine[] {
   const rarity = CHASE_RARITIES.filter((r) => c.rarity.includes(r));
   return [
-    lineOf('BaseType', [c.name], '==', true),
+    ...(c.group ? groupLines(c.group) : [lineOf('BaseType', [c.name], '==', true)]),
     lineOf('Rarity', rarity.length ? rarity : [...CHASE_RARITIES]),
     ...(c.itemLevel ? [lineOf('ItemLevel', [c.itemLevel], '>=')] : []),
   ];
@@ -262,8 +322,11 @@ function insertAt(doc: FilterDocument): { index: number; first: boolean } {
  * take the look of the chase rules already in the filter, else `look`.
  */
 export function addChase(doc: FilterDocument, wanted: ChaseBase, look: ChaseLook = 'chase'): void {
+  const group = wanted.group ? findGroup(wanted.group) : undefined;
   // BaseType matches exact names, so use the game's spelling when we know it.
-  const chase = { ...wanted, name: findBase(wanted.name.trim())?.name ?? wanted.name.trim() };
+  const chase = group
+    ? { ...wanted, name: groupChaseName(group) }
+    : { ...wanted, group: undefined, name: findBase(wanted.name.trim())?.name ?? wanted.name.trim() };
   const existing = chaseRules(doc).find((b) => readChaseRule(b).name.toLowerCase() === chase.name.toLowerCase());
   if (existing) {
     updateChase(doc, existing, { ...chase, name: readChaseRule(existing).name });
@@ -296,7 +359,7 @@ export function updateChase(doc: FilterDocument, target: FilterBlock | string, c
   const block = typeof target === 'string' ? chaseRules(doc).find((b) => readChaseRule(b).name === target) : target;
   if (!block) return;
   const next = { ...readChaseRule(block), ...chase };
-  const conditions = new Set(['BaseType', 'Rarity', 'ItemLevel']);
+  const conditions = new Set(['BaseType', 'Class', 'Rarity', 'ItemLevel', ...DEFENCE_KEYWORDS]);
   block.lines = [...conditionLines(next), ...block.lines.filter((l) => !conditions.has(l.keyword))];
   block.enabled = true;
   if (block.visibility !== 'Show') {

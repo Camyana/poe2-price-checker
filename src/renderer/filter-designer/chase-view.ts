@@ -10,14 +10,18 @@ import {
   currentBuild,
   currentChaseLook,
   findBase,
+  findGroup,
+  groupChaseName,
   lookStyle,
   readChase,
   readStyle,
   removeChase,
   searchBases,
+  searchGroups,
   setChaseLook,
   updateChase,
   WEAPONS,
+  type BaseGroup,
   type ChaseBase,
   type ChaseLook,
   type FilterDocument,
@@ -130,6 +134,16 @@ export function chaseCard(host: ChaseHost): HTMLElement {
       host.status(`${base.name} will stand out, at any strictness.`);
     }
   };
+  const toggleGroup = (g: BaseGroup, from: EventTarget | null) => {
+    const name = groupChaseName(g);
+    if (isChased(name)) {
+      run(from, (d) => removeChase(d, name));
+      host.status(`${name}: no longer chased.`);
+    } else {
+      run(from, (d) => addChase(d, { name, group: g.key, rarity: [...CHASE_RARITIES] }, ui.look));
+      host.status(`${name} will stand out, at any strictness. Pick an item level to keep only crafting bases.`);
+    }
+  };
 
   // Look -------------------------------------------------------------------
   const looks = availableLooks(doc);
@@ -161,7 +175,9 @@ export function chaseCard(host: ChaseHost): HTMLElement {
 
   // Picked bases -----------------------------------------------------------
   const row = (c: ChaseBase) => {
-    const base = findBase(c.name);
+    const base = c.group ? undefined : findBase(c.name);
+    const group = c.group ? findGroup(c.group) : undefined;
+    const meta = base ? `${baseGroupLabel(base)} · ${base.level}` : group ? `${group.bases.length} bases` : c.group ? 'Group' : '';
     const level = h(
       'select',
       {
@@ -184,8 +200,8 @@ export function chaseCard(host: ChaseHost): HTMLElement {
     }
     return h(
       'div',
-      { class: 'ch-row', 'data-chase': c.name },
-      h('div', { class: 'ch-name' }, itemLabel(style, c.name, 'Show', 0.36), base ? h('span', { class: 'ch-meta' }, `${baseGroupLabel(base)} · ${base.level}`) : null),
+      { class: `ch-row${c.group ? ' ch-row-group' : ''}`, 'data-chase': c.name },
+      h('div', { class: 'ch-name' }, itemLabel(style, c.name, 'Show', 0.36), meta ? h('span', { class: 'ch-meta' }, meta) : null),
       h(
         'div',
         { class: 's-chips ch-rarities' },
@@ -252,14 +268,38 @@ export function chaseCard(host: ChaseHost): HTMLElement {
       h('span', { class: 'ch-lvl' }, withGroup ? `${baseGroupLabel(b)} · ${b.level}` : String(b.level)),
     );
   };
+  /** A whole group: "All Rings". */
+  const groupChip = (g: BaseGroup) => {
+    const name = groupChaseName(g);
+    const on = isChased(name);
+    return h(
+      'button',
+      {
+        class: `s-chip ch-group-chip${on ? ' active' : ''}`,
+        'data-chase-group': g.key,
+        'data-place': `group:${g.key}`,
+        'aria-pressed': on ? 'true' : 'false',
+        title: on ? `Stop chasing ${name.toLowerCase()}` : `Every ${g.label.replace(/ · All$/, '')} base, ${g.bases.length} in all`,
+        onclick: (e) => {
+          ui.refocus = !!ui.query;
+          ui.query = '';
+          toggleGroup(g, e.currentTarget);
+        },
+      },
+      name,
+      h('span', { class: 'ch-lvl' }, `${g.bases.length} bases`),
+    );
+  };
   const results = h('div', { class: 's-chips ch-results' });
   const group = defaultGroup(doc);
+  const groupSlot = h('div', { class: 'ch-group-slot' });
   const fill = () => {
     results.replaceChildren();
     if (ui.query.trim()) {
       const found = searchBases(ui.query);
-      if (found.length) results.append(...found.map((b) => chip(b, true)));
-      else results.append(h('span', { class: 'ch-empty' }, 'No base by that name.'));
+      const kinds = searchGroups(ui.query);
+      results.append(...kinds.map(groupChip), ...found.map((b) => chip(b, true)));
+      if (!found.length && !kinds.length) results.append(h('span', { class: 'ch-empty' }, 'No base by that name.'));
       return;
     }
     const g = groups.find((x) => x.key === group);
@@ -269,7 +309,7 @@ export function chaseCard(host: ChaseHost): HTMLElement {
     type: 'search',
     class: 'ch-search',
     'data-place': 'search',
-    placeholder: 'Find a base, e.g. Warmonger Bow',
+    placeholder: 'Find a base or group, e.g. Warmonger Bow, Rings',
     autocomplete: 'off',
     spellcheck: 'false',
   });
@@ -281,12 +321,15 @@ export function chaseCard(host: ChaseHost): HTMLElement {
   search.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     const first = searchBases(ui.query)[0];
-    if (!first) return;
+    const kind = first ? undefined : searchGroups(ui.query)[0];
+    if (!first && !kind) return;
     e.preventDefault();
     ui.query = '';
     ui.refocus = true;
-    if (!isChased(first.name)) toggle(first, search);
-    else host.status(`${first.name} is already chased.`);
+    const name = first ? first.name : groupChaseName(kind!);
+    if (isChased(name)) host.status(`${name} is already chased.`);
+    else if (first) toggle(first, search);
+    else toggleGroup(kind!, search);
   });
   const browse = h(
     'select',
@@ -298,9 +341,10 @@ export function chaseCard(host: ChaseHost): HTMLElement {
         localStorage.setItem('fd.chase.group', ui.group);
         ui.query = '';
         search.value = '';
-        // Redraw just the chips.
+        // Redraw just the chips and the group button.
         const g = groups.find((x) => x.key === ui.group);
         results.replaceChildren(...(g?.bases ?? []).filter((b) => !b.name.startsWith('Runeforged ')).map((b) => chip(b, false)));
+        groupSlot.replaceChildren(...(g ? [groupChip(g)] : []));
       },
     },
     ...['Weapons', 'Off-hands', 'Armour', 'Jewellery'].map((section) =>
@@ -308,6 +352,8 @@ export function chaseCard(host: ChaseHost): HTMLElement {
     ),
   );
   browse.value = group;
+  const browsed = groups.find((x) => x.key === group);
+  if (browsed) groupSlot.append(groupChip(browsed));
   fill();
   if (ui.refocus) {
     ui.refocus = false;
@@ -320,11 +366,11 @@ export function chaseCard(host: ChaseHost): HTMLElement {
     h(
       'div',
       { class: 'ch-head' },
-      h('div', {}, h('h2', { class: 'ch-title' }, 'Chase bases'), h('div', { class: 'ch-hint' }, 'Bases you want to stand out, at any strictness.')),
+      h('div', {}, h('h2', { class: 'ch-title' }, 'Chase bases'), h('div', { class: 'ch-hint' }, 'Bases, or whole groups like all Rings, that stand out at any strictness.')),
       lookRow,
     ),
     list,
-    h('div', { class: 'ch-find' }, h('div', { class: 'ch-search-wrap' }, search), browse),
+    h('div', { class: 'ch-find' }, h('div', { class: 'ch-search-wrap' }, search), browse, groupSlot),
     results,
   );
 }

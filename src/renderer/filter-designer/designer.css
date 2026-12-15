@@ -551,3 +551,7 @@ input:disabled, select:disabled { opacity: 0.4; }
 .ch-group { max-width: 260px; }
 .ch-results { max-height: 168px; overflow: auto; }
 .ch-base .ch-lvl { margin-left: 2px; }
+/* Chase bases: whole groups ("All Rings") */
+.ch-group-chip { border-style: dashed; }
+.ch-group-chip.active { border-style: solid; }
+.ch-group-slot .ch-group-chip { white-space: nowrap; padding: 6px 12px; }
