@@ -7,6 +7,9 @@
 //   npm run release -- 0.3.0     that exact version
 //   npm run release -- --current publish package.json's version as it is
 //                                (the first release, or a retry after a failed build)
+//   --with-clips                 also ship the clips in your game folder (the
+//                                installer's Spoken item names page); left out
+//                                by default, since releases are public
 //
 // What it does: checks the working tree is clean, bumps the version (commit +
 // tag vX.Y.Z), pushes both, then runs `npm run dist:win` with
@@ -17,10 +20,13 @@
 // account that owns the repo in package.json "build.publish". The token is
 // asked from gh for that account, so another logged-in account is never used.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const args = process.argv.slice(2);
 const current = args.includes('--current');
+const withClips = args.includes('--with-clips');
 const bump = args.find((a) => !a.startsWith('--')) ?? 'patch';
 
 const pkg = () => JSON.parse(readFileSync('package.json', 'utf8'));
@@ -88,5 +94,10 @@ run('git', ['push', '--follow-tags', 'origin', 'HEAD:main'], { env });
 
 // 5. Build and upload the installer to the release.
 console.log(`release: building and publishing ${tag} to github.com/${owner}/${repo}`);
-run('npm', ['run', 'dist:win', '--', '--publish', 'always'], { env });
+// Without --with-clips, scripts/voice-pack.mjs gets an empty clip folder, so the
+// installer has no Spoken item names page. Voice packs from scripts/voices.mjs
+// ship either way.
+const buildEnv = { ...env };
+if (!withClips) buildEnv.POE2PC_VOICE_DIR = mkdtempSync(join(tmpdir(), 'poe2pc-no-clips-'));
+run('npm', ['run', 'dist:win', '--', '--publish', 'always'], { env: buildEnv });
 console.log(`release: done. https://github.com/${owner}/${repo}/releases/tag/${tag}`);

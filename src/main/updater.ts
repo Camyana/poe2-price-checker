@@ -8,6 +8,11 @@
  * and e2e runs never check: only a packaged install has an app-update.yml.
  *
  * Publishing a release: npm run release (scripts/release.mjs).
+ *
+ * Testing an update on a scratch install: start the installed exe with
+ * POE2PC_USER_DATA set to a scratch folder (so it runs beside a dev copy) and
+ * POE2PC_UPDATE_TEST=1, which installs a downloaded update at once, as a click
+ * on the Update ready notification would.
  */
 import { app, Notification } from 'electron';
 import { autoUpdater } from 'electron-updater';
@@ -56,6 +61,10 @@ export class Updater {
     });
     autoUpdater.on('update-downloaded', (info) => {
       this.set({ kind: 'ready', version: info.version });
+      if (process.env.POE2PC_UPDATE_TEST === '1') {
+        this.install();
+        return;
+      }
       this.notify(
         `Update ready: v${info.version}`,
         'It installs when you quit the app. Click here to restart and update now.',

@@ -391,6 +391,8 @@ npm run release -- --current # publish package.json's version as it is
 a few hours, downloading only the changed blocks. The token comes from the
 GitHub CLI for the repo owner's account (`gh auth token --user <owner>`), or
 from `GH_TOKEN` if set. Dev copies (`npm start`) never update themselves.
+Releases leave out the clips in your game folder (the installer's **Spoken item
+names** page) unless you add `--with-clips`.
 
 ## Settings
 

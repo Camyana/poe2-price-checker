@@ -38,7 +38,8 @@ const isDev = process.argv.includes('--dev');
  * item text directly instead of the hotkey + clipboard.
  */
 const e2e = process.env.POE2PC_E2E === '1';
-if (e2e && process.env.POE2PC_USER_DATA) app.setPath('userData', process.env.POE2PC_USER_DATA);
+// Also outside e2e: update tests use it to run an installed copy beside the dev copy.
+if (process.env.POE2PC_USER_DATA) app.setPath('userData', process.env.POE2PC_USER_DATA);
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
