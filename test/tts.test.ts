@@ -159,6 +159,29 @@ describe('writing [SAY] rules', () => {
     expect(rune!.status).toBe('spoken');
   });
 
+  it('speaks the logbook, which its rule names by class alone', () => {
+    const filter = [
+      'Show # $type->maplike->special $tier->logbookshigh !apex_stier',
+      '\tClass == "Expedition Logbook"',
+      '\tSetFontSize 45',
+      '\tCustomAlertSound "_Woah Jackpot.mp3" 300',
+      '',
+    ].join('\n');
+    const [entry] = planTts(parseFilter(filter), [clip('Expedition Logbook')]);
+    expect(entry!.status).toBe('spoken');
+    const out = withTts(filter, [clip('Expedition Logbook')]);
+    expect(out.text).toContain(
+      [
+        'Show # [SAY] Expedition Logbook - spoken copy of the rule below',
+        '\tClass == "Expedition Logbook"',
+        '\tBaseType == "Expedition Logbook"',
+        '\tSetFontSize 45',
+        '\tCustomAlertSound "Expedition Logbook.mp3" 300',
+      ].join('\n'),
+    );
+    expect(withoutTts(out.text)).toBe(filter);
+  });
+
   it('skips rules that already play the item\'s own clip', () => {
     const filter = 'Show\n\tBaseType == "Divine Orb"\n\tCustomAlertSound "Divine Orb.mp3" 300\n';
     expect(withTts(filter, [clip('Divine Orb')]).rules).toBe(0);

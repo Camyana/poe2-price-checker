@@ -7,13 +7,18 @@ import {
   canReceive,
   catalogFromTradeStatic,
   categories,
+  classItem,
+  listedItems,
   mergeCatalogs,
   moveItem,
+  namedItems,
+  parentTiers,
   parseFilter,
   placeItem,
   readStyle,
   searchCatalog,
   serializeFilter,
+  tierLabel,
   tokenize,
   type FilterDocument,
 } from '../src/core/filter';
@@ -172,6 +177,98 @@ describe('placing and moving items', () => {
     const doc = load();
     moveItem(doc, 'Chaos Orb', tier(doc, 'currency', 'c'));
     expect(tier(doc, 'currency', 'c').lines[1]!.values).toEqual(['Chaos Orb', 'Exalted Orb', 'Orb of Augmentation']);
+  });
+});
+
+describe('rules by a class that holds one item (Expedition Logbook)', () => {
+  // How NeverSink's 1.0 filter styles logbooks: by class alone, in the S tier look.
+  const logbooks = [
+    'Show # $type->currency $tier->s !apex_stier',
+    '\tClass == "Incubators" "Stackable Currency"',
+    '\tBaseType == "Divine Orb"',
+    '\tSetFontSize 45',
+    '',
+    'Show # $type->maplike->special $tier->vaultkeys !fragments_b',
+    '\tBaseType == "Twilight Reliquary Key"',
+    '\tSetFontSize 42',
+    '',
+    'Show # $type->maplike->special $tier->superkeys !fragments_a',
+    '\tClass == "Pinnacle Keys"',
+    '\tSetFontSize 45',
+    '',
+    'Show # $type->maplike->special $tier->logbookshigh !apex_stier',
+    '\tClass == "Expedition Logbook"',
+    '\tSetFontSize 45',
+    '\tCustomAlertSound "_Woah Jackpot.mp3" 300',
+    '',
+    'Show # $type->fragments->generic $tier->a !fragments_a',
+    '\tBaseType == "Simulacrum"',
+    '\tSetFontSize 45',
+    '',
+  ].join('\r\n');
+  const LOGBOOK = 'Expedition Logbook';
+  const rule = (doc: FilterDocument, t: string) => blocks(doc).find((b) => b.tier === t)!;
+
+  it('lists the logbook in its rule, so it has a tier', () => {
+    const doc = parseFilter(logbooks);
+    const own = rule(doc, 'logbookshigh');
+    expect(classItem(own)).toBe(LOGBOOK);
+    expect(listedItems(own)).toEqual([LOGBOOK]);
+    expect(tierLabel(own)).toBe('Expedition Logbooks');
+    expect(placeItem(doc, LOGBOOK).block).toBe(own);
+    expect(namedItems(doc).get(LOGBOOK)).toBe('maplike->special');
+    const s = parentTiers(doc).find((g) => g.key === 's')!;
+    expect(s.rules).toContain(own);
+    expect(s.items).toBe(2);
+    // Classes that hold many items name none of them.
+    expect(classItem(rule(doc, 'superkeys'))).toBeUndefined();
+    expect(listedItems(rule(doc, 'superkeys'))).toEqual([]);
+  });
+
+  it('knows the older plural class, and not a class line that lets other items in', () => {
+    const doc = parseFilter('Show\n\tClass == "Expedition Logbooks"\n\nShow\n\tClass "Expedition Logbook" "Pinnacle Keys"\n');
+    const [plural, mixed] = blocks(doc);
+    expect(classItem(plural!)).toBe(LOGBOOK);
+    expect(classItem(mixed!)).toBeUndefined();
+  });
+
+  it('offers the logbook only tiers that can catch it', () => {
+    const doc = parseFilter(logbooks);
+    expect(canReceive(rule(doc, 'logbookshigh'), LOGBOOK)).toBe(true);
+    expect(canReceive(rule(doc, 'logbookshigh'), 'Divine Orb')).toBe(false);
+    expect(canReceive(rule(doc, 'vaultkeys'), LOGBOOK)).toBe(true);
+    // The currency tier's Class line would never let a logbook through.
+    expect(canReceive(rule(doc, 's'), LOGBOOK)).toBe(false);
+    expect(canReceive(rule(doc, 's'), 'Chaos Orb')).toBe(true);
+    expect(() => moveItem(doc, LOGBOOK, rule(doc, 's'))).toThrow(/another class of item/);
+    expect(() => moveItem(doc, 'Divine Orb', rule(doc, 'logbookshigh'))).toThrow(/only catches Expedition Logbook/);
+  });
+
+  it('moves the logbook out by switching its class rule off, and back in', () => {
+    const doc = parseFilter(logbooks);
+    const r = moveItem(doc, LOGBOOK, rule(doc, 'vaultkeys'));
+    expect(r.disabled.map((b) => b.tier)).toEqual(['logbookshigh']);
+    expect(r.shadowedBy).toBeUndefined();
+    expect(placeItem(doc, LOGBOOK).block?.tier).toBe('vaultkeys');
+    const out = serializeFilter(doc);
+    expect(out).toContain('\tBaseType == "Expedition Logbook" "Twilight Reliquary Key"\r\n');
+    expect(out).toContain(['#Show # $type->maplike->special $tier->logbookshigh !apex_stier', '#\tClass == "Expedition Logbook"'].join('\r\n'));
+    expect(serializeFilter(parseFilter(out))).toBe(out);
+
+    // Back into its own rule: switched on again, with no BaseType line needed.
+    const back = moveItem(doc, LOGBOOK, rule(doc, 'logbookshigh'));
+    expect(back.removedFrom.map((b) => b.tier)).toEqual(['vaultkeys']);
+    expect(placeItem(doc, LOGBOOK).block?.tier).toBe('logbookshigh');
+    expect(serializeFilter(doc)).toBe(logbooks);
+  });
+
+  it('switches the class rule off when the logbook moves to another tier list', () => {
+    const doc = parseFilter(logbooks);
+    // Fragments come after the logbook rule in the file: left on, it would still decide.
+    const r = moveItem(doc, LOGBOOK, rule(doc, 'a'));
+    expect(r.disabled.map((b) => b.tier)).toEqual(['logbookshigh']);
+    expect(r.shadowedBy).toBeUndefined();
+    expect(placeItem(doc, LOGBOOK).block?.tier).toBe('a');
   });
 });
 

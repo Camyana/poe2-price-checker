@@ -32,6 +32,14 @@ const text = [
 describe('every rule an item can land on', () => {
   const doc = parseFilter(text);
 
+  it('counts a rule by a one-item class as naming the item', () => {
+    const logbooks = parseFilter('Show # $type->maplike->special $tier->logbookshigh\n\tClass == "Expedition Logbook"\n\tSetFontSize 45\n');
+    const cls = itemClassOf(logbooks, 'Expedition Logbook');
+    expect(cls).toBe('Expedition Logbook');
+    const [rule] = itemRules(logbooks, 'Expedition Logbook', { itemClass: cls });
+    expect(rule).toMatchObject({ match: 'always', named: true, specific: true });
+  });
+
   it('finds the class from the name', () => {
     expect(itemClassOf(doc, 'Rattling Sceptre')).toBe('Sceptres');
     expect(itemClassOf(doc, 'Divine Orb')).toBeUndefined();

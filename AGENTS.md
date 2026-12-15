@@ -252,6 +252,11 @@ edit them by hand, re-run the script:
 - Loot filter files must round-trip byte for byte. Edit them through the
   `FilterDocument` API in `src/core/filter/document.ts`, not with string
   replacement, and keep NeverSink's tags (`$type->... $tier->...`) intact.
+- A filter rule can name an item without a BaseType line: NeverSink styles
+  the Expedition Logbook by `Class == "Expedition Logbook"` alone. To ask
+  which items a rule names, use `listedItems` (or `classItem`) from
+  `src/core/filter/tiers.ts`, not `baseTypes`; new one-item classes go in
+  its `ONE_ITEM_CLASSES`.
 - Renderers have no Node access. Anything touching files, the network or the
   OS goes through IPC to main.
 - Global hotkeys swallow the key before any window sees it (that's why Ctrl+O

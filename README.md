@@ -149,6 +149,14 @@ sets every rule that names an item back to Show. Empty switched-off tier rules
 would catch every item. The **Whole tier** panel's Visibility works the same
 way.
 
+Some items have a class to themselves. NeverSink styles the Expedition Logbook
+with `Class == "Expedition Logbook"` and no BaseType line (in the S tier look),
+so the designer counts that rule as naming the logbook: it shows in its tier,
+in search and in spoken names. Moving it to another tier switches that rule
+off, since it holds nothing else, and moving it back switches it on again.
+Tiers whose Class line would never let a logbook through, such as currency,
+are not offered.
+
 **Spoken item names.** Clips in the same folder named after an item
 (`Divine Orb.mp3`, apostrophes written as `_`: `Chayula_s Catalyst.mp3`) are
 matched to their item. With **Speak item names** on (the default; the switch is

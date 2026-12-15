@@ -74,13 +74,49 @@ export function baseTypes(block: FilterBlock): string[] {
   return block.lines.filter((l) => l.keyword === 'BaseType').flatMap((l) => l.values);
 }
 
+/**
+ * Item classes with a single base type, so a rule that names the class names
+ * the item. NeverSink's 1.0 filter styles logbooks with only
+ * `Class == "Expedition Logbook"` (Dec 15 2026); older filters said "Expedition Logbooks".
+ */
+const ONE_ITEM_CLASSES: Record<string, string> = {
+  'expedition logbook': 'Expedition Logbook',
+  'expedition logbooks': 'Expedition Logbook',
+};
+
+const isPositive = (l: { operator?: string }) => l.operator !== '!' && l.operator !== '!=';
+
+/**
+ * The one item a rule catches by its Class alone: it names no base type, and
+ * every class it allows holds only that item.
+ */
+export function classItem(block: FilterBlock): string | undefined {
+  if (block.lines.some((l) => l.keyword === 'BaseType' && isPositive(l))) return undefined;
+  let item: string | undefined;
+  for (const line of block.lines) {
+    if (line.keyword !== 'Class' || !isPositive(line)) continue;
+    for (const value of line.values) {
+      const named = ONE_ITEM_CLASSES[value.toLowerCase()];
+      if (!named || (item && item !== named)) return undefined;
+      item = named;
+    }
+  }
+  return item;
+}
+
+/** The items a rule names: its base types, or the one item its class stands for. */
+export function listedItems(block: FilterBlock): string[] {
+  const item = classItem(block);
+  return item ? [item] : baseTypes(block);
+}
+
 function listsExactly(block: FilterBlock, name: string): boolean {
-  return block.lines.some(
-    (l) => l.keyword === 'BaseType' && l.operator !== '!' && l.operator !== '!=' && l.values.includes(name),
+  return classItem(block) === name || block.lines.some(
+    (l) => l.keyword === 'BaseType' && isPositive(l) && l.values.includes(name),
   );
 }
 
-/** Every block that names the item in a BaseType line, in file order. */
+/** Every block that names the item in a BaseType line (or by its one-item class), in file order. */
 export function blocksListing(doc: FilterDocument, name: string): FilterBlock[] {
   return blocks(doc).filter((b) => listsExactly(b, name));
 }
@@ -135,10 +171,32 @@ function isActionKeyword(k: string): boolean {
   return k.startsWith('Set') || k.startsWith('Play') || k.includes('Sound') || k === 'MinimapIcon' || k === 'Continue';
 }
 
-/** Whether a block can take new base types (it lists items by name, or is a disabled template). */
-export function canReceive(block: FilterBlock): boolean {
-  return block.lines.some((l) => l.keyword === 'BaseType' && l.operator !== '!' && l.operator !== '!=') ||
-    !block.enabled;
+/**
+ * Whether a block can take new base types (it lists items by name, or is a
+ * disabled template). A rule by a one-item class takes only its own item,
+ * so it says no unless `name` is that item.
+ */
+export function canReceive(block: FilterBlock, name?: string): boolean {
+  const own = classItem(block);
+  if (own) return name === own;
+  if (name !== undefined && !classLetsThrough(block, name)) return false;
+  return block.lines.some((l) => l.keyword === 'BaseType' && isPositive(l)) || !block.enabled;
+}
+
+/**
+ * Whether a rule's Class lines let the item through. Only answered for items
+ * whose class is known (a one-item class such as logbooks): a logbook named
+ * in a currency tier with `Class == "Stackable Currency"` would never show.
+ */
+function classLetsThrough(block: FilterBlock, name: string): boolean {
+  const own = Object.keys(ONE_ITEM_CLASSES).filter((c) => ONE_ITEM_CLASSES[c] === name);
+  if (!own.length) return true;
+  return block.lines.every((l) => {
+    if (l.keyword !== 'Class') return true;
+    const exact = l.operator === '==' || l.operator === '!=';
+    const hit = l.values.some((v) => own.some((c) => (exact ? c === v.toLowerCase() : c.includes(v.toLowerCase()))));
+    return isPositive(l) ? hit : !hit;
+  });
 }
 
 export interface MoveResult {
@@ -156,7 +214,13 @@ export interface MoveResult {
  * gives it a BaseType line and switches it on.
  */
 export function moveItem(doc: FilterDocument, name: string, target: FilterBlock): MoveResult {
-  if (!canReceive(target)) throw new Error(`"${tierLabel(target)}" matches by class, not by item name.`);
+  if (!canReceive(target, name)) {
+    const own = classItem(target);
+    const why = own
+      ? `only catches ${own}`
+      : classLetsThrough(target, name) ? 'matches by class, not by item name' : `is for another class of item than ${name}`;
+    throw new Error(`"${tierLabel(target)}" ${why}.`);
+  }
   const key = categoryKey(target);
   const removedFrom: FilterBlock[] = [];
   const disabled: FilterBlock[] = [];
@@ -164,21 +228,25 @@ export function moveItem(doc: FilterDocument, name: string, target: FilterBlock)
   const all = blocks(doc);
   const targetIndex = all.indexOf(target);
   for (const [index, block] of all.entries()) {
-    if (block === target || categoryKey(block) !== key || !listsExactly(block, name)) continue;
+    if (block === target || !listsExactly(block, name)) continue;
+    // A rule by the item's own class holds nothing else and can't let go of it
+    // by name: it is switched off, in any tier list, or it would still catch the item.
+    const byClass = classItem(block) === name;
+    if (byClass ? !block.enabled : categoryKey(block) !== key) continue;
     // Later Hide tiers are strictness fallbacks ("hide everything not shown above"): keep them.
     if (index > targetIndex && block.visibility === 'Hide' && block.enabled) continue;
     // Leave leveling-only rules alone when moving an endgame tier, and vice versa.
     if (isLevelingOnly(block) !== isLevelingOnly(target)) continue;
     removeBaseType(block, name);
     removedFrom.push(block);
-    if (baseTypes(block).length === 0) {
-      block.lines = block.lines.filter((l) => l.keyword !== 'BaseType');
+    if (byClass || baseTypes(block).length === 0) {
+      if (!byClass) block.lines = block.lines.filter((l) => l.keyword !== 'BaseType');
       block.enabled = false;
       disabled.push(block);
     }
   }
 
-  addBaseType(target, name);
+  if (classItem(target) !== name) addBaseType(target, name);
   target.enabled = true;
 
   const first = placeItem(doc, name).block;
@@ -217,7 +285,7 @@ export function addBaseType(block: FilterBlock, name: string): void {
 export function namedItems(doc: FilterDocument): Map<string, string> {
   const out = new Map<string, string>();
   for (const block of blocks(doc)) {
-    for (const name of baseTypes(block)) if (!out.has(name)) out.set(name, categoryKey(block));
+    for (const name of listedItems(block)) if (!out.has(name)) out.set(name, categoryKey(block));
   }
   return out;
 }

@@ -16,9 +16,9 @@
 import {
   ALERT_SOUND_IDS,
   applyStyle,
-  baseTypes,
   blocks,
   canReceive,
+  classItem,
   categories,
   categoryKey,
   filterDisplayName,
@@ -28,6 +28,7 @@ import {
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
   hexToRgba,
+  listedItems,
   mergeCatalogs,
   MINIMAP_SHAPES,
   MINIMAP_SIZES,
@@ -1058,7 +1059,7 @@ function renderCategories(): void {
  * once on, so it stays off.
  */
 function liveRules(rules: FilterBlock[]): FilterBlock[] {
-  return rules.filter((b) => b.enabled || baseTypes(b).length > 0);
+  return rules.filter((b) => b.enabled || listedItems(b).length > 0);
 }
 
 /** How many of a parent tier's live rules show an item. */
@@ -1106,7 +1107,7 @@ function tierEye(group: ParentTierGroup): HTMLElement {
 }
 
 function renderCategory(nav: HTMLElement, cat: TierCategory): void {
-  const named = cat.tiers.reduce((n, b) => n + baseTypes(b).length, 0);
+  const named = cat.tiers.reduce((n, b) => n + listedItems(b).length, 0);
   nav.append(
     h(
       'button',
@@ -1991,8 +1992,9 @@ function ttsRow(entry: TtsPlanEntry): HTMLElement {
 
 function tierCard(block: FilterBlock): HTMLElement {
   const style = readStyle(block);
-  const names = baseTypes(block);
-  const receives = canReceive(block);
+  const names = listedItems(block);
+  // A rule by a one-item class (logbooks) takes its own item back; moveItem refuses the rest.
+  const receives = canReceive(block) || !!classItem(block);
   const vis = effectiveVisibility(block);
   const card = h('section', {
     class: `tier${block.id === state.blockId ? ' selected' : ''}${block.enabled ? '' : ' off'}${receives ? ' receives' : ''}`,
@@ -2307,7 +2309,7 @@ function itemSection(name: string): HTMLElement {
   for (const cat of ordered) {
     const group = h('optgroup', { label: cat.label });
     for (const b of cat.tiers) {
-      if (!canReceive(b)) continue;
+      if (!canReceive(b, name)) continue;
       group.append(h('option', { value: b.id, selected: b === placement.block, title: tierTag(b) }, `${tierLabel(b)}${b.enabled ? '' : ' (off)'}${b.visibility === 'Hide' ? ' · hidden' : ''}`));
     }
     if (group.children.length) select.append(group);
@@ -2393,11 +2395,11 @@ function guessCategory(category: string | undefined, cats: TierCategory[]): stri
 function styleSection(block: FilterBlock): HTMLElement {
   const style = readStyle(block);
   const id = block.id;
-  const names = baseTypes(block);
+  const names = listedItems(block);
   const section = h('section', { class: 'panel-section style-section' });
   section.append(
     h('h2', {}, tierLabel(block)),
-    h('div', { class: 'muted' }, `${categoryLabel(categoryKey(block))} · ${names.length ? `${names.length} items` : 'matches by class'}`),
+    h('div', { class: 'muted' }, `${categoryLabel(categoryKey(block))} · ${names.length ? `${names.length} item${names.length === 1 ? '' : 's'}` : 'matches by class'}`),
     h(
       'details',
       { class: 'more-info' },
@@ -2600,7 +2602,7 @@ function refreshInspectorPreview(): void {
   const block = selectedBlock();
   if (!box || !block) return;
   const style = readStyle(block);
-  const sample = state.item && baseTypes(block).includes(state.item) ? state.item : (baseTypes(block)[0] ?? classSample(block));
+  const sample = state.item && listedItems(block).includes(state.item) ? state.item : (listedItems(block)[0] ?? classSample(block));
   const m = style.minimapIcon;
   box.replaceChildren(
     h('div', { class: 'ground' }, beam(style, true), itemLabel(style, sample, effectiveVisibility(block), 0.62)),

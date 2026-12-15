@@ -1,5 +1,5 @@
 import { blocks, type FilterBlock, type FilterDocument } from './document';
-import { baseTypes, categoryKey } from './tiers';
+import { categoryKey, listedItems } from './tiers';
 
 /**
  * Parent tiers: NeverSink-style filters split every kind of loot into its own
@@ -73,7 +73,7 @@ export function parentTiers(doc: FilterDocument, skip?: (block: FilterBlock) => 
     group.rules.push(block);
     const list = categoryKey(block);
     if (!group.lists.includes(list)) group.lists.push(list);
-    group.items += baseTypes(block).length;
+    group.items += listedItems(block).length;
   }
   return PARENT_TIERS.filter((k) => groups.has(k)).map((k) => groups.get(k)!);
 }

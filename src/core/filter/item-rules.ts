@@ -1,5 +1,6 @@
 import { blocks, hasContinue, type BlockLine, type FilterBlock, type FilterDocument } from './document';
 import { RARITIES } from './custom-rules';
+import { classItem } from './tiers';
 
 /**
  * Every rule an item can land on, not just the ones that name it: rules by
@@ -15,7 +16,7 @@ export interface ItemRule {
   match: 'always' | 'maybe';
   /** What must also hold for the rule to catch it, in plain English. */
   conditions: string[];
-  /** Whether the rule names the item itself (BaseType). */
+  /** Whether the rule names the item itself (BaseType, or a class that holds only this item). */
   named: boolean;
   /**
    * A rule about this item rather than a property it might roll: it names
@@ -108,6 +109,8 @@ export function itemRules(doc: FilterDocument, item: string, options: ItemRulesO
       if (!fits) break;
     }
     if (!fits) continue;
+    // A rule by a class that holds only this item (logbooks) names it as surely as a BaseType line.
+    if (classItem(block) === item) named = true;
     const continues = hasContinue(block);
     const match = conditions.length ? 'maybe' : 'always';
     const bases = block.lines.filter((l) => l.keyword === 'BaseType' && l.operator !== '!' && l.operator !== '!=').reduce((n, l) => n + l.values.length, 0);

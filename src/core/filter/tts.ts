@@ -9,7 +9,7 @@ import {
   type FilterNode,
 } from './document';
 import { parentTierOf, type ParentTier } from './parent-tiers';
-import { otherConditions } from './tiers';
+import { classItem, otherConditions } from './tiers';
 
 /**
  * Spoken item names ("TTS"): sound clips in the PoE2 filter folder named
@@ -109,13 +109,15 @@ export function isTtsBlock(block: FilterBlock): boolean {
 /**
  * Whether a block can match the item by its BaseType lines: "==" lists it,
  * a plain BaseType line contains part of its name, and no "!=" line rules it
- * out. Blocks that match by Class alone are not considered.
+ * out. Blocks that match by Class alone are not considered, unless the class
+ * holds only this item (logbooks, see classItem).
  *
  * `classes` are the item classes other rules file the item under. A block
  * that only matches part of the name ("Rune" in "The Runebinder's Alloy")
  * must also allow one of them, or it is a different kind of item.
  */
 export function blockMatchesItem(block: FilterBlock, item: string, classes?: ReadonlySet<string>): boolean {
+  if (classItem(block) === item) return true;
   if (classes?.size && !listsExactly(block, item) && !classAllows(block, classes)) return false;
   let positive = 0;
   for (const line of block.lines) {
@@ -284,6 +286,11 @@ export function spokenCopy(source: FilterBlock, item: string, file: string, id: 
     }
     if (/^(PlayAlertSound|PlayAlertSoundPositional|CustomAlertSound|CustomAlertSoundOptional)$/.test(line.keyword)) continue;
     lines.push({ ...line, values: [...line.values], quoted: [...line.quoted] });
+  }
+  if (!baseTypeDone) {
+    // A rule by the item's one-item class names no base type: say which item the copy is for.
+    const after = lines.map((l) => l.keyword).lastIndexOf('Class') + 1;
+    lines.splice(after, 0, { keyword: 'BaseType', operator: '==', values: [item], quoted: [true], indent });
   }
   return {
     kind: 'block',
