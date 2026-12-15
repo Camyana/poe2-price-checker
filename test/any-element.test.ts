@@ -21,7 +21,7 @@ const draftFor = async (name: string, autoSelectMods = true) => {
 };
 
 describe('anyElementDamage', () => {
-  it('matches the tier of the roll in every element (Cam\'s Iron Ring)', () => {
+  it('matches the tier of the roll in every element (a real Iron Ring)', () => {
     const item = parseItem(fixture('items/rare-ring-iron.txt'));
     const result = anyElementDamage(item, modValues(item)!, live, true)!;
     // Cold 20 to 28 is tier 2; lightning 1 to 19 is a low roll and stays out.
@@ -30,7 +30,7 @@ describe('anyElementDamage', () => {
     expect(result.draft.count).toBe(1);
     expect(result.draft.filters.map((f) => f.label)).toEqual(['Physical', 'Fire', 'Cold', 'Lightning']);
     const mins = Object.fromEntries(result.draft.filters.map((f) => [f.label, f.min]));
-    // Cold's tier 2 bottom is below Cam's own 24 average, so his ring matches itself.
+    // Cold's tier 2 bottom is below the ring's own 24 average, so it matches itself.
     expect(mins.Cold).toBeLessThanOrEqual(24);
     expect(mins.Cold).toBeGreaterThan(18);
     // The other elements roll higher numbers at the same tier (lightning's spread is wide).

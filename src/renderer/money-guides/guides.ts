@@ -1,3 +1,10 @@
+/**
+ * The money making guides window: guides by tier in the sidebar, each
+ * guide's page (steps, setups, tips, Atlas picks drawn by atlas-view.ts) with
+ * its items' art and Currency Exchange prices, and search. Data, prices and
+ * trade searches come from src/main/money-guides.ts over
+ * `window.moneyGuides`; the guides themselves are src/core/farming/guides.ts.
+ */
 import type { Combine, FarmGuide, GuideItem, Score, TierInfo } from '../../core/farming/types';
 import type { PricedItem } from '../../core/farming/market';
 import type { MoneyGuidesBridge, MoneyGuidesData } from '../../shared/money-guides-ipc';

@@ -134,7 +134,7 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
       draft.misc.corrupted = { enabled: true, value: item.corrupted };
     }
     // Every currency by default, each counted by its worth in exalted, so the
-    // cheapest is right when an item sells for chaos (Cam, 2026-12-14: a
+    // cheapest is right when an item sells for chaos (2026-12-14: a
     // Redblade Banner showed 50 ex while it sells for 3 chaos). The switch
     // can still narrow it to exalted or divine asks. Instant buyouts only, so
     // every ask is a real price.
@@ -149,7 +149,7 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
     let search = await ctx.api.search(draft.league, buildSearchQuery(draft), reuse);
     // Nothing listed for exalted or divine: the item may be worth less than an
     // exalt. Listings priced in alchemy come first; failing those, any currency
-    // (Cam, 2026-12-14: Redblade Banners are all listed for chaos). Any
+    // (2026-12-14: Redblade Banners are all listed for chaos). Any
     // currency is asked first, so a search nothing matches at all still costs
     // only two requests.
     let shownIn: 'alch' | 'any' | undefined;
@@ -181,7 +181,7 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
     if (shownDraft.uniques) shownDraft = { ...shownDraft, uniques: withArt(shownDraft.uniques, ctx) };
 
     const listings: Listing[] = [];
-    // Cam's own listings say nothing about what the item is worth: they are
+    // The player's own listings say nothing about what the item is worth: they are
     // shown, marked, and left out of the estimate and the count.
     const mine = (draft.excludeAccount || ctx.config.sales?.account || '').trim().toLowerCase();
     let own = 0;

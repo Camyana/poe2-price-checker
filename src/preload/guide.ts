@@ -1,3 +1,8 @@
+/**
+ * Preload script: exposes `window.guide` (GuideBridge in
+ * src/shared/guide-ipc.ts) to the campaign guide overlay (src/renderer/guide/guide.ts). It runs sandboxed with
+ * context isolation and only forwards calls over IPC, so keep logic out.
+ */
 import { contextBridge, ipcRenderer } from 'electron';
 import { GUIDE_IPC, type GuideBridge, type GuideState } from '../shared/guide-ipc';
 

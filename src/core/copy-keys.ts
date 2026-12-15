@@ -29,7 +29,7 @@ export function acceleratorModifiers(accelerator: string): Set<ModifierKey> {
  * copy: Ctrl, plus Alt for the advanced copy. Ones the user is already
  * holding for the hotkey are left out. Sending a key-up for a key that's
  * still held makes Windows and the game treat it as released, so after a
- * Ctrl+D check the next Ctrl+click in the game would arrive without Ctrl.
+ * Ctrl+E check the next Ctrl+click in the game would arrive without Ctrl.
  */
 export function copyModifiers(advanced: boolean, held: ReadonlySet<ModifierKey>): ModifierKey[] {
   const wanted: ModifierKey[] = advanced ? ['Ctrl', 'Alt'] : ['Ctrl'];

@@ -56,7 +56,7 @@ class PolicyState {
    * Milliseconds to wait before another request may be sent. `reserve`
    * (0 to 1) keeps that share of every window free on top of the usual
    * headroom: background work (the sale tracker) waits for room so a price
-   * check Cam asks for never queues behind it. `longReserve` is the share
+   * check the player asks for never queues behind it. `longReserve` is the share
    * kept on windows longer than LONG_WINDOW_SEC (the 6-hour one), where it
    * defaults to `reserve`.
    */
@@ -116,8 +116,8 @@ class PolicyState {
           for (let k = local; k < state.maxHits; k++) this.history.push(padAt);
           // The server counting fewer means some of ours have aged out there:
           // hits padded in as just-old stay here for the whole window, and
-          // over hours the 6-hour count drifted far above the server's (Cam,
-          // 2026-12-15: 318 of 600 on the site, the sale tracker waiting as
+          // over hours the 6-hour count drifted far above the server's
+          // (2026-12-15: 318 of 600 on the site, the sale tracker waiting as
           // if past its 390). Drop the oldest outside the shorter window.
           let excess = local - state.maxHits;
           if (excess > 0) {

@@ -1,3 +1,10 @@
+/**
+ * The My sales window: the Items table (the player's listings by stash tab,
+ * against the cheapest other listing and the expected sale price), the
+ * Changes log, and the drawer with one item's details. The data comes from
+ * src/main/sales-tracker.ts over `window.sales`; this file draws, sorts and
+ * filters it.
+ */
 import type { ListedItem } from '../../core/pricing/listed-item';
 import type { Price } from '../../core/pricing/types';
 import type { SaleEvent, SaleEventKind } from '../../core/sales/ledger';
@@ -17,7 +24,7 @@ type View = 'items' | 'changes';
 type ColKey = 'item' | 'tab' | 'price' | 'cheapest' | 'expected' | 'gap' | 'similar' | 'added';
 /**
  * What your prices are compared with: the cheapest other listing (the price
- * to beat, and Cam's pick) or the expected sale price.
+ * to beat, the default) or the expected sale price.
  */
 type Basis = 'cheapest' | 'expected';
 
@@ -126,7 +133,7 @@ function money(p: Price | undefined, cls = ''): HTMLElement {
   return out;
 }
 
-/** A value in exalted as Cam reads it: divine from 1 div up. */
+/** A value in exalted as the app shows prices: divine from 1 div up. */
 function fromExalted(ex: number | undefined): Price | undefined {
   if (ex === undefined) return undefined;
   const perDiv = data?.exaltedPerDivine;

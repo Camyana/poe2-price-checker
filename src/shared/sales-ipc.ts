@@ -1,3 +1,8 @@
+/**
+ * IPC contract of the My sales window: channel names and payload types shared by
+ * src/main/sales-tracker.ts, src/preload/sales.ts and src/renderer/sales/sales.ts.
+ * A new call touches all four files ("Add an IPC call" in AGENTS.md).
+ */
 import type { ListedItem } from '../core/pricing/listed-item';
 import type { Price } from '../core/pricing/types';
 import type { AskingPrice, SaleEvent, SaleLocation, Valuation } from '../core/sales/ledger';
@@ -33,7 +38,7 @@ export interface SaleItemView {
   price?: AskingPrice;
   /** The asking price in exalted at today's rates. */
   priceExalted?: number;
-  /** The asking price as Cam reads prices (divine from 1 div up). */
+  /** The asking price as the app shows prices (divine from 1 div up). */
   priceShown?: Price;
   indexed?: string;
   firstSeen: number;

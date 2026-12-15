@@ -38,7 +38,7 @@ export interface AppConfig {
     contact: string;
     /**
      * Which listings to search: "securable" (instant buyout, the default:
-     * Cam only buys that way), "available" (instant buyout or sellers online
+     * every ask is a real price), "available" (instant buyout or sellers online
      * to trade in person), "online" (in person, seller online) or "any".
      */
     listingStatus: string;
@@ -103,12 +103,12 @@ export interface AppConfig {
   };
   /** The sale tracker window (src/main/sales-tracker.ts). */
   sales: {
-    /** Cam's trade account as the trade site shows it ("Name#1234"). Empty = not set up. */
+    /** The player's trade account as the trade site shows it ("Name#1234"). Empty = not set up. */
     account: string;
     /**
      * Price check newly found listings overnight (in the night window), not
      * as soon as they're found, so the checks don't eat the trade site's
-     * rate limit while Cam plays.
+     * rate limit while the player is in game.
      */
     overnight: boolean;
     /** The night window, local time "HH:MM". It may cross midnight. */
@@ -134,8 +134,8 @@ export interface AppConfig {
 export const DEFAULT_CONFIG: AppConfig = {
   league: '',
   hotkeys: {
-    // Ctrl+E for new users (Cam, 2026-12-15). Saved settings keep their own
-    // key (Cam's is Ctrl+D), so it is not a retired default.
+    // Ctrl+E for new users since 2026-12-15. Saved settings keep their own
+    // key (Ctrl+D before then), so it is not a retired default.
     priceCheck: 'CommandOrControl+E',
     closeOverlay: 'Escape',
     filterDesigner: 'CommandOrControl+Shift+F',
@@ -146,7 +146,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     tierCheck: 'F6',
     revealCheck: 'F7',
     screenCheck: 'CommandOrControl+Q',
-    // Cam's pick (2026-12-14). Ctrl+O on the price overlay keeps opening the
+    // Since 2026-12-14. Ctrl+O on the price overlay keeps opening the
     // trade search: main hands the key to the overlay while one is shown.
     moneyGuides: 'CommandOrControl+O',
   },
@@ -199,11 +199,11 @@ const RETIRED_DEFAULTS: { path: [keyof AppConfig, string]; value: string | numbe
   // D and W move the character, so these hotkeys never reached the app.
   { path: ['hotkeys', 'tierCheck'], value: 'CommandOrControl+Alt+D' },
   { path: ['hotkeys', 'revealCheck'], value: 'CommandOrControl+Alt+W' },
-  // Mins started 10% under; Cam asked for 5% (2026-12-13). Saved configs
+  // Mins started 10% under; 5% since 2026-12-13. Saved configs
   // hold the old default because the app writes every key out.
   { path: ['pricing', 'statMinPercent'], value: 90 },
   // "online" is in-person trades only; most listings are instant buyout, a
-  // separate set (Cam's trap: 0 online, 47 instant buyout, 2026-12-14).
+  // separate set (a trap tool, 2026-12-14: 0 online, 47 instant buyout).
   { path: ['trade', 'listingStatus'], value: 'online' },
 ];
 

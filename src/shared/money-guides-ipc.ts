@@ -1,3 +1,8 @@
+/**
+ * IPC contract of the money making guides window: channel names and payload types shared by
+ * src/main/money-guides.ts, src/preload/money-guides.ts and src/renderer/money-guides/guides.ts.
+ * A new call touches all four files ("Add an IPC call" in AGENTS.md).
+ */
 import type { FarmGuide, PricedItem, TierInfo } from '../core/farming';
 
 /** IPC channels of the money making guides window (all invoke/handle). */

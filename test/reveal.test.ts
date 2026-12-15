@@ -4,7 +4,7 @@ import { cleanOcr, groupRevealOptions, matchRevealOptions, type OcrLine } from '
 
 const L = (text: string, y: number, x = 400, width = 600): OcrLine => ({ text, x, y, width, height: 24 });
 
-/** Cam's Well of Souls screenshot: a sceptre with three "Allies in your Presence" options. */
+/** A real Well of Souls screenshot: a sceptre with three "Allies in your Presence" options. */
 const SCEPTRE = [
   L('THE WELL OF SOULS', 285),
   L('ALLIES IN YOUR PRESENCE DEAL 18 TO 28 ADDED ATTACK FIRE', 684),

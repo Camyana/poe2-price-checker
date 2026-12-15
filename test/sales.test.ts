@@ -211,7 +211,7 @@ describe('account scan', () => {
   });
 
   it('covers up to 200 listings with a cheapest-first and a dearest-first search', async () => {
-    // Cam's account on Dec 15: 176 listings.
+    // A real account on Dec 15: 176 listings.
     const ids = Array.from({ length: 176 }, (_, i) => `l${i}`);
     const sorts: string[] = [];
     const fetched: string[] = [];
@@ -246,7 +246,7 @@ describe('account scan', () => {
 });
 
 describe('pricing your own listing', () => {
-  /** A trade API whose search finds Cam's listing (1 ex) and others at `prices`. */
+  /** A trade API whose search finds the player's listing (1 ex) and others at `prices`. */
   const mockApi = (...prices: number[]) => {
     const all = [1, ...prices];
     return {
@@ -290,7 +290,7 @@ describe('pricing your own listing', () => {
   });
 
   it('has no expected sale price with only one other listing', async () => {
-    // Cam's Blood Veil: his own at 10 ex and one other asking far more.
+    // A real Blood Veil: the player's own at 10 ex and one other asking far more.
     const ctx = { api: mockApi(144), config: DEFAULT_CONFIG, league: 'Mock' } as unknown as PricingContext;
     const result = await new SearchProvider().run(draft({ excludeAccount: 'Cam#1234' }), ctx);
     expect(result.total).toBe(1);

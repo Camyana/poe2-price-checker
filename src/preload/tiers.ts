@@ -1,3 +1,8 @@
+/**
+ * Preload script: exposes `window.tiers` (TiersBridge in
+ * src/shared/tiers-ipc.ts) to the mod tier panel (src/renderer/tiers/tiers.ts). It runs sandboxed with
+ * context isolation and only forwards calls over IPC, so keep logic out.
+ */
 import { contextBridge, ipcRenderer } from 'electron';
 import { TIERS_IPC, type TiersBridge, type TiersState } from '../shared/tiers-ipc';
 

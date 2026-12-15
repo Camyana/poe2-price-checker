@@ -1,3 +1,9 @@
+/**
+ * The campaign guide overlay: the act and zone, what to do there, rewards
+ * not to miss and an Optional section; lines with detail open on hover.
+ * src/main/campaign-guide.ts follows Client.txt and sends a GuideState over
+ * `window.guide`; the route is src/core/guide/campaign.ts.
+ */
 import type { GuideLine } from '../../core/guide/engine';
 import type { GuideBridge, GuideState } from '../../shared/guide-ipc';
 

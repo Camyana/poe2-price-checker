@@ -1,3 +1,8 @@
+/**
+ * IPC contract of the mod tier panel: channel names and payload types shared by
+ * src/main/tier-checker.ts, src/preload/tiers.ts and src/renderer/tiers/tiers.ts.
+ * A new call touches all four files ("Add an IPC call" in AGENTS.md).
+ */
 import type { TierReport } from '../core/mods/types';
 
 /** IPC channel names for the mod tier checker panel. */

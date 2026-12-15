@@ -21,7 +21,7 @@ test.afterEach(async () => {
 });
 
 /**
- * OCR lines as Windows OCR reads Cam's Well of Souls screenshot (a sceptre,
+ * OCR lines as Windows OCR reads a real Well of Souls screenshot (a sceptre,
  * three "Allies in your Presence" options), in screen pixels. The real
  * screen capture + OCR only runs on Windows; this feeds its output.
  */

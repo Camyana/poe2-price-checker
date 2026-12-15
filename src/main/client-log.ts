@@ -1,3 +1,8 @@
+/**
+ * Finds the game's logs\Client.txt for the campaign guide: the configured
+ * path (guide.clientLog, or POE2PC_CLIENT_LOG in tests), else the usual
+ * standalone and Steam install folders, including every Steam library.
+ */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 

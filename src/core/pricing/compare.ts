@@ -4,7 +4,7 @@ import type { SearchDraft } from './types';
 
 /**
  * Marks each line of a listed item better or worse than the same line on the
- * item being checked, for the up and down arrows on the hover card (Cam asked,
+ * item being checked, for the up and down arrows on the hover card (added
  * 2026-12-13). Higher is better, counting "reduced" as negative, so 3%
  * reduced Attack Speed beats 5% reduced. Only stats both items have are
  * compared; defences and DPS at the quality the trade site compares them at.

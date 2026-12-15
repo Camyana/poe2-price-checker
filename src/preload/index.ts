@@ -1,3 +1,8 @@
+/**
+ * Preload script: exposes `window.overlay` (OverlayBridge in
+ * src/shared/ipc.ts) to the price check overlay (src/renderer/overlay.ts). It runs sandboxed with
+ * context isolation and only forwards calls over IPC, so keep logic out.
+ */
 import { contextBridge, ipcRenderer } from 'electron';
 import { IPC, type OverlayBridge, type OverlayState } from '../shared/ipc';
 

@@ -1,5 +1,5 @@
 // Runs the app from source under its own name, so Task Manager lists
-// "PoE2 Price Checker" with the app's icon instead of "Electron" (Cam asked
+// "PoE2 Price Checker" with the app's icon instead of "Electron" (since
 // 2026-12-15). Windows takes that name from the exe's version info, so the
 // first run makes a renamed copy of node_modules\electron\dist in
 // node_modules\.poe2pc-electron\<version>-<key>: electron.exe copied, renamed

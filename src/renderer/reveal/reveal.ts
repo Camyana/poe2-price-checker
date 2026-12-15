@@ -1,3 +1,10 @@
+/**
+ * The screen check's click-through layer (Ctrl+Q, F7): tier badges beside
+ * the Well of Souls reveal options, or a price beside each row of a reward
+ * list, and the "Checking..." pill while it reads the screen.
+ * src/main/reveal-overlay.ts takes the screenshot, runs the OCR and matching
+ * and sends a RevealState over `window.reveal`; this file only places them.
+ */
 import type { RevealMatch } from '../../core/mods/reveal';
 import type { RevealBridge, RevealState } from '../../shared/reveal-ipc';
 

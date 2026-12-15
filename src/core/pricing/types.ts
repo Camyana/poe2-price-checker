@@ -1,3 +1,9 @@
+/**
+ * Types of the pricing layer: the editable drafts the overlay shows and
+ * sends back to be run again (SearchDraft, ExchangeDraft), the PriceResult it
+ * draws, the PricingContext every provider gets, and the PriceProvider
+ * interface (at the bottom) that a new price source implements.
+ */
 import type { ParsedItem } from '../item/types';
 import type { AppConfig } from '../config';
 import type { TradeApi } from '../trade/trade-api';
@@ -125,7 +131,7 @@ export interface SearchDraft {
   /**
    * A seller whose listings don't count as comparables (marked `own`, left
    * out of the estimate and total). Without it, the account set in My Sales
-   * (config.sales.account), so Ctrl+D doesn't value an item by Cam's own ask.
+   * (config.sales.account), so a price check doesn't value an item by the player's own ask.
    */
   excludeAccount?: string;
   misc: {
@@ -190,7 +196,7 @@ export interface Listing {
   /** The item on sale, for trade search listings: shown when the listing is hovered. */
   item?: ListedItem;
   /**
-   * Cam's own listing (the account set in My Sales). Shown, but not a
+   * The player's own listing (the account set in My Sales). Shown, but not a
    * comparable: it is left out of the estimate, summary and total.
    */
   own?: boolean;

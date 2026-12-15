@@ -44,7 +44,7 @@ describe('local stats', () => {
     expect(live.match(parseModLine('+31 to maximum Life'), { local: true })?.id).toBe(live.match(parseModLine('+31 to maximum Life'))?.id);
   });
 
-  // Cam's real copy (2026-12-14): "Item Class: Tower Shields". Searched as the
+  // A real copy (2026-12-14): "Item Class: Tower Shields". Searched as the
   // global stat, its block found nothing, in any currency.
   it("searches a Redblade Banner's block as its local stat", () => {
     const item = parseItem(fixture('items/unique-shield-advanced.txt'));
@@ -54,7 +54,7 @@ describe('local stats', () => {
     expect(stats.find((s) => s.label === '111% increased Armour')?.id).toBe('explicit.stat_1062208444');
   });
 
-  // Cam's Clockwork Trap (2026-12-14) found nothing with its accuracy ticked.
+  // A real Clockwork Trap (2026-12-14) found nothing with its accuracy ticked.
   it('searches a trap tool\'s accuracy as its local stat', () => {
     const item = parseItem(fixture('items/rare-trap-tool.txt').replace('+120 to maximum Mana', '+126 to Accuracy Rating'));
     const stats = statDrafts(item, live, { minPercent: 95, enableByDefault: true, preferPseudo: true });

@@ -64,6 +64,23 @@ Task Manager lists it as **PoE2 Price Checker**, not Electron: the first
 `npm start` makes a renamed copy of Electron with the app's icon in
 `node_modules\.poe2pc-electron` (a few seconds; see `scripts/electron-dev.mjs`).
 
+If you also have the installed app, quit it from its tray icon first: both
+use the same settings folder and only one copy can run at a time.
+
+### Change it with your own AI coding agent
+
+The app is meant to be tweaked. Clone it as above, open the folder in your
+coding agent (Claude Code, Codex, Cursor, Copilot, Gemini CLI...) and ask
+for the change you want. [`AGENTS.md`](AGENTS.md) briefs the agent: how the
+code is laid out, where each feature lives, how to build, run and test it,
+and the mistakes to avoid. Most agents read it by themselves (Claude Code
+through `CLAUDE.md`); if yours doesn't, tell it to read `AGENTS.md` first.
+Each module says what it does in a comment at its top or on its main class.
+
+Run your changes with `npm start`; a copy run from source never updates
+itself. If you build your own installer, read "Your own builds and forks" in
+`AGENTS.md` first, or the official updates will replace your changes.
+
 ### Start menu shortcut
 
 ```powershell
@@ -302,8 +319,8 @@ resistances, passive points, ascendancy trials). It follows the game's
 - Going back to town or revisiting an old zone keeps your place. Entering a
   zone further on jumps ahead. The zone's level from the log has to fit the
   act, so endgame maps or another character can't pull it into the wrong act,
-  and a clearly earlier zone (say level 13 while the guide is on Interlude
-  content) brings it back. In Act 4 the islands can be done in any order.
+  and a clearly earlier zone (say level 13 while the guide is in Act 3)
+  brings it back. In Act 4 the islands can be done in any order.
 - Your place is saved between runs. The tray menu can jump to an act or
   restart from Act 1.
 - The log is found in the usual Steam and standalone install folders. If it is
@@ -312,9 +329,9 @@ resistances, passive points, ascendancy trials). It follows the game's
   copies it to `campaign-guide.json` in the settings folder, which then
   replaces the built-in route; **Reload guide steps** picks up your edits.
 
-The built-in route covers Acts 1-4 and the three Interludes of Early Access
-0.5. Version 1.0 (11 Dec 2026) removes the Interludes and adds Acts 5 and 6,
-which still need adding once their zone names are known.
+The built-in route is the PoE2 1.0 campaign (11 Dec 2026): Acts 1-6, no
+Interludes. The later Act 6 zones come from web walkthroughs and have no
+area level yet, so they are matched by the act's level range instead.
 
 ### Mod tiers and abyss crafting
 
@@ -517,12 +534,19 @@ src/
     guide/           Campaign route data, Client.txt line parser, step engine
     mods/            Mod table (generated), tier matching, abyss + reveal matching
     farming/         Money making guides, their trade queries and item pricing
-  main/            Electron main process: wiring, hotkeys, capture, tray, overlay window
-  preload/         The safe bridge (window.overlay) between main and renderer
-  renderer/        The overlay UI (plain TypeScript + CSS)
-  shared/          IPC channel names and payload types
-test/              Vitest tests and item text fixtures
+    filter/          Loot filter parsing, editing, tiers, strictness, styles, voices
+    sales/           My sales: listing scans, the change log, valuations
+  main/            Electron main process: wiring, hotkeys, capture, tray, every window
+  preload/         One safe bridge per window (window.overlay, window.filterDesigner...)
+  renderer/        One folder per window: HTML, plain TypeScript and CSS
+  shared/          IPC channel names and payload types, one file per window
+test/              Vitest tests and fixtures (item text, filters, trade responses)
+e2e/               Playwright tests of the built app, with a mock trade server
+scripts/           Build, dev launcher, game data generators, installer and release
 ```
+
+[`AGENTS.md`](AGENTS.md) has the full map: where each feature lives and how
+to add a setting, hotkey, filter or window.
 
 `src/core` never imports Electron, so you can reuse it in a CLI, a web app,
 or tests.

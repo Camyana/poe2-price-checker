@@ -76,7 +76,7 @@ describe('trade search prices', () => {
     expect((result.draft as SearchDraft).misc.priceCurrency).toEqual({ enabled: true, value: 'exalted_divine' });
   });
 
-  it('falls back to any currency when nothing is listed for exalted, divine or alchemy (Cam, 2026-12-14)', async () => {
+  it('falls back to any currency when nothing is listed for exalted, divine or alchemy (2026-12-14)', async () => {
     const { ctx, searches } = context({ any: [[3, 'chaos'], [3, 'chaos'], [4, 'chaos']] });
     const result = await new SearchProvider().run(draft, ctx);
     expect(searches).toEqual(['exalted_divine', undefined, 'alch']);
@@ -112,7 +112,7 @@ describe('trade search prices', () => {
     expect(result.warnings).toEqual(['No listings matched. Try turning some filters off.']);
   });
 
-  it('shows no listings when nothing matches, rather than looser ones (Cam, 2026-12-13)', async () => {
+  it('shows no listings when nothing matches, rather than looser ones (2026-12-13)', async () => {
     const { ctx, searches } = context({});
     const filtered: SearchDraft = {
       ...draft,
@@ -141,7 +141,7 @@ describe('trade search prices', () => {
     expect(result.listings.map((l) => l.worth?.currency)).toEqual(['exalted', undefined, 'exalted']);
   });
 
-  it('searches every currency by default, so a chaos listing can be the cheapest (Cam, 2026-12-14)', async () => {
+  it('searches every currency by default, so a chaos listing can be the cheapest (2026-12-14)', async () => {
     const { ctx, searches } = context({ any: [[3, 'chaos'], [50, 'exalted'], [1, 'divine']] });
     const ratesWithChaos = { primary: 'divine', rates: { ...RATES.rates, chaos: 14.6 } };
     const market = { name: 'poe.ninja', currencyRates: async () => ratesWithChaos } as unknown as MarketSource;

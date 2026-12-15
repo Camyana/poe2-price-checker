@@ -12,7 +12,7 @@ import { startMockTradeServer, UNIQUE_SHORTSWORDS, type MockTradeServer } from '
 
 const root = join(__dirname, '..');
 
-/** Cam's unidentified unique Shortsword, 2026-12-15. */
+/** A real unidentified unique Shortsword, copied 2026-12-15. */
 const UNID_SHORTSWORD = `Item Class: One Hand Swords
 Rarity: Unique
 Shortsword

@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PricingContext } from '../src/core/pricing/types';
 
-/** Right-aligned rows, as Windows OCR reads Cam's Runes of Aldur page. */
+/** Right-aligned rows, as Windows OCR reads a real Runes of Aldur page. */
 const right = (text: string, y: number, width: number): OcrLine => ({ text, x: 655 - width, y, width, height: 22 });
 const ALDUR: OcrLine[] = [
   right('1x Orb of Alchemy', 32, 202),
@@ -94,7 +94,7 @@ describe('priceRewardRows', () => {
   });
 });
 
-describe("Cam's live Runes of Aldur page (Windows OCR of test/fixtures/reveal/aldur-live.png)", () => {
+describe('A live Runes of Aldur page (Windows OCR of test/fixtures/reveal/aldur-live.png)', () => {
   const live = JSON.parse(readFileSync(join(__dirname, 'fixtures/live-static.json'), 'utf8')) as { result: TradeStaticGroup[] };
   const index = new StaticIndex(live.result);
   const lookup = fuzzyNameLookup((n) => index.idFor(n), index.names());

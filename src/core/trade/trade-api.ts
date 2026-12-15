@@ -94,7 +94,7 @@ export class TradeApi {
   /**
    * How long background work should wait before a request in this bucket
    * ("search" or "fetch") so that `reserve` (0 to 1) of every rate limit
-   * window stays free for requests Cam makes himself.
+   * window stays free for requests the player makes.
    */
   roomWait(bucket: 'search' | 'fetch', reserve: number, longReserve = reserve): number {
     return this.limiter.waitTime(bucket, reserve, longReserve);

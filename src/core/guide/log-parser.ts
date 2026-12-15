@@ -6,7 +6,7 @@
  *   2026/12/09 20:12:33 123 abc [DEBUG Client 42] Generating level 12 area "G1_4" with seed 1
  *   2026/12/09 20:12:34 123 abc [INFO Client 42] [SCENE] Set Source [The Grelwood]
  *   2026/12/09 20:12:34 123 abc [INFO Client 42] : You have entered The Grelwood.
- *   2026/12/09 20:15:01 123 abc [INFO Client 42] : Cam (Warrior) is now level 12
+ *   2026/12/09 20:15:01 123 abc [INFO Client 42] : Exile (Warrior) is now level 12
  */
 export type LogEvent =
   | { type: 'area'; areaId: string; areaLevel: number }

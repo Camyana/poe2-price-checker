@@ -3,7 +3,7 @@ import { toTemplate } from '../trade/stat-index';
 /**
  * Which mod lines are local: they change the item's own numbers rather than
  * the character's, and the trade site lists them as separate "(Local)" stats.
- * Searching one as the global stat finds nothing (Cam's Clockwork Trap,
+ * Searching one as the global stat finds nothing (a Clockwork Trap,
  * 2026-12-14: "+126 to Accuracy Rating" searched as global accuracy).
  *
  * The site has "(Local)" stats for accuracy, attack speed, flat and % armour
@@ -12,7 +12,7 @@ import { toTemplate } from '../trade/stat-index';
  * accuracy and attack speed there (helmets, gloves) are global.
  */
 const WEAPONS = /(Maces|Quarterstaves|Bows|Crossbows|Spears|Flails|Claws|Daggers|Swords|Axes|Wands|Staves|Sceptres|Talismans|Trap Tools)$/i;
-// The game names some classes by kind: "Item Class: Tower Shields" (Cam's
+// The game names some classes by kind: "Item Class: Tower Shields" (a
 // Redblade Banner, 2026-12-14), so a class only has to end in one of these.
 const ARMOUR = /(^|\s)(Helmets|Body Armours|Gloves|Boots|Shields|Bucklers|Foci)$/i;
 

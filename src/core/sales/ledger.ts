@@ -1,5 +1,5 @@
 /**
- * The sale tracker's record of Cam's listings: what is on sale, where
+ * The sale tracker's record of the player's listings: what is on sale, where
  * (stash tab and slot) and for how much, and every change seen between two
  * looks at the trade site: an item listed, gone (sold or taken down),
  * back again, repriced or moved to another tab.
@@ -60,7 +60,7 @@ export interface Valuation {
   /** Priced at the Currency Exchange (bulk items), not from similar listings. */
   bulk?: boolean;
   reliability?: Reliability;
-  /** Other listings the search matched (Cam's own left out where they were seen). */
+  /** Other listings the search matched (the player's own left out where they were seen). */
   matches: number;
   /** The comparison search on the trade site. */
   tradeUrl?: string;
@@ -347,7 +347,7 @@ export function listedIds(book: SaleBook): string[] {
 
 /**
  * Puts items in a queue lane, once. `front` puts them first (a single item
- * Cam asked for). Adding to "now" takes them out of "night".
+ * the player asked for). Adding to "now" takes them out of "night".
  */
 export function enqueue(book: SaleBook, ids: string[], lane: 'now' | 'night', front = false): void {
   const add = ids.filter((id) => book.items[id] && book.items[id]!.goneAt === undefined);

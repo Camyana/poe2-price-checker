@@ -7,7 +7,7 @@ import { StatIndex } from '../src/core/trade/stat-index';
 import type { TradeStatGroup } from '../src/core/trade/types';
 import { fixture } from './helpers';
 
-// The two 1.0 trade stats on Cam's tablet (live /api/trade2/data/stats, Dec 13).
+// The two 1.0 trade stats on a real tablet (live /api/trade2/data/stats, Dec 13).
 const index = new StatIndex([
   {
     id: 'explicit',
@@ -30,7 +30,7 @@ async function draftFor(text: string) {
   return new SearchProvider().createDraft(parseItem(text), ctx);
 }
 
-describe('Expedition tablet (Cam, 2026-12-13)', () => {
+describe('Expedition tablet (2026-12-13)', () => {
   it('starts the logbook mod on and experience off', async () => {
     const draft = await draftFor(fixture('items/magic-tablet-expedition.txt'));
     expect(draft.type).toBe('Expedition Tablet');
@@ -38,7 +38,7 @@ describe('Expedition tablet (Cam, 2026-12-13)', () => {
       [LOGBOOK, true],
       ['15% increased Experience gain in Map', false],
     ]);
-    // 5% under Cam's 21 (pricing.statMinPercent 95).
+    // 5% under the tablet's 21 (pricing.statMinPercent 95).
     expect(draft.stats[0]!.min).toBe(19);
     // The implicit and the reminder text aren't mods worth listing.
     expect(draft.unsearchable).toBeUndefined();

@@ -1,7 +1,7 @@
 import type { ItemMod, ParsedItem } from '../item/types';
 
 /**
- * Which of a unique's mods are worth searching on (Cam asked, 2026-12-14:
+ * Which of a unique's mods are worth searching on (added 2026-12-14:
  * uniques opened with every filter off, so the search matched every copy).
  *
  * A unique always has the same mods; what sets one copy's price above

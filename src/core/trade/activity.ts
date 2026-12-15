@@ -1,9 +1,9 @@
 /**
- * When Cam is price checking, so background trade work (the sale tracker,
+ * When the player is price checking, so background trade work (the sale tracker,
  * unique art lookups) can step aside. The trade site takes over a second to
  * answer each request (Dec 15 2026: 1.2 to 1.7 s per search or fetch), and
  * every background request sent just before or during a check either sits in
- * front of Cam's request or takes a slot of the search limit (3 per 5 s per
+ * front of the player's request or takes a slot of the search limit (3 per 5 s per
  * account) that the next check needs.
  *
  * The price check service calls begin() when a check starts and the returned

@@ -42,7 +42,7 @@ describe('statWorth', () => {
     expect(statWorth('ColdAndChaosDamageResistance').worth).toBe('key');
     expect(statWorth('WeaponSpellDamageAndMana').worth).toBe('key');
     expect(statWorth('TrapDamageOnWeapon').worth).toBe('key');
-    // Attributes count from the top tier or two (Cam, 2026-12-14).
+    // Attributes count from the top tier or two (2026-12-14).
     expect(statWorth('Strength')).toEqual({ worth: 'normal', bar: WORTH_BAR.normal });
     expect(statWorth('DexterityAndIntelligence').worth).toBe('normal');
     expect(statWorth('IncreasedMana').worth).toBe('minor');
@@ -176,7 +176,7 @@ describe('statDrafts with value rules', () => {
   });
 
   it('starts a top-tier attribute on (live Dec 13: Total Dexterity 29+ took this ring from 21 listings to 0)', () => {
-    // Cam, 2026-12-14: tier 1 attributes should be ticked, even so.
+    // 2026-12-14: tier 1 attributes should be ticked, even so.
     const f = filters('rare-ring-topaz.txt');
     expect(f.on).toEqual(['Total Elemental Resistance', 'Total Dexterity']);
     expect(f.by('Total Elemental Resistance')).toMatchObject({ itemValue: 58, min: 52 });
@@ -190,7 +190,7 @@ describe('statDrafts with value rules', () => {
     expect(f.by('Total Strength')).toMatchObject({ enabled: false });
   });
 
-  // Cam's Blood Veil (2026-12-14) started with only energy shield and resistance.
+  // A real Blood Veil (2026-12-14) started with only energy shield and resistance.
   it('starts life and a top attribute on for an energy shield helmet', () => {
     const f = filters('rare-helmet-es.txt');
     expect(f.on).toEqual(['Total Elemental Resistance', 'Total maximum Life', 'Total Intelligence']);
@@ -252,7 +252,7 @@ describe('match count with value rules', () => {
     expect(draft.groups?.map((g) => g.enabled)).toEqual([true]);
     expect(draft.allowMissing).toBe(0);
     expect(draft.statCount).toBeUndefined();
-    // Cam switched the fire damage and chaos implicit on: still all 3, never "2 of 3".
+    // Switching the fire damage and chaos implicit on: still all 3, never "2 of 3".
     for (const s of draft.stats) if (/Fire damage|Chaos Resistance$/.test(s.label) && s.source !== 'pseudo') s.enabled = true;
     expect(draft.stats.filter((s) => s.enabled)).toHaveLength(3);
     expect(defaultStatCount(draft.stats, draft.allowMissing!)).toBeUndefined();

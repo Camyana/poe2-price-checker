@@ -830,8 +830,8 @@ let estimateOpen = true;
 /**
  * The cheapest other listing and the expected sale price (the middle of the
  * 3 cheapest, none with fewer listed: see estimate.ts), with the range and
- * reliability; under them the median, count, Cam's own ask and the spread.
- * Cam's own listings (marked `own`) are left out of all but "Yours".
+ * reliability; under them the median, count, the player's own ask and the spread.
+ * The player's own listings (marked `own`) are left out of all but "Yours".
  */
 function renderEstimate(result: PriceResult): HTMLElement {
   const e: ValueEstimate | null | undefined = result.estimate;
@@ -905,7 +905,7 @@ const PRICE_OPTIONS: Record<string, string> = {
 /**
  * Only listings priced in exalted or divine, or every currency (as its exalted
  * worth). Picking the other one searches again straight away: it sits with the
- * results, so a click that only changed the next search looked broken (Cam's
+ * results, so a click that only changed the next search looked broken (a
  * Redblade Banner, 2026-12-14: "Any currency" picked, still 0 listed).
  */
 function currencyControl(t: Toggle<string> | undefined, searchAgain?: () => void): HTMLElement | null {
@@ -1005,7 +1005,7 @@ function renderResults(result: PriceResult, draft: SearchDraft | ExchangeDraft, 
 function renderListings(listings: Listing[], kind: 'search' | 'exchange'): HTMLElement {
   if (listings.length === 0) return el('div', { class: 'notice' }, 'No priced listings.');
   const list = el('div', { class: 'listings' });
-  // The cheapest other seller's: Cam's own listing doesn't count.
+  // The cheapest other seller's: the player's own listing doesn't count.
   const cheapest = listings.findIndex((l) => !l.own);
   listings.forEach((l, i) => {
     // An instant buyout doesn't need the seller online, so "Offline" would mislead.

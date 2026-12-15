@@ -660,7 +660,7 @@ kbd {
 .col-num { text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
 .seller { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .seller-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cfc8ba; }
-/* Cam's own listing: shown, not counted. */
+/* The player's own listing: shown, not counted. */
 .listing.own { background: rgba(143, 195, 234, 0.07); }
 .listing.own .listing-price > .price { color: #8fc3ea; }
 .you-tag { flex: none; padding: 0 5px; border-radius: 3px; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: #8fc3ea; border: 1px solid rgba(143, 195, 234, 0.45); line-height: 14px; }

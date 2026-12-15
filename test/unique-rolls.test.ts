@@ -26,7 +26,7 @@ describe('unique defaults', () => {
     ...d.stats.filter((s) => s.enabled).map((s) => s.label),
   ];
 
-  // Cam's Waveshaper (2026-12-14) opened with every filter off.
+  // A real Waveshaper (2026-12-14) opened with every filter off.
   it('starts the stats that roll on, and the defence a rolled mod raises', async () => {
     const d = await draftOf('unique-body-advanced.txt');
     expect(on(d)).toEqual([

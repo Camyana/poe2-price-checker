@@ -5,7 +5,7 @@ import type { SearchDraft, StatFilterDraft } from '../src/core/pricing/types';
 
 const stat = (id: string, label: string, itemValue: number, source = 'explicit'): StatFilterDraft => ({ id, label, source, enabled: false, itemValue });
 
-// Cam's Treefingers (2026-12-13) against a listed copy.
+// A real Treefingers (2026-12-13) against a listed copy.
 const yours: SearchDraft = {
   kind: 'search',
   provider: 'trade-search',

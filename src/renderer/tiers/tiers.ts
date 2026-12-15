@@ -1,3 +1,9 @@
+/**
+ * The mod tier panel (F6): each explicit mod's tier, roll range and how high
+ * it rolled, the full tier ladder on demand, and the abyss crafting card.
+ * src/main/tier-checker.ts sends a TiersState over `window.tiers`; the tier
+ * maths is in src/core/mods/tier-check.ts.
+ */
 import type { AbyssReport, LordModOption, ModTierRow, TierReport } from '../../core/mods/types';
 import type { TiersBridge, TiersState } from '../../shared/tiers-ipc';
 

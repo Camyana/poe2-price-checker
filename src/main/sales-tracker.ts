@@ -36,16 +36,16 @@ import { SALES_IPC, type QueueStatus, type SaleDetail, type SaleItemView, type S
 import type { ConfigStore } from './config-store';
 import { log } from './logger';
 
-/** Share of each trade rate limit window the tracker leaves free: by day for Cam's own checks, less at night. */
+/** Share of each trade rate limit window the tracker leaves free: by day for the player's own checks, less at night. */
 const DAY_RESERVE = 0.35;
 const NIGHT_RESERVE = 0.1;
 /**
  * The queue's next price check and a scheduled look at the listings wait
- * this long after Cam's own last price check, so they never queue in front
- * of his next one (the trade site takes over a second per request).
+ * this long after the player's own last price check, so they never queue in
+ * front of the next one (the trade site takes over a second per request).
  */
 const QUIET_AFTER_CHECK_MS = 30_000;
-/** The lighter night reserve only once Cam hasn't price checked anything for this long. */
+/** The lighter night reserve only once the player hasn't price checked anything for this long. */
 const NIGHT_IDLE_MS = 10 * 60 * 1000;
 /** Pause between two price checks of the queue, on top of waiting for rate limit room. */
 const DAY_GAP_MS = 6_000;
@@ -61,13 +61,13 @@ const NIGHT_RESCAN_MS = 15 * 60 * 1000;
 /**
  * A look at the listings is a few requests every half hour, so on the
  * 6-hour limit it leaves only this share free (the queue leaves its full
- * reserve): Cam's price checks of the evening can't stop it.
+ * reserve): the player's price checks of the evening can't stop it.
  */
 const SCAN_LONG_RESERVE = 0.1;
 /**
  * A look at the listings that would wait longer than this for rate limit
  * room gives up and tries again once there is room, saying so, instead of
- * spinning (Cam, 2026-12-15: "checking for changes for 10+ minutes").
+ * spinning (2026-12-15: it showed "checking for changes" for 10+ minutes).
  */
 const SCAN_MAX_WAIT_MS = 60_000;
 /** After a look failed for another reason, the next automatic try. */
@@ -91,13 +91,13 @@ class ScanDeferred extends Error {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * The sale tracker: what Cam has listed on the trade site, where and for how
+ * The sale tracker: what the player has listed on the trade site, where and for how
  * much, a log of what changed (listed, gone, back, repriced, moved), and a
  * price check of each item against everyone else's listings.
  *
  * It looks at the listings every `sales.scanMinutes` with the trade site's
  * seller account filter. New items are price checked in the night window
- * (or right away with `sales.overnight` off, or when Cam asks), one at a
+ * (or right away with `sales.overnight` off, or when asked to), one at a
  * time, through the price overlay's own trade client so they share its rate
  * limiter, and only while a share of every limit window is free.
  */
@@ -238,7 +238,7 @@ export class SalesTracker {
   /* ---------- scanning ---------- */
 
   private reserve(): number {
-    // Playing late: the night window opened, but Cam is still checking prices.
+    // Playing late: the night window opened, but the player is still checking prices.
     return this.isNight() && userActivity.idleMs() >= NIGHT_IDLE_MS ? NIGHT_RESERVE : DAY_RESERVE;
   }
 
@@ -247,7 +247,7 @@ export class SalesTracker {
   }
 
   /**
-   * Waits for the queue's share of rate limit room, and until Cam's own
+   * Waits for the queue's share of rate limit room, and until the player's own
    * price checks have been quiet a while, showing the wait in the window's dock.
    */
   private async waitForRoom(api: TradeApi, bucket: 'search' | 'fetch'): Promise<void> {
@@ -267,7 +267,7 @@ export class SalesTracker {
 
   /**
    * Waits for the scan's share of rate limit room, or gives up when that
-   * would take long. A scan already running pauses while Cam price checks.
+   * would take long. A scan already running pauses while the player price checks.
    */
   private async waitForScanRoom(api: TradeApi, bucket: 'search' | 'fetch'): Promise<void> {
     const reserve = this.reserve();
@@ -285,7 +285,7 @@ export class SalesTracker {
     const account = this.config.account;
     if (!account || this.scanView.running) return;
     if (!manual && Date.now() < this.scanRetryAt) return;
-    // Cam is price checking: the next minute's tick starts it once he's been quiet a while.
+    // The player is price checking: the next minute's tick starts it once they've been quiet a while.
     if (!manual && userActivity.holdMs(QUIET_AFTER_CHECK_MS) > 0) return;
     const previous = this.scanView;
     this.scanView = { running: true, at: previous.at };
@@ -314,7 +314,7 @@ export class SalesTracker {
       const needs = outcome.fresh.filter((id) => needsCheck(book.items[id]));
       enqueue(book, needs, this.config.overnight ? 'night' : 'now');
       // Priced before the cheapest / expected split: their cheapest still
-      // stands, so the expected price is refreshed overnight (Cam had 144).
+      // stands, so the expected price is refreshed overnight (one account had 144).
       enqueue(book, outdated(book), 'night');
       this.scanView = { running: false, at: now };
       this.scanRetryAt = 0;
@@ -398,7 +398,7 @@ export class SalesTracker {
     return this.refreshView();
   }
 
-  /** Works through the queue: what Cam asked for first, then tonight's items while the night window is open. */
+  /** Works through the queue: what the player asked for first, then tonight's items while the night window is open. */
   private async runQueue(): Promise<void> {
     if (this.queue.running) return;
     this.queue.running = true;
@@ -460,7 +460,7 @@ export class SalesTracker {
     book.queue.night = book.queue.night.filter((x) => x !== id);
   }
 
-  /** Prices one listed item like a Ctrl+D check, leaving Cam's own listing out. */
+  /** Prices one listed item like a Ctrl+E check, leaving the player's own listing out. */
   private async value(rec: SaleRecord, ctx: PricingContext): Promise<Valuation> {
     const text = itemTextFromListing(rec.raw, bundledModDatabase().data.bases);
     if (!text) return { at: Date.now(), matches: 0, error: "Couldn't read this item." };

@@ -1,11 +1,11 @@
 /**
- * Puts trade listings in the currencies Cam reads prices in: Exalted Orbs,
+ * Puts trade listings in the currencies the overlay shows prices in: Exalted Orbs,
  * and Divine Orbs from 1 divine up, converted at the Currency Exchange rate
  * (poe.ninja); a converted listing keeps what the seller asks alongside.
  * Listings in any other currency (chaos, alchemy...) keep the seller's own
- * price first, with its estimated worth beside it ("3 chaos ~18 ex"): Cam
- * found a bare "5.37 ex (asks 1 chance)" confusing (2026-12-13), and asked
- * for the estimate beside chaos prices (2026-12-14). The cheapest, median
+ * price first, with its estimated worth beside it ("3 chaos ~18 ex"): a
+ * bare "5.37 ex (asks 1 chance)" read as confusing (2026-12-13), and the
+ * estimate went beside chaos prices (2026-12-14). The cheapest, median
  * and estimate are all counted by worth, so a cheap chaos listing is the
  * cheapest even among exalted ones.
  *

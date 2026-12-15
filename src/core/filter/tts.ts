@@ -27,7 +27,7 @@ import { otherConditions } from './tiers';
 /** Audio files the game accepts for CustomAlertSound. */
 export const TTS_EXTENSIONS = ['.mp3', '.wav'];
 
-/** Header tag of generated rules. Matches the spoken copy made from Cam-Shadow-1.0.filter. */
+/** Header tag of generated rules. Matches the spoken filters made before the designer wrote them, so those are recognised too. */
 export const TTS_TAG = '[SAY]';
 const TTS_HEADER = /^\s*\[SAY\]\s/;
 

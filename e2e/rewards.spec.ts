@@ -70,7 +70,7 @@ test('falls through to the reveal check when there is no reward list', async () 
   expect(shown).toBe(false);
 });
 
-test("lines up with Cam's live Runes of Aldur page", async () => {
+test('lines up with a live Runes of Aldur page', async () => {
   // Windows OCR of test/fixtures/reveal/aldur-live.png at 1x (screen pixels).
   const line = (x: number, y: number, width: number, height: number, text: string) => ({ text, x, y, width, height });
   const LIVE = [

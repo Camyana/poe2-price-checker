@@ -10,7 +10,7 @@ import type { TradeApi } from '../src/core/trade/trade-api';
 import { UserActivity } from '../src/core/trade/activity';
 import type { FetchedListing, SearchQuery, TradeItemGroup } from '../src/core/trade/types';
 
-/** Cam's unidentified unique Shortsword, 2026-12-15. */
+/** A real unidentified unique Shortsword, copied 2026-12-15. */
 const UNID_SHORTSWORD = `Item Class: One Hand Swords
 Rarity: Unique
 Shortsword
@@ -225,7 +225,7 @@ describe('unique art lookup', () => {
       activity,
       sleep: async (ms) => {
         slept.push(ms);
-        // Cam's check ends while the lookup waits.
+        // The player's check ends while the lookup waits.
         if (slept.length === 2) done();
       },
     });

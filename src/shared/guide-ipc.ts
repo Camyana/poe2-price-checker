@@ -1,3 +1,8 @@
+/**
+ * IPC contract of the campaign guide overlay: channel names and payload types shared by
+ * src/main/campaign-guide.ts, src/preload/guide.ts and src/renderer/guide/guide.ts.
+ * A new call touches all four files ("Add an IPC call" in AGENTS.md).
+ */
 import type { GuideView } from '../core/guide/engine';
 
 /** IPC channel names for the campaign guide overlay. */

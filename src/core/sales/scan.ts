@@ -5,7 +5,7 @@
  *
  * A search returns at most 100 result ids however many match. Up to 200
  * listings are covered by searching cheapest first and dearest first: two
- * searches (Cam had 176 on Dec 15; one search per category was about a
+ * searches (a test account had 176 on Dec 15; one search per category was about a
  * dozen, every half hour). An account with more is looked at one item
  * category at a time, and a category that is still too big one rarity at a
  * time. Whatever still doesn't fit is marked incomplete, so the ledger

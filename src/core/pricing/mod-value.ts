@@ -66,7 +66,7 @@ const WORTH_RULES: WorthRule[] = [
     worth: 'key',
   },
   { groups: /^(Spell|Attack|Trap)?CriticalStrike(Chance|Multiplier)$/, worth: 'key' },
-  // Attributes: only the top tier or two (Cam, 2026-12-14: +34 Intelligence,
+  // Attributes: only the top tier or two (2026-12-14: +34 Intelligence,
   // tier 1 on a helmet, should start on).
   { groups: /^(Strength|Dexterity|Intelligence)(And(Strength|Dexterity|Intelligence))?$/, worth: 'normal' },
   // Filler: rarely moves a price, so never pre-selected.
@@ -78,7 +78,7 @@ const WORTH_RULES: WorthRule[] = [
 ];
 
 /**
- * What buyers look for on each slot (Cam, 2026-12-14): these start on at any
+ * What buyers look for on each slot (2026-12-14): these start on at any
  * tier, because an item without them isn't a match. Life and resistances on
  * all armour and jewellery, plus each slot's own: movement speed on boots,
  * spirit on body armour and amulets, skill levels where they roll, attack
@@ -222,7 +222,7 @@ function judge(row: ModTierRow | undefined, line: string, itemClass: string): Mo
 
 /**
  * Tablets aren't in the mod table, so their lines are judged by what they do.
- * Logbook quantity is what Expedition tablets sell on (Cam, 2026-12-13);
+ * Logbook quantity is what Expedition tablets sell on (2026-12-13);
  * experience and gold rarely set a tablet's price. Anything else stays
  * unknown, so it starts on.
  */

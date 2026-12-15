@@ -1,3 +1,8 @@
+/**
+ * Preload script: exposes `window.sales` (SalesBridge in
+ * src/shared/sales-ipc.ts) to the My sales window (src/renderer/sales/sales.ts). It runs sandboxed with
+ * context isolation and only forwards calls over IPC, so keep logic out.
+ */
 import { contextBridge, ipcRenderer } from 'electron';
 import { SALES_IPC, type SalesBridge, type SalesView } from '../shared/sales-ipc';
 

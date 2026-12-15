@@ -10,7 +10,7 @@ const TIMEOUT_MS = 500;
  * the clipboard. The user's previous clipboard text is put back afterwards.
  * `advanced` sends Ctrl+Alt+C instead, which adds affix names and tiers.
  * `held` names the modifiers the user is holding for the hotkey (Ctrl for
- * Ctrl+D): those are left down, so the game still sees them afterwards.
+ * Ctrl+E): those are left down, so the game still sees them afterwards.
  *
  * Returns null if the game did not put item text on the clipboard (for
  * example, the cursor was not over an item).

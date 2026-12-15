@@ -71,7 +71,7 @@ describe('normalizeListings', () => {
     expect(summarizeNormalized([{ amount: 1, currency: 'mirror' }], RATES)).toBeNull();
   });
 
-  it('keeps other currencies as listed, with their worth beside them (Cam, 2026-12-14)', () => {
+  it('keeps other currencies as listed, with their worth beside them (2026-12-14)', () => {
     const shown = normalizeListings([{ amount: 1, currency: 'alch' }, { amount: 2, currency: 'alch' }], RATES);
     expect(shown.map((l) => [l.amount, l.currency, l.asked])).toEqual([
       [1, 'alch', undefined],

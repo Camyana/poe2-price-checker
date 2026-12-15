@@ -1,3 +1,14 @@
+/**
+ * Main process entry point (bundled to dist/main/index.js, package.json "main").
+ *
+ * start() builds every window and service; applyConfig() registers the
+ * global hotkeys from config.json and rebuilds the tray menu, and runs again
+ * on the tray's Reload settings. A new hotkey, tray entry or window is wired
+ * in here. With POE2PC_E2E=1 the end of start() exposes test hooks on
+ * globalThis.__poe2pc for the Playwright tests in e2e/.
+ *
+ * How the codebase fits together, and how to build and test it: AGENTS.md.
+ */
 import { app, ipcMain, Menu, nativeImage, shell, Tray } from 'electron';
 import { join } from 'node:path';
 import { PoeNinjaMarket } from '../core/pricing/currency-market';
@@ -128,7 +139,7 @@ async function start(): Promise<void> {
   const designer = new FilterDesigner(() => createApi(store).static(), designerMarket(() => service.context()));
   const guide = new CampaignGuideOverlay(store);
   const moneyGuides = new MoneyGuides(() => service.context(), () => void designer.open());
-  // Prices Cam's own listings through the overlay's checker, so both share one rate limiter.
+  // Prices the player's own listings through the overlay's checker, so both share one rate limiter.
   const sales = new SalesTracker(store, () => service.currentChecker(), !e2e);
 
   // Overlays stay on top only while PoE2 or this app is in front; with another
@@ -170,7 +181,7 @@ async function start(): Promise<void> {
     overlay.setSize(config.overlay);
     syncGate();
     service.setChecker(createChecker(store));
-    // The copy leaves the hotkey's own modifiers (Ctrl for Ctrl+D) held, so
+    // The copy leaves the hotkey's own modifiers (Ctrl for Ctrl+E) held, so
     // a Ctrl+click right after the check still has Ctrl in the game.
     const ok = hotkeys.set('priceCheck', config.hotkeys.priceCheck, () => {
       tiers!.hide();

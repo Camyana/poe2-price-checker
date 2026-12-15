@@ -9,7 +9,7 @@ import { log } from './logger';
  * found nothing: the item text the game copied, and each trade request with
  * its body and what came back (total, error). Kept in the settings folder as
  * check-log.json, newest last, at most 40 entries. Never holds cookies or
- * headers. Added 2026-12-14 for Cam's Redblade Banner, which found 0 in the
+ * headers. Added 2026-12-14 for a Redblade Banner, which found 0 in the
  * app while the same filters found listings on the site.
  *
  * Timings (2026-12-15, "price checks feel slower"): `at` is when a request

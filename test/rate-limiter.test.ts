@@ -116,7 +116,7 @@ describe('RateLimiter with the real trade2 search rules', () => {
   });
 
   it('follows the server when its 6-hour count drops below ours', async () => {
-    // Cam, 2026-12-15: the app had counted itself past its background share
+    // 2026-12-15: the app had counted itself past its background share
     // of the 600 a day while the site said 318, and the sale tracker waited
     // for hours.
     const clock = fakeClock();

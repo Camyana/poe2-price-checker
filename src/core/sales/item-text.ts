@@ -1,7 +1,7 @@
 /**
  * Turns an item from the trade site's /fetch result back into the text the
- * game puts on the clipboard, so the sale tracker can price Cam's own
- * listings with the same parser and price checker as a Ctrl+D check.
+ * game puts on the clipboard, so the sale tracker can price the player's own
+ * listings with the same parser and price checker as a Ctrl+E check.
  *
  * Unique mod lines carry their roll range the way the advanced copy
  * (Ctrl+Alt+C) prints it ("+174(100-200) to maximum Energy Shield"), so a

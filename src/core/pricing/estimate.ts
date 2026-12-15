@@ -11,9 +11,9 @@
  * - Expected sale price: the middle of the 3 cheapest, so a single bargain or
  *   typo at the bottom doesn't set it. With fewer than 3 listed there is
  *   nothing to read it from, and there is none: one listing at a hopeful
- *   price isn't a price (Cam's Blood Veil, 2026-12-14: the only other
- *   listing asked 24 chaos and the old estimate said it was worth that).
- *   It used to be the middle of the cheapest 5, which Cam found too generous.
+ *   price isn't a price (a Blood Veil, 2026-12-14: the only other listing
+ *   asked 24 chaos and the old estimate said it was worth that).
+ *   It used to be the middle of the cheapest 5, which read too generous.
  * - Range: the cheapest listing up to the 80th percentile of those fetched.
  * - Reliability: high when plenty match and the cheapest few agree, low when
  *   only a couple match or their prices are far apart.

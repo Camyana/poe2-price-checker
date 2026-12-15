@@ -1,3 +1,18 @@
+/**
+ * The loot filter designer window. This file is the Advanced editor and the
+ * shell both modes share: the open filter's state, undo and redo, saving,
+ * spoken names and voice packs, the sidebar, the tier and item views and the
+ * inspector. Simple mode and its setup wizard are in simple-view.ts; the
+ * Build, Chase, Currency and Style pages in build-view.ts, chase-view.ts,
+ * currency-view.ts and style-view.ts; item labels and sound playback in
+ * preview.ts. Parsing and every edit go through src/core/filter. Files,
+ * game sounds and prices come from src/main/filter-designer.ts over
+ * `window.filterDesigner`.
+ *
+ * Sections start with "// ----" banners: Document lifecycle, Catalog, Spoken
+ * item names, Voices, Rendering, the filter menu, Rule builder, Item view,
+ * what the Currency tab and Simple mode need, and the Inspector.
+ */
 import {
   ALERT_SOUND_IDS,
   applyStyle,

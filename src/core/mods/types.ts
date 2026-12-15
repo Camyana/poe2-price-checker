@@ -1,3 +1,8 @@
+/**
+ * Shapes of the bundled mod table (mod-data.json, written by
+ * scripts/build-mod-data.mjs) and of the reports the tier checker and
+ * abyss crafting card are drawn from (TierReport, AbyssReport).
+ */
 import type { ModSource } from '../item/types';
 
 export type AffixType = 'Prefix' | 'Suffix';

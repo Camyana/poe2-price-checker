@@ -1,3 +1,8 @@
+/**
+ * IPC contract of the loot filter designer: channel names and payload types shared by
+ * src/main/filter-designer.ts, src/preload/filter-designer.ts and src/renderer/filter-designer/.
+ * A new call touches all four files ("Add an IPC call" in AGENTS.md).
+ */
 import type { CatalogItem } from '../core/filter/catalog';
 import type { VoicePackInfo } from '../core/filter/voices';
 

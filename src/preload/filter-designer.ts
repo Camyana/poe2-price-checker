@@ -1,3 +1,8 @@
+/**
+ * Preload script: exposes `window.filterDesigner` (FilterDesignerBridge in
+ * src/shared/filter-designer-ipc.ts) to the loot filter designer (src/renderer/filter-designer/). It runs sandboxed with
+ * context isolation and only forwards calls over IPC, so keep logic out.
+ */
 import { contextBridge, ipcRenderer } from 'electron';
 import { FD_IPC, type FilterDesignerBridge } from '../shared/filter-designer-ipc';
 

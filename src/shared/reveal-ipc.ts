@@ -1,3 +1,8 @@
+/**
+ * IPC contract of the screen check badges: channel names and payload types shared by
+ * src/main/reveal-overlay.ts, src/preload/reveal.ts and src/renderer/reveal/reveal.ts.
+ * A new call touches all four files ("Add an IPC call" in AGENTS.md).
+ */
 import type { RevealMatch } from '../core/mods/reveal';
 import type { PricedRow } from '../core/pricing/reward-rows';
 

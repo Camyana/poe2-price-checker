@@ -1,3 +1,8 @@
+/**
+ * IPC contract of the price check overlay: channel names and payload types shared by
+ * src/main/index.ts and overlay-window.ts, src/preload/index.ts and src/renderer/overlay.ts.
+ * A new call touches all four files ("Add an IPC call" in AGENTS.md).
+ */
 import type { ExchangeDraft, HistoryRange, PriceHistory, PriceResult, QueryDraft } from '../core/pricing/types';
 import type { Rarity } from '../core/item/types';
 
