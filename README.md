@@ -46,6 +46,10 @@ leave that slot empty or pick another key.
   click it to search on it (it's highlighted while on) and set its min and
   max at the right. Pick **Quick Price** (mins at your exact values) or
   **Broad** (mins 5% under), then **Search** (or Enter).
+- Lines without a number (Prospero's Coin suffixes like "Strikes deal Splash
+  Damage", unique effects) are filters too. A line the trade site has no
+  filter for is shown greyed out. Relic lines are searched as the site's
+  Sanctum stats. A corrupted item is compared with other corrupted ones.
 - **Estimated Value** is read off the listings found: the middle of the
   cheapest few, a range, and a reliability rating (hover it for why). It is
   not a sales model, so it has no per-mod multipliers.
@@ -595,6 +599,11 @@ test in `e2e/overlay.spec.ts`.
   `src/core/pricing/query-builder.ts` is the one place to adjust.
 - A "reduced" mod (e.g. reduced mana cost) is searched as negative
   "increased", so its filter shows a negative **max**.
+- The trade site lists one wording of each stat and the game writes the one
+  that fits the number, so "Bow Attacks fire an additional Arrow" is searched
+  as "# additional Arrows" at 1, "Loads 2 additional bolts" as "an additional
+  bolt" at 2, and a line with its chance left out ("Intimidate enemies in your
+  Presence on kill") as that chance at 100%.
 - The hotkey works in every app while the tool runs. Change it in settings if
   it clashes.
 - Only English game text is supported.

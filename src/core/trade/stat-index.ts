@@ -52,6 +52,8 @@ export class StatIndex {
   private readonly byTemplate = new Map<string, { id: string; text: string }>();
   /** The same keyed by letters and # only, for lines with stray characters. */
   private readonly byLetters = new Map<string, { id: string; text: string }>();
+  /** Keyed by letters with counts and plurals evened out (see countKey). */
+  private readonly byCount = new Map<string, { id: string; text: string }>();
 
   constructor(groups: TradeStatGroup[]) {
     for (const group of groups) {
@@ -63,6 +65,8 @@ export class StatIndex {
         if (!this.byTemplate.has(key)) this.byTemplate.set(key, { id: entry.id, text: entry.text });
         const loose = `${group.id}|${letters(toTemplate(entry.text.replace(/\n/g, ' ')))}`;
         if (!this.byLetters.has(loose)) this.byLetters.set(loose, { id: entry.id, text: entry.text });
+        const counted = `${group.id}|${countKey(toTemplate(entry.text.replace(/\n/g, ' ')))}`;
+        if (!this.byCount.has(counted)) this.byCount.set(counted, { id: entry.id, text: entry.text });
       }
     }
   }
@@ -87,9 +91,18 @@ export class StatIndex {
    * The trade stat for a mod line. With `local`, a "(Local)" stat of the same
    * words wins: "+126 to Accuracy Rating" on a weapon is the weapon's own
    * accuracy, which the site keeps apart from the global stat (see
-   * pricing/local-stats.ts for which lines are local).
+   * pricing/local-stats.ts for which lines are local). With `sanctum`, the
+   * line is a relic's and the site's Sanctum stats come first.
    */
-  match(mod: ItemMod, options: { local?: boolean } = {}): StatMatch | undefined {
+  match(mod: ItemMod, options: { local?: boolean; sanctum?: boolean } = {}): StatMatch | undefined {
+    if (options.sanctum && mod.source === 'explicit') {
+      const relic = this.matchIn('sanctum', mod, false);
+      if (relic) return relic;
+    }
+    return this.matchIn(mod.source, mod, !!options.local);
+  }
+
+  private matchIn(group: string, mod: ItemMod, local: boolean): StatMatch | undefined {
     const template = toTemplate(mod.text);
     const value = average(mod.values);
 
@@ -103,19 +116,38 @@ export class StatIndex {
       if (pattern.test(template)) tries.push({ template: template.replace(pattern, replacement), negated: true });
     }
 
-    for (const suffix of options.local ? [' (local)', ''] : ['']) {
+    for (const suffix of local ? [' (local)', ''] : ['']) {
       for (const t of tries) {
-        const hit = this.lookup(mod.source, t.template + suffix);
+        const hit = this.lookup(group, t.template + suffix);
         if (!hit) continue;
         const v = t.negated && value !== undefined ? -value : value;
         return { id: hit.id, tradeText: hit.text, value: v, negated: t.negated };
       }
     }
 
-    // Last: the same words, ignoring spacing, punctuation and anything that
-    // isn't a letter (an icon the game left in the copied text).
-    const loose = this.byLetters.get(`${mod.source}|${letters(template)}`);
+    // The same words, ignoring spacing, punctuation and anything that isn't
+    // a letter (an icon the game left in the copied text).
+    const loose = this.byLetters.get(`${group}|${letters(template)}`);
     if (loose) return { id: loose.id, tradeText: loose.text, value, negated: false };
+
+    // The same words counted another way: the site lists one wording of a
+    // stat and the game writes the one that fits the number (2026-12-15:
+    // "Bow Attacks fire an additional Arrow" is the site's "Bow Attacks fire
+    // # additional Arrows", "-0.3 seconds to base Energy Shield Recharge
+    // delay" its "-# second to ...").
+    const counted = this.byCount.get(`${group}|${countKey(template)}`);
+    if (counted) {
+      const one = value === undefined && /\ban additional\b/.test(template) ? 1 : value;
+      return { id: counted.id, tradeText: counted.text, value: one, negated: false };
+    }
+
+    // At 100% the game leaves the chance out: "Intimidate enemies in your
+    // Presence on kill" is the site's "#% chance to Intimidate enemies in
+    // your Presence on kill" (2026-12-15, a Prospero's Coin suffix).
+    if (mod.values.length === 0) {
+      const certain = this.byCount.get(`${group}|${countKey(`#% chance to ${template}`)}`);
+      if (certain) return { id: certain.id, tradeText: certain.text, value: 100, negated: false };
+    }
     return undefined;
   }
 
@@ -127,6 +159,17 @@ export class StatIndex {
 /** "#% increased quantity of expedition logbooks" -> "#increasedquantityofexpeditionlogbooks" */
 function letters(template: string): string {
   return template.replace(/[^a-z#]/g, '');
+}
+
+/**
+ * letters() with counts evened out, for stats the site words one way and the
+ * game another: "an additional" reads as "# additional", and every word loses
+ * a plural "s" ("+2 Charm Slots" and "Has # Charm Slot" meet as "#charmslot").
+ * Both sides go through it, so a word cut short ("chaos" -> "chao") still meets
+ * itself.
+ */
+function countKey(template: string): string {
+  return letters(template.replace(/\ban additional\b/g, '# additional').replace(/\b([a-z]{3,})s\b/g, '$1'));
 }
 
 function average(values: number[]): number | undefined {

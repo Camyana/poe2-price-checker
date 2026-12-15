@@ -1,0 +1,12 @@
+Item Class: Coin
+Rarity: Magic
+ Prospero's Coin - Weapon Mastery: Ruin
+--------
+Item Level: 78
+--------
+{ Prefix Modifier "" (Tier: 1) }
+8(8-12)% increased Area of Effect
+{ Suffix Modifier "- Weapon Mastery: Ruin" (Tier: 1) — Attack }
+Strikes deal Splash Damage — Unscalable Value
+--------
+Corrupted

@@ -16,6 +16,12 @@ export class ItemParseError extends Error {
 const SEPARATOR = /^-{4,}$/;
 const MOD_SUFFIX = /\s\((implicit|rune|enchant|fractured|desecrated|crafted)\)$/i;
 const ADVANCED_RANGE = /(\d)\((?:[-+]?[\d.]+)(?:-[-+]?[\d.]+)?\)/g;
+/**
+ * A note the advanced copy puts after a mod line (2026-12-15: "Strikes deal
+ * Splash Damage — Unscalable Value" on a Prospero's Coin, "Defend with 200%
+ * of Armour — Unscalable Value" on Goregirdle). It is not part of the stat.
+ */
+const ADVANCED_NOTE = /\s+[—–]\s*Unscalable Value$/i;
 const KNOWN_RARITIES: Rarity[] = [
   'Normal',
   'Magic',
@@ -111,12 +117,12 @@ export function sourceFromHeader(header: string): ModSource | undefined {
 }
 
 export function parseModLine(line: string): ItemMod {
-  let text = line;
+  let text = line.replace(ADVANCED_NOTE, '');
   let source: ModSource = 'explicit';
   const suffix = MOD_SUFFIX.exec(text);
   if (suffix) {
     source = suffix[1]!.toLowerCase() as ModSource;
-    text = text.slice(0, suffix.index);
+    text = text.slice(0, suffix.index).replace(ADVANCED_NOTE, '');
   }
   if (/^Grants Skill:/i.test(text)) source = 'skill';
   const ranges = rollRanges(text);
@@ -210,6 +216,8 @@ export function parseItem(text: string): ParsedItem {
     // Advanced copy (Ctrl+Alt+C) labels mods with a header line instead of a
     // suffix, e.g. "{ Implicit Modifier }" above an implicit.
     let headerSource: ModSource | undefined;
+    // Lines under such a header are mods; flavour text never has one.
+    let labelled = false;
     for (const line of section) {
       if (/^Corrupted$/i.test(line)) {
         item.corrupted = true;
@@ -230,6 +238,7 @@ export function parseItem(text: string): ParsedItem {
       // Advanced-view headers ("{ Prefix Modifier ... }") and reminder text.
       if (line.startsWith('{')) {
         headerSource = sourceFromHeader(line) ?? headerSource;
+        if (/\bmodifier\b/i.test(line)) labelled = true;
         continue;
       }
       if (line.startsWith('(')) continue;
@@ -262,6 +271,7 @@ export function parseItem(text: string): ParsedItem {
       } else if (collectsMods && afterItemLevel) {
         const mod = parseModLine(line);
         if (headerSource && !MOD_SUFFIX.test(line) && mod.source === 'explicit') mod.source = headerSource;
+        if (labelled) mod.labelled = true;
         item.mods.push(mod);
       } else if ((m = /^([A-Z][\w' ]*?):\s+(.+)$/.exec(line))) {
         item.properties[m[1]!] = stripAnnotations(m[2]!);

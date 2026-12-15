@@ -167,7 +167,18 @@ priority.
 **Parse a new item line.** Change `parseItem` in `src/core/item/parser.ts` and
 add the copied text as a fixture in `test/fixtures/items/` (hover the item in
 game, Ctrl+C, paste into a `.txt`). Advanced copies (Ctrl+Alt+C) carry tier
-names and roll ranges; parse both forms.
+names and roll ranges; parse both forms. They also tag some lines with a note
+(" — Unscalable Value"), which `parseModLine` strips (`ADVANCED_NOTE`), and
+mark lines under a `{ ... Modifier }` header as `labelled`, so a numberless
+mod the trade site lacks is still shown as unsearchable.
+
+**A mod line finds no trade stat.** `StatIndex.match`
+(`src/core/trade/stat-index.ts`) tries the exact wording, then letters only,
+then counts evened out (`countKey`: "an additional Arrow" against "#
+additional Arrows", plurals dropped), then "#% chance to ..." at 100%. Relic
+lines look in the site's `sanctum` stat group first. To see which lines of a
+whole item type miss, match the RePoE PoE2 `mods.min.json` texts for its
+domain against a fresh `/api/trade2/data/stats`.
 
 **Add an IPC call to a window.** Every window follows the same four-file
 pattern. For window `x`:

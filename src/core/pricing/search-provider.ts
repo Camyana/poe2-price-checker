@@ -132,6 +132,11 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
     }
     if (isUnique || item.rarity === 'Gem') {
       draft.misc.corrupted = { enabled: true, value: item.corrupted };
+    } else if (isEquipment && item.corrupted) {
+      // A corrupted item can't be changed any more, so it is compared with
+      // other corrupted ones. Some kinds only come corrupted (Prospero's
+      // Coins), and there the filter changes nothing.
+      draft.misc.corrupted = { enabled: true, value: true };
     }
     // Every currency by default, each counted by its worth in exalted, so the
     // cheapest is right when an item sells for chaos (2026-12-14: a
@@ -354,9 +359,11 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
   });
 
   const joinedInto = new Set<number>();
+  // A relic's lines are the trade site's Sanctum stats.
+  const sanctum = /\bRelics?$/i.test(item.itemClass);
   item.mods.forEach((mod, i) => {
     if (joinedInto.has(i)) return;
-    let match = index.match(mod, { local: isLocalLine(item.itemClass, mod.text) });
+    let match = index.match(mod, { local: isLocalLine(item.itemClass, mod.text), sanctum });
     // Without any icon or markup the game left in the copied line.
     let label = tidy(mod.text);
     // A line the game broke in two (around an inline icon, or a two-line
@@ -364,14 +371,17 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
     const next = item.mods[i + 1];
     if (!match && next && next.source === mod.source) {
       const text = `${mod.text} ${next.text}`;
-      match = index.match({ ...mod, text, values: [...mod.values, ...next.values] });
+      match = index.match({ ...mod, text, values: [...mod.values, ...next.values] }, { sanctum });
       if (match) {
         label = tidy(text);
         joinedInto.add(i + 1);
       }
     }
     if (!match) {
-      if (options.unmatched && SEARCHABLE_LOOKING.test(mod.text) && !NOT_A_MOD.test(mod.text)) options.unmatched.push(tidy(mod.text));
+      // A line without a number may be flavour text, unless the advanced copy
+      // put it under a modifier header.
+      const isMod = (mod.labelled || SEARCHABLE_LOOKING.test(mod.text)) && !NOT_A_MOD.test(mod.text);
+      if (options.unmatched && isMod) options.unmatched.push(tidy(mod.text));
       return;
     }
     const value = values?.[i];

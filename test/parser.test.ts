@@ -78,6 +78,39 @@ describe('parseItem', () => {
     expect(item.mods).toHaveLength(2);
   });
 
+  // Real Ctrl+Alt+C text (2026-12-15). The Ruin suffix has no number, and the
+  // advanced copy tags it " — Unscalable Value".
+  it('parses a Prospero\'s Coin and drops the "Unscalable Value" note', () => {
+    const item = parseItem(fixture('items/magic-coin-advanced.txt'));
+    expect(item).toMatchObject({ itemClass: 'Coin', rarity: 'Magic', itemLevel: 78, corrupted: true });
+    expect(item.baseType).toBe("Prospero's Coin - Weapon Mastery: Ruin");
+    expect(item.mods).toEqual([
+      { text: '8% increased Area of Effect', source: 'explicit', values: [8], ranges: [{ min: 8, max: 12 }], labelled: true },
+      { text: 'Strikes deal Splash Damage', source: 'explicit', values: [], labelled: true },
+    ]);
+  });
+
+  it('drops the note from unique lines and marks only modifier lines as labelled', () => {
+    const item = parseItem(fixture('items/unique-belt-advanced.txt'));
+    expect(item.mods.map((m) => m.text)).toContain('Defend with 200% of Armour');
+    expect(item.mods.find((m) => m.text.startsWith('Maximum Physical'))).toMatchObject({
+      text: 'Maximum Physical Damage Reduction is 50%',
+      values: [50],
+      labelled: true,
+    });
+    // The flavour text has no header above it.
+    const flavour = item.mods.find((m) => m.text.startsWith('- Hrimnor'));
+    expect(flavour?.labelled).toBeUndefined();
+  });
+
+  it('drops the note before a source suffix too', () => {
+    expect(parseModLine('Strikes deal Splash Damage — Unscalable Value (implicit)')).toEqual({
+      text: 'Strikes deal Splash Damage',
+      source: 'implicit',
+      values: [],
+    });
+  });
+
   it('rejects text that is not an item', () => {
     expect(() => parseItem(fixture('items/not-an-item.txt'))).toThrow(ItemParseError);
     expect(() => parseItem('')).toThrow(ItemParseError);

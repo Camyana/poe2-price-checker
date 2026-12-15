@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseItem } from '../src/core/item/parser';
-import { defaultStatCount, statDrafts } from '../src/core/pricing/search-provider';
+import { SearchProvider, defaultStatCount, statDrafts } from '../src/core/pricing/search-provider';
+import type { PricingContext } from '../src/core/pricing/types';
+import { DEFAULT_CONFIG } from '../src/core/config';
 import { buildSearchQuery } from '../src/core/pricing/query-builder';
 import { StatIndex } from '../src/core/trade/stat-index';
 import type { TradeStatGroup } from '../src/core/trade/types';
@@ -73,5 +75,55 @@ describe('advanced copy of a rare crossbow (real item text)', () => {
   it('keeps explicit mods explicit', () => {
     expect(find('Adds 14 to 32 Physical Damage')).toMatchObject({ source: 'explicit', enabled: true });
     expect(find('Gain 3 Mana per enemy killed')?.id).toBe('explicit.stat_1368271171');
+  });
+});
+
+describe("Prospero's Coin, advanced copy (real item text, 2026-12-15)", () => {
+  async function coinDraft(text = fixture('items/magic-coin-advanced.txt')) {
+    const ctx = {
+      league: 'Mock',
+      config: DEFAULT_CONFIG,
+      data: { stats: async () => live, baseTypes: async () => ({ resolve: () => "Prospero's Coin" }) },
+    } as unknown as PricingContext;
+    return new SearchProvider().createDraft(parseItem(text), ctx);
+  }
+
+  it('searches both affixes, the numberless Ruin suffix too', async () => {
+    const draft = await coinDraft();
+    expect(draft.type).toBe("Prospero's Coin");
+    expect(draft.stats.map((s) => [s.id, s.label, s.enabled])).toEqual([
+      ['explicit.stat_280731498', '8% increased Area of Effect', true],
+      ['explicit.stat_3675300253', 'Strikes deal Splash Damage', true],
+    ]);
+    expect(draft.unsearchable).toBeUndefined();
+    const q = buildSearchQuery(draft);
+    expect(q.query.stats?.[0]?.filters.map((f) => f.id)).toEqual(['explicit.stat_280731498', 'explicit.stat_3675300253']);
+  });
+
+  it('compares a corrupted item with corrupted ones', async () => {
+    const draft = await coinDraft();
+    expect(draft.misc.corrupted).toEqual({ enabled: true, value: true });
+    expect(buildSearchQuery(draft).query.filters?.misc_filters?.filters).toMatchObject({ corrupted: { option: 'true' } });
+  });
+
+  it('lists a labelled line without a number when the site has no filter for it', async () => {
+    const text = fixture('items/magic-coin-advanced.txt').replace('Strikes deal Splash Damage', 'Strikes deal Glorp Damage');
+    const draft = await coinDraft(text);
+    expect(draft.unsearchable).toEqual(['Strikes deal Glorp Damage']);
+  });
+});
+
+describe('unique lines tagged "Unscalable Value" (Goregirdle, real item text)', () => {
+  const item = parseItem(fixture('items/unique-belt-advanced.txt'));
+  const unmatched: string[] = [];
+  const drafts = statDrafts(item, live, { minPercent: 90, enableByDefault: false, preferPseudo: false, unmatched });
+
+  it('matches them to their trade stats', () => {
+    expect(drafts.find((d) => d.label === 'Defend with 200% of Armour')?.id).toBe('explicit.stat_3387008487');
+    expect(drafts.find((d) => d.label === 'Maximum Physical Damage Reduction is 50%')?.id).toBe('explicit.stat_3960211755');
+  });
+
+  it('leaves the flavour text out of the unsearchable lines', () => {
+    expect(unmatched).toEqual([]);
   });
 });

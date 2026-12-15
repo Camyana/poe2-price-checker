@@ -1,0 +1,27 @@
+Item Class: Belts
+Rarity: Unique
+Goregirdle
+Plate Belt
+--------
+Requires: Level 24
+--------
+Item Level: 80
+--------
+{ Implicit Modifier — Armour }
++158(140-180) to Armour
+{ Implicit Modifier — Charm }
+Has 2(1-2) Charm Slots
+--------
+{ Unique Modifier — Attribute }
++25(20-30) to Strength
+{ Unique Modifier — Life }
+14.1(10-20) Life Regeneration per second
+{ Unique Modifier }
+Defend with 200% of Armour — Unscalable Value
+{ Unique Modifier — Physical }
+Maximum Physical Damage Reduction is 50% — Unscalable Value
+--------
+"Should I live to see the dawn, it will
+be through a smear of Eternal blood
+that I look upon the rising sun."
+- Hrimnor, Ezomyte Commander

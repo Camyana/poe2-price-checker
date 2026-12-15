@@ -25,7 +25,10 @@ export type ModSource =
   | 'skill';
 
 export interface ItemMod {
-  /** The mod line with its source suffix and advanced roll ranges removed. */
+  /**
+   * The mod line with its source suffix, advanced roll ranges and advanced
+   * notes (" — Unscalable Value") removed.
+   */
   text: string;
   source: ModSource;
   /** Every number in the line, in order. "Adds 4 to 91 ..." -> [4, 91]. */
@@ -37,6 +40,11 @@ export interface ItemMod {
    * when the line has none (plain copy, or a fixed line).
    */
   ranges?: (RollRange | undefined)[];
+  /**
+   * The advanced copy listed it under a "{ ... Modifier }" header, so it is
+   * certainly a mod line and not flavour text, numbers or not.
+   */
+  labelled?: boolean;
 }
 
 export interface RollRange {
