@@ -132,3 +132,81 @@ test('simple mode: chase bases on their own page', async () => {
   await expect(page.locator('.s-class').first()).toBeVisible();
   await expect(page.locator('.ch')).toHaveCount(0);
 });
+
+/**
+ * Picks bases far down a scrolled page and checks nothing jumps: the chip
+ * that was clicked stays under the pointer and the base list keeps its scroll.
+ */
+async function picksStayPut(page: Page, where: string): Promise<void> {
+  const card = page.locator(`${where} .ch`);
+  let scroller = where;
+  await card.locator('.ch-group').selectOption('Body Armours|ev');
+  // A few picks first, so rows sit above the list.
+  const first = ['Strider Vest', 'Hardleather Coat', 'Exquisite Vest', 'Smuggler Coat', 'Corsair Coat', 'Wyrmscale Coat', 'Adorned Coat', 'Belted Coat'];
+  for (const name of first) await card.locator(`.ch-base[data-chase-base="${name}"]`).click();
+  await expect(card.locator('.ch-row')).toHaveCount(first.length);
+  // The box that scrolls the page (it differs between modes): tag it for the checks below.
+  const found = await card.evaluate((el) => {
+    document.querySelectorAll('[data-test-scroller]').forEach((x) => x.removeAttribute('data-test-scroller'));
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) {
+        p.setAttribute('data-test-scroller', '');
+        return `${p.tagName}#${p.id}.${p.className}`;
+      }
+    }
+    return '';
+  });
+  expect(found, 'something on the page scrolls').not.toBe('');
+  scroller = '[data-test-scroller]';
+  await page.locator(scroller).evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await card.locator('.ch-results').evaluate((el) => (el.scrollTop = el.scrollHeight));
+  const outerBefore = await page.locator(scroller).evaluate((el) => el.scrollTop);
+  expect(outerBefore).toBeGreaterThan(0);
+  // The list scrolls on its own when it is taller than its box (not on wide pages).
+  const listBefore = await card.locator('.ch-results').evaluate((el) => el.scrollTop);
+
+  const chip = card.locator('.ch-base').last();
+  const name = (await chip.getAttribute('data-chase-base'))!;
+  const before = (await chip.boundingBox())!;
+  await chip.click();
+  await expect(card.locator(`.ch-row[data-chase="${name}"]`)).toHaveCount(1);
+  const after = (await card.locator(`.ch-base[data-chase-base="${name}"]`).boundingBox())!;
+  expect(Math.abs(after.y - before.y)).toBeLessThan(3);
+  expect(await card.locator('.ch-results').evaluate((el) => el.scrollTop)).toBe(listBefore);
+
+  // A rarity switch on a row keeps that row in place too.
+  const rarity = card.locator('.ch-row[data-chase="Strider Vest"] [data-chase-rarity="Normal"]');
+  await rarity.scrollIntoViewIfNeeded();
+  const r1 = (await rarity.boundingBox())!;
+  await rarity.click();
+  await expect(card.locator('.ch-row[data-chase="Strider Vest"] [data-chase-rarity="Normal"]')).not.toHaveClass(/active/);
+  const r2 = (await card.locator('.ch-row[data-chase="Strider Vest"] [data-chase-rarity="Normal"]').boundingBox())!;
+  expect(Math.abs(r2.y - r1.y)).toBeLessThan(3);
+}
+
+test('picking a base keeps the page where it is (advanced, simple, setup)', async () => {
+  test.skip(!!process.env.POE2PC_CHASE_FIXTURE, 'Assertions target the bundled fixture.');
+  let page = await launch('advanced');
+  await page.setViewportSize({ width: 1360, height: 780 });
+  await page.locator('#chase-view').click();
+  await picksStayPut(page, '#tiers');
+  await app.close();
+  await server.close();
+
+  page = await launch('simple');
+  await page.setViewportSize({ width: 1360, height: 780 });
+  // Setup wizard: Filter, Class, then Chase.
+  await expect(page.locator('#s-wizard')).toBeVisible();
+  await page.locator('#s-wiz-next').click();
+  await page.locator('#s-wiz-next').click();
+  await expect(page.locator('#s-wizard .ch')).toBeVisible();
+  await picksStayPut(page, '#s-wizard .s-wizard-body');
+  await page.locator('#s-wiz-close').click();
+  await expect(page.locator('#s-wizard')).toHaveCount(0);
+
+  await page.locator('.s-rail-btn[data-page="chase"]').click();
+  await expect(page.locator('.s-page .ch-row')).toHaveCount(9);
+  for (let i = 0; i < 9; i++) await page.locator('.s-page .ch-row .ch-remove').first().click();
+  await expect(page.locator('.s-page .ch-row')).toHaveCount(0);
+  await picksStayPut(page, '.s-page');
+});

@@ -60,6 +60,55 @@ function defaultGroup(doc: FilterDocument): string {
   return weapon?.itemClass ?? groups[0]?.key ?? '';
 }
 
+/** Scroll boxes around an element, innermost first. */
+function scrollers(el: Element): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const { overflowY } = getComputedStyle(p);
+    if (/(auto|scroll|overlay)/.test(overflowY) || p === document.scrollingElement) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * Runs an edit (which redraws the whole page) and puts the view back where
+ * it was: the control that was used stays under the pointer, the list of
+ * bases keeps its own scroll, and nothing jumps to the top.
+ */
+function keepPlace(from: Element | null, run: () => void): void {
+  const card = from?.closest<HTMLElement>('.ch');
+  if (!from || !card) {
+    run();
+    return;
+  }
+  const inWizard = !!card.closest('.s-wizard');
+  const key = from.closest('[data-place]')?.getAttribute('data-place') ?? '';
+  const top = from.getBoundingClientRect().top;
+  const cardTop = card.getBoundingClientRect().top;
+  const resultsTop = card.querySelector('.ch-results')?.scrollTop ?? 0;
+  const outer = scrollers(card).map((el) => [el, el.scrollTop] as const);
+  run();
+  const restore = () => {
+    const next = [...document.querySelectorAll<HTMLElement>('.ch')].find((c) => !!c.closest('.s-wizard') === inWizard);
+    if (!next) return;
+    const results = next.querySelector<HTMLElement>('.ch-results');
+    if (results) results.scrollTop = resultsTop;
+    // Same boxes still on screen (only the card was redrawn): their scroll first.
+    for (const [el, y] of outer) if (el.isConnected) el.scrollTop = y;
+    const target = key ? next.querySelector(`[data-place="${CSS.escape(key)}"]`) : null;
+    let delta = target ? target.getBoundingClientRect().top - top : next.getBoundingClientRect().top - cardTop;
+    for (const el of scrollers(next)) {
+      if (Math.abs(delta) < 1) break;
+      const before = el.scrollTop;
+      el.scrollTop = before + delta;
+      delta -= el.scrollTop - before;
+    }
+  };
+  restore();
+  // Some pages redraw on the next frame.
+  requestAnimationFrame(restore);
+}
+
 export function chaseCard(host: ChaseHost): HTMLElement {
   const doc = host.doc();
   if (!doc) return h('div');
@@ -69,12 +118,15 @@ export function chaseCard(host: ChaseHost): HTMLElement {
   const style = first ? readStyle(first) : lookStyle(doc, ui.look) ?? CHASE_STYLE;
 
   const isChased = (name: string) => chased.some((c) => c.name === name);
-  const toggle = (base: GearBase) => {
+  /** An edit started from `from`, keeping the page where it is. */
+  const run = (from: EventTarget | null, change: (d: FilterDocument) => void) =>
+    keepPlace(from instanceof Element ? from : null, () => host.edit(change));
+  const toggle = (base: GearBase, from: EventTarget | null) => {
     if (isChased(base.name)) {
-      host.edit((d) => removeChase(d, base.name));
+      run(from, (d) => removeChase(d, base.name));
       host.status(`${base.name} is no longer chased.`);
     } else {
-      host.edit((d) => addChase(d, { name: base.name, rarity: [...CHASE_RARITIES] }, ui.look));
+      run(from, (d) => addChase(d, { name: base.name, rarity: [...CHASE_RARITIES] }, ui.look));
       host.status(`${base.name} will stand out, at any strictness.`);
     }
   };
@@ -91,12 +143,13 @@ export function chaseCard(host: ChaseHost): HTMLElement {
         {
           class: `ch-look${active ? ' active' : ''}`,
           'data-chase-look': l,
+          'data-place': `look:${l}`,
           'aria-pressed': active ? 'true' : 'false',
           title: l === 'chase' ? 'Their own green look' : `Look like your ${LOOK_NAMES[l]}`,
-          onclick: () => {
+          onclick: (e) => {
             ui.look = l;
             if (chased.length) {
-              host.edit((d) => setChaseLook(d, l));
+              run(e.currentTarget, (d) => setChaseLook(d, l));
               host.status(`Chase bases now look like ${l === 'chase' ? 'their own green' : `your ${LOOK_NAMES[l]}`}.`);
             } else host.status(`New chase bases will look like ${l === 'chase' ? 'their own green' : `your ${LOOK_NAMES[l]}`}.`);
           },
@@ -114,9 +167,10 @@ export function chaseCard(host: ChaseHost): HTMLElement {
       {
         class: 'ch-ilvl',
         title: 'Item level',
+        'data-place': `ilvl:${c.name}`,
         onchange: (e) => {
           const v = Number((e.target as HTMLSelectElement).value);
-          host.edit((d) => updateChase(d, c.name, { itemLevel: v || undefined }));
+          run(e.currentTarget, (d) => updateChase(d, c.name, { itemLevel: v || undefined }));
           host.status(`${c.name}: ${v ? `item level ${v}+` : 'any item level'}.`);
         },
       },
@@ -142,14 +196,15 @@ export function chaseCard(host: ChaseHost): HTMLElement {
             {
               class: `s-chip ch-rarity rarity-${r.toLowerCase()}${on ? ' active' : ''}`,
               'data-chase-rarity': r,
+              'data-place': `rarity:${c.name}:${r}`,
               'aria-pressed': on ? 'true' : 'false',
-              onclick: () => {
+              onclick: (e) => {
                 const next = on ? c.rarity.filter((x) => x !== r) : [...c.rarity, r];
                 if (!next.length) {
                   host.status('Keep at least one rarity, or remove the base.', true);
                   return;
                 }
-                host.edit((d) => updateChase(d, c.name, { rarity: CHASE_RARITIES.filter((x) => next.includes(x)) }));
+                run(e.currentTarget, (d) => updateChase(d, c.name, { rarity: CHASE_RARITIES.filter((x) => next.includes(x)) }));
                 host.status(`${c.name}: ${CHASE_RARITIES.filter((x) => next.includes(x)).join(', ')}.`);
               },
             },
@@ -163,8 +218,8 @@ export function chaseCard(host: ChaseHost): HTMLElement {
         {
           class: 'btn ghost ch-remove',
           title: `Stop chasing ${c.name}`,
-          onclick: () => {
-            host.edit((d) => removeChase(d, c.name));
+          onclick: (e) => {
+            run(e.currentTarget, (d) => removeChase(d, c.name));
             host.status(`${c.name} is no longer chased.`);
           },
         },
@@ -184,12 +239,13 @@ export function chaseCard(host: ChaseHost): HTMLElement {
       {
         class: `s-chip ch-base${on ? ' active' : ''}`,
         'data-chase-base': b.name,
+        'data-place': `base:${b.name}`,
         'aria-pressed': on ? 'true' : 'false',
         title: `${baseGroupLabel(b)}, level ${b.level}`,
-        onclick: () => {
+        onclick: (e) => {
           ui.refocus = !!ui.query;
           ui.query = '';
-          toggle(b);
+          toggle(b, e.currentTarget);
         },
       },
       b.name,
@@ -212,6 +268,7 @@ export function chaseCard(host: ChaseHost): HTMLElement {
   const search = h('input', {
     type: 'search',
     class: 'ch-search',
+    'data-place': 'search',
     placeholder: 'Find a base, e.g. Warmonger Bow',
     autocomplete: 'off',
     spellcheck: 'false',
@@ -228,7 +285,7 @@ export function chaseCard(host: ChaseHost): HTMLElement {
     e.preventDefault();
     ui.query = '';
     ui.refocus = true;
-    if (!isChased(first.name)) toggle(first);
+    if (!isChased(first.name)) toggle(first, search);
     else host.status(`${first.name} is already chased.`);
   });
   const browse = h(
@@ -254,7 +311,7 @@ export function chaseCard(host: ChaseHost): HTMLElement {
   fill();
   if (ui.refocus) {
     ui.refocus = false;
-    requestAnimationFrame(() => search.focus());
+    requestAnimationFrame(() => search.focus({ preventScroll: true }));
   }
 
   return h(
