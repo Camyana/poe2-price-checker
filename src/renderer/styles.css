@@ -828,7 +828,9 @@ kbd {
 .hero-median { font-size: 17px; font-weight: 600; white-space: nowrap; }
 .hero-listed { color: var(--muted); font-size: 13px; margin-top: 1px; }
 .hero.compact .hero-price { font-size: 20px; }
-.hero-alt { color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* .for-one: how many make the next currency up, under a Currency Exchange price. */
+.hero-alt,
+.for-one { color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .market {
   display: flex;

@@ -65,6 +65,11 @@ leave that slot empty or pick another key.
   reliability score out of 100, from Very Low to Very High, which rises with
   how many match and how closely the cheapest agree (hover it for why). It is
   not a sales model, so it has no per-mod multipliers.
+- Stackables (currency, runes, omens, fragments...) show their in-game
+  **Currency Exchange** price from poe.ninja instead, with a 7-day chart.
+  Under the price is how many make the next currency up: an Exalted Orb for
+  items worth less than one ("3.3 for 1 ex"), else a Divine Orb ("31 for 1
+  div" at 7.23 ex). Items worth a divine or more have no count.
 - The overlay never takes the keyboard from the game, so Ctrl+click (sell,
   disenchant) works with it up. Clicking a number field lends it the
   keyboard until the cursor leaves the overlay.

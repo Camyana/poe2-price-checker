@@ -252,6 +252,7 @@ test('shows the Currency Exchange price and its history instead of player listin
   await expect(page.locator('#item-name')).toHaveText('Chaos Orb');
   await expect(page.locator('.market-price')).toHaveText('6 ex');
   await expect(page.locator('.market .hero-alt')).toHaveText('≈ 0.0857 div');
+  await expect(page.locator('.market .for-one')).toHaveText('12 for 1 div');
   await expect(page.locator('.market-meta')).toContainText('▲ 12% 7d');
   await expect(page.locator('.market-meta')).toContainText('1235 div traded');
   await expect(page.locator('.market-meta')).toContainText('1 div = 70 ex');

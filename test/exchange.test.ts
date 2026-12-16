@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseItem } from '../src/core/item/parser';
-import { ExchangeProvider } from '../src/core/pricing/exchange-provider';
+import { ExchangeProvider, forOne } from '../src/core/pricing/exchange-provider';
 import { summarizeBulk } from '../src/core/pricing/summarize';
 import { StaticIndex } from '../src/core/trade/static-index';
 import { DEFAULT_CONFIG } from '../src/core/config';
@@ -264,6 +264,8 @@ describe('ExchangeProvider with the Currency Exchange', () => {
       amount: 6,
       currency: 'exalted',
       alt: { amount: 0.075, currency: 'divine' },
+      // 80 ex a divine / 6 ex = 13.3
+      forOne: { count: 13, currency: 'divine' },
       volume: { amount: 12, currency: 'divine' },
       change: 5,
     });
@@ -278,6 +280,7 @@ describe('ExchangeProvider with the Currency Exchange', () => {
     const draft = await provider.createDraft(currencyItem('Mirror of Kalandra'), ctx);
     const result = await provider.run(draft, ctx);
     expect(result.market).toMatchObject({ amount: 110, currency: 'divine', alt: { amount: 8800, currency: 'exalted' } });
+    expect(result.market?.forOne).toBeUndefined();
     expect(result.history?.currency).toBe('divine');
     expect(await provider.history(draft, '24h', 'divine', ctx)).toMatchObject({ range: '24h', currency: 'divine' });
   });
@@ -286,6 +289,19 @@ describe('ExchangeProvider with the Currency Exchange', () => {
     const { ctx } = context({}, exchangeMarket({}));
     const result = await check(new ExchangeProvider(), ctx, 'Divine Orb');
     expect(result.market).toEqual({ source: 'poe.ninja', amount: 80, currency: 'exalted', volume: { amount: 12, currency: 'divine' }, change: 5 });
+  });
+
+  it('says how many of a cheap item make an exalted, and of a dearer one a divine', async () => {
+    // Worth 0.3 ex: 3.3 of them make an exalted.
+    const { ctx } = context({}, exchangeMarket({ chaos: 0.3 / 80 }));
+    expect((await check(new ExchangeProvider(), ctx, 'Chaos Orb')).market?.forOne).toEqual({ count: 3.3, currency: 'exalted' });
+  });
+
+  it('prices the Exalted Orb in divine, without a count for the divine', async () => {
+    const { ctx } = context({}, exchangeMarket({ exalted: 1 / 80 }));
+    const result = await check(new ExchangeProvider(), ctx, 'Exalted Orb');
+    expect(result.market).toMatchObject({ currency: 'divine' });
+    expect(result.market?.forOne).toBeUndefined();
   });
 
   it('falls back to player offers, judged at the exchange rate, when the exchange has no price', async () => {
@@ -350,5 +366,30 @@ describe('ExchangeProvider with the Currency Exchange', () => {
     expect(failed.market).toBeUndefined();
     expect(failed.warnings).toContain("Couldn't load Currency Exchange prices from poe.ninja.");
     expect(failed.rate?.amount).toBe(70); // from player offers instead
+  });
+});
+
+describe('forOne', () => {
+  const rates = { primary: 'divine', rates: { exalted: 226 } };
+  const steps = ['exalted', 'divine'];
+  const worth = (ex: number) => ({ ...rates, value: ex / 226 });
+
+  it('counts toward a divine for items worth an exalted or more', () => {
+    // The overlay showed 7.23 ex ≈ 0.032 div: about 31 make a divine.
+    expect(forOne(worth(7.23), rates, steps)).toEqual({ count: 31, currency: 'divine' });
+    expect(forOne(worth(1), rates, steps)).toEqual({ count: 226, currency: 'divine' });
+    expect(forOne(worth(150), rates, steps)).toEqual({ count: 1.5, currency: 'divine' });
+  });
+
+  it('counts toward an exalted for items worth less, one decimal under 10', () => {
+    expect(forOne(worth(0.4), rates, steps)).toEqual({ count: 2.5, currency: 'exalted' });
+    expect(forOne(worth(0.02), rates, steps)).toEqual({ count: 50, currency: 'exalted' });
+  });
+
+  it('has nothing once an item is worth a divine, or without a rate', () => {
+    expect(forOne(worth(226), rates, steps)).toBeUndefined();
+    expect(forOne(worth(5000), rates, steps)).toBeUndefined();
+    expect(forOne(worth(0), rates, steps)).toBeUndefined();
+    expect(forOne(worth(0.5), { primary: 'divine', rates: {} }, steps)).toBeUndefined();
   });
 });

@@ -262,6 +262,12 @@ export interface MarketQuote {
   currency: string;
   /** The same price in the other currency (divine <-> exalted). */
   alt?: { amount: number; currency: string };
+  /**
+   * How many of the item trade for one of the next currency up: exalted when
+   * it is worth less than one, else divine ("31 for 1 div" at 7.23 ex).
+   * Absent once it is worth a divine or more.
+   */
+  forOne?: { count: number; currency: string };
   /** Value traded recently. */
   volume?: { amount: number; currency: string };
   /** Price change over the last week, in percent. */

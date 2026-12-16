@@ -212,6 +212,16 @@ function renderMarket(m: MarketQuote | null, result?: PriceResult): HTMLElement 
       label,
       el('div', { class: 'market-price' }, priceEl(m)),
       m.alt ? el('div', { class: 'hero-alt' }, `≈ ${formatAmount(m.alt.amount)} ${currency(m.alt.currency)}`) : null,
+      m.forOne
+        ? el(
+            'div',
+            {
+              class: 'for-one',
+              title: `About ${formatAmount(m.forOne.count)} of these trade for 1 ${CURRENCY_NAMES[m.forOne.currency] ?? m.forOne.currency} at this price`,
+            },
+            `${formatAmount(m.forOne.count)} for 1 ${currency(m.forOne.currency)}`,
+          )
+        : null,
     ),
     el(
       'div',

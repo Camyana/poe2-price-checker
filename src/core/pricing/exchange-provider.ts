@@ -279,9 +279,32 @@ function quote(
   const other = currency === dear ? cheap : dear;
   const alt = fixed ? undefined : convert(price.value, price.primary, other, rates);
   if (alt !== undefined) q.alt = { amount: round(alt), currency: other };
+  // Exalted and divine orbs themselves already show the rate between the two.
+  const up = fixed ? undefined : forOne(price, rates, [cheap, dear]);
+  if (up) q.forOne = up;
   if (price.volume) q.volume = { amount: round(price.volume), currency: price.primary };
   if (price.change !== undefined) q.change = price.change;
   return q;
+}
+
+/**
+ * How many of an item trade for one of the first of `steps` (cheapest first)
+ * it is worth less than: 31 for 1 divine at 7.23 exalted when a divine is 226.
+ * Worked out from the unrounded price, since the shown one can be off by a
+ * whole item. Whole numbers from 10 up, one decimal below ("2.5 for 1 ex"),
+ * because the exchange takes ratios. Undefined once the item is worth one of
+ * the last step.
+ */
+export function forOne(price: MarketPrice, rates: MarketRates, steps: string[]): { count: number; currency: string } | undefined {
+  for (const currency of steps) {
+    const value = convert(price.value, price.primary, currency, rates);
+    // Without a rate it can't say which step is next.
+    if (value === undefined || !(value > 0)) return undefined;
+    if (value >= 1) continue;
+    const count = 1 / value;
+    return { count: count >= 10 ? Math.round(count) : Math.round(count * 10) / 10, currency };
+  }
+  return undefined;
 }
 
 function offerWarnings(offers: number, skipped: number): string[] {
