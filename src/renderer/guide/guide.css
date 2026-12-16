@@ -8,27 +8,64 @@
 html, body { height: auto; }
 .panel { height: auto; }
 
-/* Click-through by default; the header only drags while unlocked. */
-.titlebar { -webkit-app-region: no-drag; padding: 12px 14px 10px; }
+/*
+ * The header: the act's numeral, then the zone, the act line and the tags.
+ * The price checker's .titlebar is a fixed 30px bar, too short for three
+ * lines, so the guide's grows with its content. Click-through by default;
+ * it only drags while unlocked.
+ */
+.titlebar {
+  -webkit-app-region: no-drag;
+  height: auto;
+  gap: 11px;
+  padding: 11px 12px 10px;
+}
 body.unlocked .titlebar { -webkit-app-region: drag; cursor: move; }
 
 /* Corner move button: the one spot that takes a click while locked. */
-.move { -webkit-app-region: no-drag; opacity: 0.55; margin: -4px -6px 0 0; }
+.move { -webkit-app-region: no-drag; align-self: flex-start; opacity: 0.55; margin: -3px -4px 0 0; }
 .move:hover { opacity: 1; color: var(--gold-1); }
 body.unlocked .move { opacity: 1; color: var(--accent); background: rgba(245, 165, 36, 0.1); }
 
+/* The act's Roman numeral in a small gold frame. */
 .act-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
   width: 40px;
   height: 40px;
+  border: 1px solid var(--frame-hi);
+  border-radius: 3px;
+  background: radial-gradient(circle at 50% 40%, rgba(245, 165, 36, 0.16), rgba(0, 0, 0, 0.4) 75%);
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.6);
+  font-family: var(--serif);
   font-size: 17px;
+  line-height: 1;
   color: var(--gold-1);
+  text-shadow: 0 1px 3px #000;
 }
-.item-name { font-size: 19px; }
-.act-line { margin-top: 2px; }
-.tags-line { margin-top: 5px; flex-wrap: wrap; }
-.item-tags .pill.accent { color: var(--accent); }
 
-.content { gap: 8px; padding-bottom: 12px; }
+.item-heading { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.item-name { font-size: 19px; color: var(--text); }
+.act-line { margin-top: 2px; font-size: 12px; color: var(--label); }
+.tags-line { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+
+/* Small rounded tags (area and character level, step count, rewards). */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pill.accent { color: var(--accent); border-color: rgba(217, 167, 74, 0.45); background: rgba(217, 167, 74, 0.08); }
+
+.content { gap: 8px; padding-top: 10px; padding-bottom: 12px; }
 
 .where {
   margin: -2px 2px 0;
