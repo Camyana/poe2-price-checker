@@ -384,6 +384,23 @@ describe('built-in campaign guide', () => {
     expect(g.view().actIndex).toBe(1);
   });
 
+  it('puts the Act 5 and 6 permanent rewards where 1.0 gives them (checked Dec 16 2026)', () => {
+    const rewards = (act: number) =>
+      CAMPAIGN_GUIDE.acts[act]!.steps.flatMap((s) => (s.rewards ?? []).map((r) => `${s.zone}: ${r}`));
+    expect(rewards(4)).toEqual([
+      'The Hideaway: 5% increased maximum Life (Mysterious Vial)',
+      'The Hideaway: 2 weapon set passive points (Dear Veronica)',
+      'The Cisterns: 5% increased maximum Life (Mysterious Vial)',
+      'The Grand Arena: 2 weapon set passive points (Dear Veronica)',
+      'Blighted Crypt: +40 Spirit (Gemcrust Skull)',
+      'Den of Pleasure: 2 weapon set passive points (Armando)',
+    ]);
+    expect(rewards(5)).toEqual([
+      "Oriana's Dream: 2 weapon set passive points (Oriana)",
+      'Nexus of Nightmare: 2 weapon set passive points (Doryani, after the Beast)',
+    ]);
+  });
+
   it('has one step per zone, so coming back to a zone always finds it', () => {
     const zones = CAMPAIGN_GUIDE.acts.flatMap((act) => act.steps.map((step) => zoneKey(step.zone)));
     expect(zones.filter((zone, i) => zones.indexOf(zone) !== i)).toEqual([]);

@@ -13,6 +13,15 @@ import type { CampaignGuide, GuideObjective } from './types';
  * from maxroll's boss guides (Acts 1-3), odealo (Act 4) and outputlag.com and
  * games.gg (end of Act 5 and Act 6), Dec 2026.
  *
+ * Rewards (Dec 16 2026): that app calls the book rewards "2 Passives"; the
+ * game's item data (poe2db) says each Book of Specialisation, the Sacrificial
+ * Heart and the Tattoo of Hinekora give two Weapon Set Passive Skill Points,
+ * so the guide says that. The Act 5 and 6 rewards were checked against
+ * pathofexile.gg, games.gg, RaidDex, GameRiv, conquestcapped.com and
+ * eyesongame: the Cisterns' vial is 5% increased maximum Life, Dear Veronica's
+ * book comes when you bring Veronica to The Hideaway, Armando and Oriana drop
+ * theirs, and the last one comes from Doryani in The Ziggurat Refuge.
+ *
  * Each zone has exactly one step, as in that guide: zones you pass through
  * more than once (hubs like the Cemetery of the Eternals, or The Grelwood
  * before and after The Red Vale) say what to do later with an "After ...:"
@@ -173,12 +182,12 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           objectives: ['Go to Freythorn.', 'After Freythorn: go to the Ogham Farmlands.'],
           side: [
             o(
-              'Kill the Crowbell: 2 passive points.',
+              'Kill the Crowbell: 2 weapon set passive points.',
               'Most of his attacks have a warning sound. Dodge roll, then hit him after he swings.',
             ),
             'The Dryadic Ritual, at the edge of the map: a level 1 Support Gem.',
           ],
-          rewards: ['2 passive points (Crowbell)'],
+          rewards: ['2 weapon set passive points (Crowbell)'],
         },
         {
           zone: 'Freythorn',
@@ -198,8 +207,8 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           zone: 'Ogham Farmlands',
           level: 12,
           objectives: ['Go to Ogham Village.'],
-          side: ["Find Una's Lute: 2 passive points."],
-          rewards: ["2 passive points (Una's Lute)"],
+          side: ["Find Una's Lute: 2 weapon set passive points."],
+          rewards: ["2 weapon set passive points (Una's Lute)"],
           tip: 'Finish Freythorn first.',
         },
         {
@@ -343,12 +352,12 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           objectives: ['Go to The Lost City.'],
           side: [
             o(
-              'Kill Kabala: 2 passive points.',
+              'Kill Kabala: 2 weapon set passive points.',
               'When bone walls close in, find the one opening or break a wall before the blast. Her tail sweep grows as her life drops.',
             ),
             'Find the Abandoned Prayer: a Magic Amulet.',
           ],
-          rewards: ['2 passive points (Kabala)'],
+          rewards: ['2 weapon set passive points (Kabala)'],
         },
         {
           zone: 'The Lost City',
@@ -395,8 +404,11 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           zone: 'Deshar',
           level: 28,
           objectives: ['Go to the Path of Mourning.'],
-          side: ["Search the Unremembered Skeleton: an Artificer's Orb.", 'Loot the Final Letter: 2 passive points.'],
-          rewards: ['2 passive points (Final Letter)'],
+          side: [
+            "Search the Unremembered Skeleton: an Artificer's Orb.",
+            'Loot the Final Letter: 2 weapon set passive points.',
+          ],
+          rewards: ['2 weapon set passive points (Final Letter)'],
         },
         {
           zone: 'Path of Mourning',
@@ -470,12 +482,12 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           ],
           side: [
             o(
-              'Kill Mighty Silverfist: 2 passive points.',
+              'Kill Mighty Silverfist: 2 weapon set passive points.',
               'His overhead slam can one-shot you without defences: dodge roll to the side. His roll is deadly with low armour.',
             ),
             'Find the Troubled Camp: a vendor and rare items.',
           ],
-          rewards: ['2 passive points (Silverfist)'],
+          rewards: ['2 weapon set passive points (Silverfist)'],
           tip: 'Take the waypoint: you come back here.',
         },
         {
@@ -617,7 +629,7 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
             'Go to Aggorat.',
           ],
           side: [
-            o('Find the Sacrificial Heart.', 'Stab it at the altar in Aggorat for 2 passive points.'),
+            o('Find the Sacrificial Heart.', 'Stab it at the altar in Aggorat for 2 weapon set passive points.'),
             o('Find the Chaos Statue: an Inscribed Ultimatum.', 'Another key to the Trial of Chaos.'),
             'Find the Peculiar Fortunes: gold.',
           ],
@@ -626,8 +638,11 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           zone: 'Aggorat',
           level: 44,
           objectives: ['Go to The Black Chambers.'],
-          side: ['Stab the Sacrificial Heart at the altar: 2 passive points.', 'Find the Peculiar Fortunes: gold.'],
-          rewards: ['2 passive points (Sacrificial Heart)'],
+          side: [
+            'Stab the Sacrificial Heart at the altar: 2 weapon set passive points.',
+            'Find the Peculiar Fortunes: gold.',
+          ],
+          rewards: ['2 weapon set passive points (Sacrificial Heart)'],
         },
         {
           zone: 'The Black Chambers',
@@ -698,10 +713,10 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
             'Loot the Verisium Ingots.',
             'Speak to Dannig in Kingsmarch.',
             'Free Freya.',
-            'Kill Omniphobia: a level 13 Skill Gem and 2 passive points.',
+            'Kill Omniphobia: a level 13 Skill Gem and 2 weapon set passive points.',
             'Sail to the Abandoned Prison.',
           ],
-          rewards: ['2 passive points (Omniphobia)'],
+          rewards: ['2 weapon set passive points (Omniphobia)'],
         },
         {
           zone: 'Abandoned Prison',
@@ -764,18 +779,24 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
         {
           zone: 'Halls of the Dead',
           objectives: [
-            o('Kill Yama: 2 passive points.', 'He drops the Silver Coin.'),
+            o('Kill Yama: 2 weapon set passive points.', 'He drops a Book of Specialisation and the Silver Coin.'),
             'Loot the Silver Coin.',
             'Go to the Trial of the Ancestors.',
           ],
           side: ['Pass all three tests: 3 Blank Tattoos.'],
-          rewards: ['2 passive points (Yama)'],
+          rewards: ['2 weapon set passive points (Yama)'],
         },
         {
           zone: 'Trial of the Ancestors',
           level: 51,
-          objectives: ['Speak to Navali: 2 passive points.', 'Return to the ship and sail to Arastas.'],
-          rewards: ['2 passive points (Navali)'],
+          objectives: [
+            o(
+              'Speak to Navali: 2 weapon set passive points.',
+              'She gives you the Tattoo of Hinekora: right-click it for the points.',
+            ),
+            'Return to the ship and sail to Arastas.',
+          ],
+          rewards: ['2 weapon set passive points (Navali)'],
         },
         {
           zone: 'Arastas',
@@ -849,11 +870,11 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           town: true,
           objectives: [
             'Go to the Slums of Theopolis.',
-            'After The Cisterns: speak to Elwynian and use the Mysterious Vial (maximum Life).',
-            'After The Grand Arena: speak to Cedrus (2 passive points), then take the waypoint to Gardens of Cecilia.',
-            'After Blighted Crypt: speak to Elwynian, then take the waypoint to the Estate of the High Templar.',
+            'After The Cisterns: take the Mysterious Vial from Elwynian and drink it (5% increased maximum Life).',
+            'After The Grand Arena: hand in Veronica for a Book of Specialisation, then take the waypoint to Gardens of Cecilia.',
+            'After Blighted Crypt: speak to Elwynian (a level 14 Skill Gem), then take the waypoint to the Estate of the High Templar.',
           ],
-          rewards: ['Maximum Life (Mysterious Vial)', '2 passive points (Cedrus)'],
+          rewards: ['5% increased maximum Life (Mysterious Vial)', '2 weapon set passive points (Dear Veronica)'],
         },
         {
           zone: 'Slums of Theopolis',
@@ -865,10 +886,14 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           zone: 'The Cisterns',
           level: 55,
           objectives: [
-            'Destroy the Roach Nests on the Waterwheel.',
+            o(
+              'Destroy the Roach Nests on the Waterwheel: 5% increased maximum Life.',
+              'Elwynian gives you the Mysterious Vial for it in The Hideaway. Drink it.',
+            ),
             'Kill the Vermin Lord, near the exit.',
             'Go to Plaza of Patrons.',
           ],
+          rewards: ['5% increased maximum Life (Mysterious Vial)'],
         },
         {
           zone: 'Plaza of Patrons',
@@ -876,7 +901,7 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           objectives: [
             o(
               'Activate the waypoint and go to The Hideaway.',
-              'Speak to Elwynian there and use the Mysterious Vial for maximum Life, then take the waypoint back.',
+              'Take the Mysterious Vial from Elwynian there and drink it for 5% increased maximum Life, then take the waypoint back.',
             ),
             'Follow the statues to The Grand Arena.',
             'Go to the Eternal Pantheon.',
@@ -888,9 +913,12 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           objectives: [
             'Activate the waypoint, then go back to Plaza of Patrons.',
             'After The Hallowed Tombs: kill Thrax and pick up Veronica.',
-            o('Then return to The Hideaway and speak to Cedrus: 2 passive points.', 'From there, take the waypoint to Gardens of Cecilia.'),
+            o(
+              'Bring Veronica to The Hideaway: a Book of Specialisation, 2 weapon set passive points.',
+              'Guides disagree on who hands the book over (Cedrus or Elwynian), and a few players got none: check your bags. Then take the waypoint to Gardens of Cecilia.',
+            ),
           ],
-          rewards: ['2 passive points (Cedrus)'],
+          rewards: ['2 weapon set passive points (Dear Veronica)'],
         },
         {
           zone: 'Eternal Pantheon',
@@ -916,7 +944,10 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
             ),
             'After the Estate of the High Templar: kill the Blight Swarms at the Plagued Core.',
             'Use the Gemcrust Skull: +40 Spirit.',
-            o('Return to The Hideaway and speak to Elwynian.', 'Then take the waypoint to the Estate of the High Templar.'),
+            o(
+              'Return to The Hideaway and speak to Elwynian: a level 14 Skill Gem.',
+              'Then take the waypoint to the Estate of the High Templar.',
+            ),
           ],
           rewards: ['+40 Spirit (Gemcrust Skull)'],
         },
@@ -964,8 +995,14 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
         {
           zone: 'Den of Pleasure',
           level: 59,
-          objectives: ['Kill Armando, at the edge of the map: 2 passive points.', 'Return to The Undercroft.'],
-          rewards: ['2 passive points (Armando)'],
+          objectives: [
+            o(
+              'Kill Armando, at the edge of the map: 2 weapon set passive points.',
+              "He drops a Book of Specialisation: right-click it. He also gives 5 Rogue's Markers.",
+            ),
+            'Return to The Undercroft.',
+          ],
+          rewards: ['2 weapon set passive points (Armando)'],
         },
         {
           zone: 'Cradle of the Nine',
@@ -1063,12 +1100,12 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           level: 63,
           objectives: [
             o(
-              'Kill Oriana, at the end: 2 passive points.',
-              "Sword barrages from both sides, spinning blades you can't parry, sword fans from portals, and portal dashes. Keep moving sideways and save your dodge roll for her slams.",
+              'Kill Oriana, at the end: 2 weapon set passive points.',
+              "Sword barrages from both sides, spinning blades you can't parry, sword fans from portals, and portal dashes. Keep moving sideways and save your dodge roll for her slams.\nShe drops a Book of Specialisation; it can take a few seconds to appear.",
             ),
             'Go to the Domain of the Beast.',
           ],
-          rewards: ['2 passive points (Oriana)'],
+          rewards: ['2 weapon set passive points (Oriana)'],
         },
         {
           zone: 'Domain of the Beast',
@@ -1085,9 +1122,13 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
               "Phase 1: leave the beam's line early, and don't stand at the heart when it pulses.\nPhase 2: roll away from the Walling Slam, its heaviest hit, and step off the bone markers before they burst.\nPhase 3: dodge roll the Orbital Pounce. Exploding flesh walls leave burning ground.",
             ),
             'Speak to Doryani and go to The Ziggurat Refuge.',
-            'Claim the Book of Specialisation in town.',
+            o(
+              'Speak to Doryani again there: the last Book of Specialisation, 2 weapon set passive points.',
+              "Most guides say Doryani hands it over in The Ziggurat Refuge; one says to check The Beast's loot chest too.",
+            ),
           ],
           side: ['Loot sections 2 and 3 before the fight: 2 Strongboxes.'],
+          rewards: ['2 weapon set passive points (Doryani, after the Beast)'],
           tip: 'Next is the Atlas: The Ziggurat Refuge is the endgame town.',
         },
       ],
