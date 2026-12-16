@@ -14,6 +14,7 @@ import {
   type InstallVoiceResult,
   type LoadedFilter,
   type MarketData,
+  type ReloadInGameResult,
   type SaveResult,
   type TtsClipListing,
   type TtsSettings,
@@ -86,6 +87,8 @@ export class FilterDesigner {
     private readonly loadStatic: () => Promise<TradeStaticGroup[]>,
     /** Currency Exchange prices for the Currency tab (designer-market.ts). */
     private readonly loadMarket?: (refresh: boolean) => Promise<MarketData>,
+    /** Types /reloaditemfilter in the game's chat (reloadFilterInGame in game-chat.ts). */
+    private readonly reloadInGame?: (fileName: string) => Promise<ReloadInGameResult>,
   ) {
     ipcMain.handle(FD_IPC.listFilters, () => this.list());
     ipcMain.handle(FD_IPC.readFilter, (_e, path: string) => this.read(path));
@@ -107,6 +110,9 @@ export class FilterDesigner {
       this.loadMarket ? this.loadMarket(refresh === true) : { items: [], source: 'none', warning: 'No price source is set up.' },
     );
     ipcMain.handle(FD_IPC.starterFilter, () => this.starterFilter());
+    ipcMain.handle(FD_IPC.reloadInGame, (_e, fileName: unknown) =>
+      this.reloadInGame && typeof fileName === 'string' ? this.reloadInGame(fileName) : { outcome: 'failed' },
+    );
     ipcMain.handle(FD_IPC.openFolder, async () => {
       await mkdir(gameFilterFolder(), { recursive: true });
       await shell.openPath(gameFilterFolder());

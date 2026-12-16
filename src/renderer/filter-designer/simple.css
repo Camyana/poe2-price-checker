@@ -140,7 +140,6 @@ body:not(.mode-simple) .simple-only { display: none !important; }
 .s-path .ico { color: var(--muted); }
 .s-path b { color: var(--gold); font-weight: 600; }
 .s-play.compact .s-steps { grid-template-columns: 1fr; justify-items: start; gap: 16px; }
-.s-copy { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 13px; }
 
 /* Loot level --------------------------------------------------------------- */
 .s-loot { display: flex; flex-direction: column; gap: 18px; }

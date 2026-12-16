@@ -27,6 +27,8 @@ import { designerMarket } from './designer-market';
 import { overlaysAllowed, type ForegroundWindow } from '../core/game-focus';
 import { ForegroundWatcher } from './foreground-watcher';
 import { GameKeyBindings } from './game-keys';
+import { reloadFilterInGame } from './game-chat';
+import type { ReloadInGameResult } from '../shared/filter-designer-ipc';
 import { overlayGate } from './overlay-gate';
 import { HotkeyManager } from './hotkeys';
 import { log } from './logger';
@@ -135,8 +137,14 @@ async function start(): Promise<void> {
   // Copies with Ctrl+Alt+C only while Alt doesn't pin tooltips in the game.
   const gameKeys = new GameKeyBindings();
   const service = new PriceCheckService(overlay, createChecker(store), () => !gameKeys.altPinsPopups());
+  // "Reload in game" types /reloaditemfilter in the game's chat. e2e runs never
+  // type into a real window: they only note which filter asked.
+  const filterReloads: string[] = [];
+  const reloadInGame = e2e
+    ? async (file: string): Promise<ReloadInGameResult> => (filterReloads.push(file), { outcome: 'sent' })
+    : (file: string) => reloadFilterInGame(file, gameKeys);
   // The Currency tab prices items through the overlay's checker (same league and poe.ninja cache).
-  const designer = new FilterDesigner(() => createApi(store).static(), designerMarket(() => service.context()));
+  const designer = new FilterDesigner(() => createApi(store).static(), designerMarket(() => service.context()), reloadInGame);
   const guide = new CampaignGuideOverlay(store);
   const moneyGuides = new MoneyGuides(() => service.context(), () => void designer.open());
   // Prices the player's own listings through the overlay's checker, so both share one rate limiter.
@@ -381,6 +389,8 @@ async function start(): Promise<void> {
     (globalThis as Record<string, unknown>).__poe2pc = {
       checkText: (text: string) => service.checkText(text),
       openFilterDesigner: () => void designer.open(),
+      /** Filters the designer's "Reload in game" asked for, in order. */
+      filterReloads: () => [...filterReloads],
       openMoneyGuides: () => moneyGuides.open(),
       openSales: () => sales.open(),
       checkTiers: (text: string) => tiers!.checkText(text),

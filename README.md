@@ -119,12 +119,24 @@ a tier (colours, font size, beam, minimap icon, sounds). The first save keeps
 the original as `<name>.filter.bak`. `npm run designer` starts the app with the
 designer open.
 
+**Reload in game** (top bar, both modes) saves the filter if it changed, brings
+Path of Exile 2 to the front and types `/reloaditemfilter` in its chat for you:
+Enter, Ctrl+A, Ctrl+V (the command goes through the clipboard, which gets its
+old text back), Enter. Ctrl+A replaces anything the chat box already holds,
+such as a whisper's `@name`, and letters are never typed one by one, so a chat
+box that failed to open can't fire skills. It types nothing when the game's
+chat key isn't Enter, and when the game won't come to the front; both times
+the command is left on the clipboard to paste. It warns when the game is set
+to use a different filter than the one open (`item_filter` in
+`poe2_production_Config.ini`), since the reload loads the game's choice. With
+the game closed there is nothing to do: it reads the filter when it starts.
+
 **Simple mode** is what the designer opens in, for players who don't want to
 learn filter syntax. The first time, a setup wizard walks through five steps:
 pick a filter (or download NeverSink's into the game folder if there is none),
 pick your class, pick bases to chase, pick how much loot to show, then save
 and load it in game
-(Options, Game, Item Filter, plus a copy button for `/reloaditemfilter`). After
+(Options, Game, Item Filter, plus a **Reload in game** button). After
 that a rail on the left has seven pages: **Home**, **Loot** (seven bars with
 the part of the game each suits; hover one to see which tiers S to E it
 starts hiding and a pile of typical campaign or map drops run through the
@@ -200,7 +212,7 @@ the open filter; the choice is kept in `tts-settings.json` (`scale`,
 sample: "Original" has none. Saving with Sample writes `[SAY]` rules and copies
 clips only for the sample. Reaction sounds work at either setting, and
 switching back to Full brings every rule back. While the switch shows in a
-narrow window, Advanced's Undo, Redo and Save as… become icons.
+narrow window, Advanced's Undo, Redo, Save as… and Reload in game become icons.
 
 **Voice volume.** While names are on, a blue **Voice volume (in game)** slider
 sits under **Speak item names** on the Voice page, in the wizard's Voice step,
@@ -234,8 +246,8 @@ through `src/renderer/filter-designer/preview.ts`.
   all seven of his files differ only in those rules, so the slider moves each
   marked rule to where that level puts it and keeps every other edit. Hidden
   rules keep their sound, beam and icon as `#~` comment lines, so sliding back
-  restores them. **Save as I slide** writes the file on every move; then type
-  `/reloaditemfilter` in game (**Copy** puts it on the clipboard).
+  restores them. **Save as I slide** writes the file on every move; then
+  **Reload in game** loads it there.
 - **Class / Gear you use**: a class picks its starting gear (FilterBlade's
   presets); weapons, off-hands and armour types can also be picked one by one.
   In the campaign, NeverSink's levelling rules for gear you don't use are

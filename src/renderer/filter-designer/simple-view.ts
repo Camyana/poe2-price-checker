@@ -138,6 +138,8 @@ export interface SimpleHost {
   /** Runs a change as one undo step and redraws; edits sharing `key` fold into one step. */
   edit(change: (doc: FilterDocument) => void, key?: string): void;
   save(): Promise<boolean>;
+  /** Saves if needed, then brings the game to the front and types /reloaditemfilter in its chat. */
+  reloadInGame(): Promise<void>;
   status(message: string, warn?: boolean): void;
   openPath(path: string): Promise<void>;
   openDialog(): Promise<void>;
@@ -521,20 +523,15 @@ function playStrip(host: SimpleHost, compact: boolean, renamable = false): HTMLE
     icon(dirty ? 'download' : 'check'),
     dirty ? 'Save' : 'Saved',
   );
-  const copy = h(
+  const reload = h(
     'button',
     {
-      class: 'btn s-copy',
-      title: 'In game: Enter, Ctrl+V, Enter',
-      onclick: () => {
-        void navigator.clipboard.writeText(RELOAD_COMMAND).then(
-          () => host.status(`Copied ${RELOAD_COMMAND}. In game: Enter, Ctrl+V, Enter.`),
-          () => host.status(`Type ${RELOAD_COMMAND} in game chat.`),
-        );
-      },
+      class: 'btn s-reload',
+      title: `Brings the game to the front and types ${RELOAD_COMMAND} in its chat`,
+      onclick: () => void host.reloadInGame(),
     },
-    icon('copy'),
-    RELOAD_COMMAND,
+    icon('refresh'),
+    'Reload in game',
   );
   const step = (n: number, ...content: (HTMLElement | string | null)[]) =>
     h('div', { class: 's-step' }, h('span', { class: 's-step-n' }, String(n)), h('div', { class: 's-step-body' }, ...content));
@@ -560,7 +557,7 @@ function playStrip(host: SimpleHost, compact: boolean, renamable = false): HTMLE
           renamable ? filterName(host, 'play', h('b', {}, name)) : h('b', {}, name),
         ),
       ),
-      step(3, copy),
+      step(3, reload),
     ),
   );
 }

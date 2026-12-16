@@ -88,7 +88,8 @@
     ],
     "asarUnpack": [
       "assets/ocr.ps1",
-      "assets/foreground.ps1"
+      "assets/foreground.ps1",
+      "assets/focus-game.ps1"
     ],
     "npmRebuild": false
   },

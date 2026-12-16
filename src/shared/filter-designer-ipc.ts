@@ -30,6 +30,8 @@ export const FD_IPC = {
   market: 'filter-designer:market',
   // Simple mode: a first filter for players who have none
   starterFilter: 'filter-designer:starter-filter',
+  // Types /reloaditemfilter in the game's chat
+  reloadInGame: 'filter-designer:reload-in-game',
 } as const;
 
 /** The game's own alert sounds (as .ogg files keyed "1"…"16"), or why they're missing. */
@@ -112,6 +114,22 @@ export interface InstallVoiceResult {
   folder: string;
 }
 
+/** What "Reload in game" did (src/main/game-chat.ts). */
+export interface ReloadInGameResult {
+  /**
+   * sent: /reloaditemfilter went to the game's chat. not-running: no game
+   * window (the game reads the filter when it starts). no-focus: Windows kept
+   * another window in front. chat-key: chat is not on Enter in the game's
+   * keys, so nothing was typed. busy: the last reload is still going.
+   * failed: the helper that brings the game to the front did not run.
+   */
+  outcome: 'sent' | 'not-running' | 'no-focus' | 'chat-key' | 'busy' | 'failed';
+  /** The filter the game is set to use, when it is not the one asked about. */
+  gameFilter?: string;
+  /** The command is on the clipboard, for the player to paste in chat themselves. */
+  copied?: boolean;
+}
+
 // --- Currency tab ----------------------------------------------------------
 
 /** One Currency Exchange item with its price, for the Currency tab. */
@@ -174,4 +192,6 @@ export interface FilterDesignerBridge {
   market(refresh?: boolean): Promise<MarketData>;
   /** Downloads NeverSink's filter into the game's filter folder and returns it. */
   starterFilter(): Promise<LoadedFilter>;
+  /** Brings the game to the front and types /reloaditemfilter in its chat. `fileName` is the open filter. */
+  reloadInGame(fileName: string): Promise<ReloadInGameResult>;
 }

@@ -26,6 +26,7 @@ const bridge: FilterDesignerBridge = {
   installVoice: (pack, scale) => ipcRenderer.invoke(FD_IPC.installVoice, pack, scale),
   market: (refresh) => ipcRenderer.invoke(FD_IPC.market, refresh === true),
   starterFilter: () => ipcRenderer.invoke(FD_IPC.starterFilter),
+  reloadInGame: (fileName) => ipcRenderer.invoke(FD_IPC.reloadInGame, fileName),
 };
 
 contextBridge.exposeInMainWorld('filterDesigner', bridge);

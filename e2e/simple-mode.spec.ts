@@ -196,6 +196,10 @@ test('setup wizard: filter, class, loot level, then save and how to load it in g
   expect(saved()).toContain('# TYPE:     3-STRICT');
   expect(saved()).toMatch(/# BUILD: +class=Shadow;/);
   expect(saved()).toContain('$type->chase $tier->warmongerbow Warmonger Bow');
+  // Reload in game: e2e runs only note which filter asked, they never type into a real window.
+  await wiz.locator('.s-reload').click();
+  await expect(page.locator('#status')).toHaveText('Reloaded the filter in game.');
+  expect(await app.evaluate(() => (globalThis as any).__poe2pc.filterReloads())).toEqual(['My filter.filter']);
 
   // Back steps back; Done closes it and remembers.
   await page.locator('#s-wiz-back').click();

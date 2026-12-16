@@ -21,6 +21,7 @@ import {
   type FilterDocument,
   type GearKind,
 } from '../../core/filter';
+import { RELOAD_FILTER_COMMAND } from '../../core/game-chat';
 import { h } from './preview';
 
 /**
@@ -34,11 +35,13 @@ export interface BuildViewContext {
   /** Runs a change as one undo step and redraws. */
   edit(change: (doc: FilterDocument) => void): void;
   save(): Promise<void>;
+  /** Saves if needed and types /reloaditemfilter in the game's chat. */
+  reloadInGame(): Promise<void>;
   status(message: string, warn?: boolean): void;
 }
 
 const AUTOSAVE_KEY = 'fd.buildAutosave';
-export const RELOAD_COMMAND = '/reloaditemfilter';
+export const RELOAD_COMMAND = RELOAD_FILTER_COMMAND;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -149,20 +152,15 @@ function strictnessCard(ctx: BuildViewContext): HTMLElement {
     localStorage.setItem(AUTOSAVE_KEY, (save as HTMLInputElement).checked ? '1' : '0');
     if ((save as HTMLInputElement).checked) void ctx.save();
   });
-  const copy = h(
+  const reload = h(
     'button',
     {
       class: 'btn ghost small',
-      id: 'bx-copy-reload',
-      title: 'Copy it, then in game: Enter, Ctrl+V, Enter',
-      onclick: () => {
-        void navigator.clipboard.writeText(RELOAD_COMMAND).then(
-          () => ctx.status(`Copied ${RELOAD_COMMAND}. In game: Enter, Ctrl+V, Enter.`),
-          () => ctx.status(`Type ${RELOAD_COMMAND} in game chat to reload the filter.`),
-        );
-      },
+      id: 'bx-reload',
+      title: `Brings the game to the front and types ${RELOAD_COMMAND} in its chat`,
+      onclick: () => void ctx.reloadInGame(),
     },
-    `Copy ${RELOAD_COMMAND}`,
+    'Reload in game',
   );
 
   return h(
@@ -177,8 +175,8 @@ function strictnessCard(ctx: BuildViewContext): HTMLElement {
       'div',
       { class: 'bx-row' },
       h('label', { class: 'bx-check' }, save, ' Save as I slide'),
-      h('span', { class: 'muted' }, 'then reload in game:'),
-      copy,
+      h('span', { class: 'muted' }, 'then'),
+      reload,
     ),
   );
 }

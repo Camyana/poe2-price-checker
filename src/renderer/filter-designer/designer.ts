@@ -98,6 +98,7 @@ import type {
   FilterDesignerBridge,
   FilterListing,
   LoadedFilter,
+  ReloadInGameResult,
   TtsSettings,
 } from '../../shared/filter-designer-ipc';
 import * as preview from './preview';
@@ -298,19 +299,60 @@ async function save(): Promise<boolean> {
     state.diskText = out.text;
     renderAll({ inspector: false });
     if (state.mode === 'simple') {
-      status(`Saved. In game: ${RELOAD_COMMAND}`);
+      status('Saved. Reload in game to see it there.');
       return true;
     }
     status(
       `Saved ${state.file.name}.` +
         (out.rules ? ` ${items(out.items)} say their name (${out.rules} spoken rules).` : '') +
         (result.backup ? ` The original is kept as ${basename(result.backup)}.` : '') +
-        ` In game, type ${RELOAD_COMMAND} to load it.`,
+        ' Reload in game to see it there.',
     );
     return true;
   } catch (err) {
     status(`Could not save: ${(err as Error).message}`, true);
     return false;
+  }
+}
+
+/**
+ * "Reload in game": saves first if anything changed, then the app brings the
+ * game to the front and types /reloaditemfilter in its chat (main/game-chat.ts).
+ */
+async function reloadInGame(): Promise<void> {
+  if (!state.doc || !state.file) return;
+  if (fileDirty() && !(await save())) return;
+  const file = state.file.name;
+  status('Reloading the filter in game…');
+  let result: ReloadInGameResult;
+  try {
+    result = await api.reloadInGame(file);
+  } catch {
+    result = { outcome: 'failed' };
+  }
+  const [message, warn] = reloadStatus(result, file);
+  status(message, warn);
+}
+
+/** The status line after "Reload in game", and whether it is a warning. */
+function reloadStatus(result: ReloadInGameResult, file: string): [string, boolean] {
+  const type = result.copied ? `${RELOAD_COMMAND} is copied: in game press Enter, Ctrl+V, Enter.` : `Type ${RELOAD_COMMAND} in game chat.`;
+  const other = result.gameFilter
+    ? ` The game is set to ${result.gameFilter.replace(/\.filter$/i, '')}, though: pick ${file.replace(/\.filter$/i, '')} under Options > Game > Item Filter.`
+    : '';
+  switch (result.outcome) {
+    case 'sent':
+      return [`Reloaded the filter in game.${other}`, !!other];
+    case 'not-running':
+      return [`Saved. Path of Exile 2 isn't running; it loads the filter when it starts.${other}`, !!other];
+    case 'busy':
+      return ['Still reloading the filter in game…', false];
+    case 'chat-key':
+      return [`Chat isn't on Enter in your game keys, so nothing was typed. ${type.replace('press Enter', 'open chat')}${other}`, true];
+    case 'no-focus':
+      return [`Path of Exile 2 didn't come to the front. ${type}${other}`, true];
+    default:
+      return [`Could not reach the game. ${type}${other}`, true];
   }
 }
 
@@ -906,6 +948,7 @@ function renderHeader(): void {
   $<HTMLButtonElement>('save').disabled = !dirty;
   renderModeControls(dirty);
   $<HTMLButtonElement>('save-as').disabled = !state.doc;
+  $<HTMLButtonElement>('reload-game').disabled = !state.doc;
   document.title = state.file ? `${dirty ? '• ' : ''}${state.file.name} - Loot Filter Designer` : 'Loot Filter Designer';
   renderTtsControl();
 }
@@ -993,6 +1036,7 @@ function renderModeControls(dirty: boolean): void {
   $('undo').replaceChildren(uiIcon('undo', 16), h('span', { class: 'btn-text' }, 'Undo'));
   $('redo').replaceChildren(uiIcon('redo', 16), h('span', { class: 'btn-text' }, 'Redo'));
   $('save-as').replaceChildren(uiIcon('saveAs', 16), h('span', { class: 'btn-text' }, 'Save as…'));
+  $('reload-game').replaceChildren(uiIcon('refresh', 16), h('span', { class: 'btn-text' }, 'Reload in game'));
   const pill = $('file-pill');
   pill.replaceChildren(uiIcon('file', 16), h('span', {}, state.file ? state.file.name.replace(/\.filter$/i, '') : 'No filter'));
   if (!simple) pill.append(uiIcon('chevronDown', 14));
@@ -1342,7 +1386,7 @@ function renderTiers(): void {
     return;
   }
   if (state.view === 'build') {
-    renderBuildView(main, { doc: state.doc, edit: (change) => edit(change), save: async () => void (await save()), status });
+    renderBuildView(main, { doc: state.doc, edit: (change) => edit(change), save: async () => void (await save()), reloadInGame, status });
     return;
   }
   if (state.view === 'currency') {
@@ -2326,6 +2370,7 @@ const simpleHost: SimpleHost = {
   dirty: fileDirty,
   edit: (change, key) => edit(change, key),
   save,
+  reloadInGame,
   status,
   openPath,
   openDialog: openFromDialog,
@@ -2429,7 +2474,7 @@ function renderInspector(): void {
   const block = selectedBlock();
   if (block) panel.append(styleSection(block));
   else if (!state.item) {
-    panel.append(h('div', { class: 'empty' }, state.view === 'build' || state.view === 'chase' ? 'Every change here is one undo step (Ctrl+Z). Save writes the filter; then type /reloaditemfilter in game.' : state.view === 'parent' ? 'The Whole tier panel changes every rule at once. Pick one rule to fine-tune just that one.' : 'Select a tier to edit its style, or search for an item to see where it lands.'));
+    panel.append(h('div', { class: 'empty' }, state.view === 'build' || state.view === 'chase' ? 'Every change here is one undo step (Ctrl+Z). Save writes the filter; Reload in game loads it there.' : state.view === 'parent' ? 'The Whole tier panel changes every rule at once. Pick one rule to fine-tune just that one.' : 'Select a tier to edit its style, or search for an item to see where it lands.'));
   }
 }
 
@@ -2868,6 +2913,7 @@ async function init(): Promise<void> {
   $('redo').addEventListener('click', redo);
   $('save').addEventListener('click', () => void save());
   $('save-as').addEventListener('click', () => void saveAs());
+  $('reload-game').addEventListener('click', () => void reloadInGame());
   $('search').addEventListener('input', renderSearch);
   $('tts-toggle').addEventListener('change', (e) => void toggleTts((e.target as HTMLInputElement).checked));
   $('tts-voice').addEventListener('change', (e) => void setVoice((e.target as HTMLSelectElement).value));

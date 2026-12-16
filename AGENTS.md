@@ -72,7 +72,8 @@ src/
 test/         Vitest unit tests, fixtures in test/fixtures/ (item text, filters, trade responses).
 e2e/          Playwright tests that drive the built app, plus mock servers.
 scripts/      Build, dev launcher, data generators, installer and release helpers (.mjs).
-assets/       Icon, and PowerShell helpers: ocr.ps1 (Windows OCR), foreground.ps1 (focused window).
+assets/       Icon, and PowerShell helpers: ocr.ps1 (Windows OCR), foreground.ps1 (focused window),
+              focus-game.ps1 (brings the game to the front).
 build/        installer.nsh (NSIS additions for the voice pack page).
 ```
 
@@ -119,6 +120,7 @@ one shared `RateLimiter` (`core/trade/rate-limiter.ts`), created once in
 | Mod tier checker (F6) | `tier-checker.ts` | `mods/tier-check.ts`, `mods/mod-db.ts`, `mods/mod-data.json` | `renderer/tiers/` | `test/tiers.test.ts`, `e2e/tiers.spec.ts` |
 | Screen check: reveal tiers and reward prices (Ctrl+Q, F7) | `reveal-overlay.ts`, `windows-ocr.ts` (+ `assets/ocr.ps1`) | `mods/reveal.ts`, `pricing/reward-rows.ts` (rows, exchange prices), `pricing/reward-trade.ts` (gem rows via trade search) | `renderer/reveal/` | `test/reveal`, `reward-rows`, `reward-trade`, `e2e/reveal.spec.ts`, `rewards.spec.ts` |
 | Loot filter designer (Ctrl+Shift+F) | `filter-designer.ts`, `game-sounds.ts`, `designer-market.ts` | `filter/` (parse, tiers, styles, strictness, build, chase bases, voices) | `renderer/filter-designer/` | `test/filter`, `parent-tiers`, `build-strictness`, `chase-bases`, `currency-tiers`..., `e2e/filter-designer.spec.ts`, `simple-mode.spec.ts`... |
+| Reload in game (designer button: types `/reloaditemfilter` in chat) | `game-chat.ts` (+ `assets/focus-game.ps1`), `game-keys.ts` | `game-chat.ts`, `game-keys.ts` (chat key, picked filter) | `renderer/filter-designer/` | `test/game-chat.test.ts`, `game-keys.test.ts` |
 | Campaign guide (Ctrl+Shift+G) | `campaign-guide.ts`, `client-log.ts`, `log-tailer.ts` | `guide/campaign.ts` (route), `guide/engine.ts`, `guide/log-parser.ts` | `renderer/guide/` | `test/guide.test.ts`, `e2e/guide.spec.ts` |
 | Money making guides (Ctrl+O) | `money-guides.ts` | `farming/` (`guides.ts` is the content) | `renderer/money-guides/` | `test/farming.test.ts` |
 | My sales (tray menu) | `sales-tracker.ts` | `sales/` | `renderer/sales/` | `test/sales.test.ts` |
@@ -261,6 +263,10 @@ edit them by hand, re-run the script:
   OS goes through IPC to main.
 - Global hotkeys swallow the key before any window sees it (that's why Ctrl+O
   asks the overlay first in `applyConfig`).
+- To type into the game's chat, use `sendChatCommand` (`src/main/game-chat.ts`):
+  it focuses the game, then Enter, Ctrl+A, Ctrl+V, Enter. Never send letters
+  one by one: if chat didn't open, the game reads them as skills and movement.
+  e2e runs never send these keys (`filterReloads` test hook instead).
 - Test hooks exist only with `POE2PC_E2E=1`; don't add test-only behaviour
   that runs without it.
 - `app.isPackaged` is true for a copy run from source too: `npm start` and the
