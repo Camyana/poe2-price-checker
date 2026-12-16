@@ -374,8 +374,14 @@ body:not(.mode-simple) .simple-only { display: none !important; }
 .s-sound-row .tier-letter { width: 28px; height: 28px; font-size: 15px; border-radius: 7px; }
 .s-sound-look { min-width: 0; }
 .s-sound-look .item-label { max-width: 100%; }
-.s-sound-say { color: var(--muted); }
-.s-sound-say.on { color: var(--gold); border-color: var(--gold-line); }
+/* TTS: whether the tier says item names (shown while names are on). */
+.s-sound-tts {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; cursor: pointer; user-select: none;
+  border: 1px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.04em;
+}
+.s-sound-tts input { margin: 0; accent-color: var(--gold); cursor: pointer; }
+.s-sound-tts.on { color: var(--gold); border-color: var(--gold-line); background: var(--gold-soft); }
+.s-sound-tts:hover { color: var(--text); }
 
 /* Voice: spoken names switch, voice cards, tiers that speak ------------------ */
 .s-voices { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
@@ -402,7 +408,12 @@ body:not(.mode-simple) .simple-only { display: none !important; }
 /* A card's title on the left, the preview volume on the right. */
 .s-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .s-card-head .s-sub { margin: 0; }
-.s-voice-step-foot { justify-content: flex-end; }
+.s-voice-step-foot { justify-content: space-between; }
+.s-voice-step-foot > .preview-volume { margin-left: auto; }
+/* Sample or Full, beside the volume: each half shows how many items it names here. */
+.s-card-tools { display: flex; align-items: center; gap: 14px; }
+.s-scale-n { margin-left: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.s-seg-btn.active .s-scale-n { color: inherit; opacity: 0.75; }
 .s-voice-step { gap: 14px; }
 .s-voice-step > .s-tts { padding: 12px 16px; border-radius: 12px; background: rgba(0, 0, 0, 0.3); }
 .s-wizard-card[data-step='voice'] .s-voices { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }

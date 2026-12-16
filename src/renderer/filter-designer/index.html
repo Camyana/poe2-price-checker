@@ -32,13 +32,14 @@
         <label class="switch"><input type="checkbox" id="tts-toggle" /><span class="slider"></span></label>
         <label for="tts-toggle" class="tts-label">Speak item names</label>
         <select id="tts-voice" class="tts-voice" aria-label="Voice" hidden></select>
+        <div id="tts-scale" class="s-seg s-seg-sm tts-scale" role="group" aria-label="Clips: Sample or Full" hidden></div>
         <span id="tts-count" class="tts-count"></span>
       </div>
       <div class="edit-controls">
         <button id="undo" class="btn ghost" title="Undo (Ctrl+Z)">Undo</button>
         <button id="redo" class="btn ghost advanced-only" title="Redo (Ctrl+Y)">Redo</button>
         <span id="dirty" class="dirty advanced-only"></span>
-        <button id="save-as" class="btn ghost advanced-only">Save as…</button>
+        <button id="save-as" class="btn ghost advanced-only" title="Save a copy under a new name">Save as…</button>
         <button id="save" class="btn primary" title="Save (Ctrl+S)">Save</button>
         <span id="preview-volume-slot"></span>
         <button id="mode-toggle" class="btn ghost mode-toggle"></button>

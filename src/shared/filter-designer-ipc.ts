@@ -4,7 +4,7 @@
  * A new call touches all four files ("Add an IPC call" in AGENTS.md).
  */
 import type { CatalogItem } from '../core/filter/catalog';
-import type { VoicePackInfo } from '../core/filter/voices';
+import type { VoicePackInfo, VoiceScale } from '../core/filter/voices';
 
 /** IPC channels of the loot filter designer window (all invoke/handle). */
 export const FD_IPC = {
@@ -83,6 +83,10 @@ export interface TtsSettings {
   voice?: string;
   /** Voices picked for one filter, by filter file name. */
   voiceFor?: Record<string, string>;
+  /** How much of a pack every filter speaks ("sample" or "full"), unless set for one below. Missing: full. */
+  scale?: VoiceScale;
+  /** Scales picked for one filter, by filter file name. */
+  scaleFor?: Record<string, VoiceScale>;
 }
 
 /** The voice packs the app ships (see core/filter/voices.ts). */
@@ -157,7 +161,8 @@ export interface FilterDesignerBridge {
   /** Reads one clip of a pack, for a preview. */
   voiceClip(pack: string, file: string): Promise<Uint8Array>;
   /** Copies a pack into the game's filter folder (only missing or changed files; never deletes). */
-  installVoice(pack: string): Promise<InstallVoiceResult>;
+  /** With scale "sample", only the pack's sample clips (and reactions) are copied. */
+  installVoice(pack: string, scale?: VoiceScale): Promise<InstallVoiceResult>;
   /** Currency Exchange prices (cached for a few minutes unless `refresh`). */
   market(refresh?: boolean): Promise<MarketData>;
   /** Downloads NeverSink's filter into the game's filter folder and returns it. */

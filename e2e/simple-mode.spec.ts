@@ -58,13 +58,13 @@ function tone(ms = 120, hz = 440): Buffer {
 function makeVoices(): string {
   const dir = mkdtempSync(join(tmpdir(), 'poe2pc-voices-'));
   const packs = [
-    { id: 'arena', name: 'Arena Announcer', blurb: 'Booming arena callouts.', files: ['Divine Orb.wav', 'Mirror of Kalandra.wav', '_Woah Jackpot.wav'] },
+    { id: 'arena', name: 'Arena Announcer', blurb: 'Booming arena callouts.', files: ['Divine Orb.wav', 'Mirror of Kalandra.wav', '_Woah Jackpot.wav'], sample: ['Divine Orb.wav', '_Woah Jackpot.wav'] },
     { id: 'shipai', name: 'Ship AI', blurb: 'Calm starship computer.', files: ['Divine Orb.wav', '_Woah Jackpot.wav'] },
-  ];
+  ] as { id: string; name: string; blurb: string; files: string[]; sample?: string[] }[];
   packs.forEach((p, order) => {
     mkdirSync(join(dir, p.id));
     for (const f of [...p.files, 'preview-intro.wav']) writeFileSync(join(dir, p.id, f), tone());
-    const meta = { id: p.id, name: p.name, blurb: p.blurb, order, preview: { intro: 'preview-intro.wav', item: 'Divine Orb.wav' } };
+    const meta = { id: p.id, name: p.name, blurb: p.blurb, order, preview: { intro: 'preview-intro.wav', item: 'Divine Orb.wav' }, ...(p.sample ? { sample: p.sample } : {}) };
     writeFileSync(join(dir, p.id, 'pack.json'), JSON.stringify(meta));
   });
   return dir;
@@ -552,6 +552,15 @@ test('setup: a Voice step switches spoken names on and picks the voice for every
   await expect(wiz.locator('.s-voice-card[data-voice="arena"] .s-voice-count')).toHaveText('Names 2 items');
   await expect(wiz.locator('.s-voice-card[data-voice="shipai"] .s-voice-count')).toHaveText('Names 1 item');
 
+  // Sample or Full: Full by default; Sample names only the pack's sample here.
+  const scale = wiz.locator('#s-wiz-voice-scale');
+  await expect(scale.locator('.s-seg-btn.active')).toHaveAttribute('data-scale', 'full');
+  await expect(scale.locator('[data-scale="sample"] .s-scale-n')).toHaveText('1');
+  await expect(scale.locator('[data-scale="full"] .s-scale-n')).toHaveText('2');
+  await scale.locator('[data-scale="sample"]').click();
+  await expect(scale.locator('.s-seg-btn.active')).toHaveAttribute('data-scale', 'sample');
+  await expect(wiz.locator('.s-voice-card[data-voice="arena"] .s-voice-count')).toHaveText('Names 1 item');
+
   // A preview plays without picking the voice.
   await wiz.locator('.s-voice-card[data-voice="shipai"] .s-voice-intro').click();
   await expect(wiz.locator('.s-voice-card.active')).toHaveAttribute('data-voice', 'arena');
@@ -560,6 +569,8 @@ test('setup: a Voice step switches spoken names on and picks the voice for every
   await wiz.locator('.s-voice-card[data-voice="shipai"]').click();
   await expect(wiz.locator('.s-voice-card.active')).toHaveAttribute('data-voice', 'shipai');
   await expect(wiz.locator('#s-wiz-voice-on-state')).toHaveText('1 item · Ship AI');
+  // Ship AI has no sample: nothing to choose.
+  await expect(scale).toHaveCount(0);
 
   // Saving copies the pack into the game folder and the spoken rule plays it from there.
   await page.locator('#s-wiz-next').click();
@@ -576,6 +587,79 @@ test('setup: a Voice step switches spoken names on and picks the voice for every
   const settings = JSON.parse(readFileSync(join(userData, 'filter-designer', 'tts-settings.json'), 'utf8'));
   expect(settings.voice).toBe('shipai');
   expect(settings.voiceFor).toBeUndefined();
+  expect(settings.scale).toBe('sample');
+  expect(settings.scaleFor).toBeUndefined();
+});
+
+test('voice scale: Sample speaks only the sample, Full every clip, the same in Advanced; TTS boxes per tier on the Sounds page', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await openSimple(join(fixtures, 'currency-tiers.filter'), makeVoices());
+  await page.locator('.s-rail-btn[data-page="voice"]').click();
+  const scale = page.locator('#s-voice-scale');
+  await expect(scale.locator('.s-seg-btn.active')).toHaveAttribute('data-scale', 'full');
+  await expect(page.locator('#s-voice-on-state')).toHaveText('2 items · Arena Announcer');
+
+  // Sample for this filter: Mirror of Kalandra goes quiet, Divine Orb still speaks.
+  await scale.locator('[data-scale="sample"]').click();
+  await expect(scale.locator('.s-seg-btn.active')).toHaveAttribute('data-scale', 'sample');
+  await expect(page.locator('#s-voice-on-state')).toHaveText('1 item · Arena Announcer');
+  await expect(page.locator('.s-voice-card[data-voice="arena"] .s-voice-count')).toHaveText('Names 1 item');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  expect(saved()).toContain('CustomAlertSound "voices/arena/Divine Orb.wav" 300');
+  expect(saved()).not.toContain('Mirror of Kalandra.wav');
+  // Only the sample (and its reaction) is copied into the game folder.
+  expect(existsSync(join(filterDir, 'voices', 'arena', 'Divine Orb.wav'))).toBe(true);
+  expect(existsSync(join(filterDir, 'voices', 'arena', '_Woah Jackpot.wav'))).toBe(true);
+  expect(existsSync(join(filterDir, 'voices', 'arena', 'Mirror of Kalandra.wav'))).toBe(false);
+  let settings = JSON.parse(readFileSync(join(userData, 'filter-designer', 'tts-settings.json'), 'utf8'));
+  expect(settings.scaleFor).toEqual({ 'My filter.filter': 'sample' });
+  expect(settings.scale).toBeUndefined();
+
+  // Advanced shows the same scale beside the voice; Full there brings every clip back.
+  await page.locator('#mode-toggle').click();
+  const top = page.locator('#tts-scale');
+  await expect(top).toBeVisible();
+  await expect(top.locator('.s-seg-btn.active')).toHaveAttribute('data-scale', 'sample');
+  await expect(page.locator('#tts-count')).toHaveText('1 item');
+  await top.locator('[data-scale="full"]').click();
+  await expect(top.locator('.s-seg-btn.active')).toHaveAttribute('data-scale', 'full');
+  await expect(page.locator('#tts-count')).toHaveText('2 items');
+  await page.locator('#save').click();
+  await expect.poll(() => saved()).toContain('CustomAlertSound "voices/arena/Mirror of Kalandra.wav" 300');
+  // A voice with no sample has no scale to pick.
+  await page.locator('#tts-voice').selectOption('shipai');
+  await expect(top).toBeHidden();
+  await page.locator('#tts-voice').selectOption('arena');
+  await expect(top).toBeVisible();
+
+  // Back in Simple: Full on the Voice page too.
+  await page.locator('#mode-toggle').click();
+  await expect(scale.locator('.s-seg-btn.active')).toHaveAttribute('data-scale', 'full');
+  settings = JSON.parse(readFileSync(join(userData, 'filter-designer', 'tts-settings.json'), 'utf8'));
+  expect(settings.scaleFor).toEqual({ 'My filter.filter': 'full' });
+
+  // Sounds page: a TTS box per tier, the same setting as the Voice page's tier chips.
+  await page.locator('.s-rail-btn[data-page="sounds"]').click();
+  const boxS = page.locator('.s-sound-tts[data-tier="s"] input');
+  await expect(page.locator('.s-sound-tts')).not.toHaveCount(0);
+  await expect(boxS).toBeChecked();
+  await boxS.uncheck();
+  await expect(boxS).not.toBeChecked();
+  await expect(page.locator('.s-sound-tts[data-tier="s"]')).not.toHaveClass(/\bon\b/);
+  await page.locator('.s-rail-btn[data-page="voice"]').click();
+  await expect(page.locator('.s-voice-tier[data-tier="s"]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#s-voice-on-state')).toHaveText('0 items · Arena Announcer');
+  await page.locator('.s-voice-tier[data-tier="s"]').click();
+  await page.locator('.s-rail-btn[data-page="sounds"]').click();
+  await expect(boxS).toBeChecked();
+
+  // Names off: no TTS boxes, and no scale on the Voice page.
+  await page.locator('label.switch:has(#s-tts)').click();
+  await expect(page.locator('#s-tts')).not.toBeChecked();
+  await expect(page.locator('.s-sound-tts')).toHaveCount(0);
+  await page.locator('.s-rail-btn[data-page="voice"]').click();
+  await expect(scale).toHaveCount(0);
 });
 
 test('voice page: names on and off, a voice for this filter, tiers that speak, and the same voice in Advanced', async () => {
@@ -657,7 +741,8 @@ test('preview volume: one slider for every preview, applied to what is playing, 
   await expect(page.locator('#s-sounds-volume')).toHaveValue('45');
   await page.locator('.s-sound-play:not([disabled])').first().click();
   await expect.poll(() => page.evaluate(() => (window as any).__designerPreview.lastPlayed?.source)).toBe('chime');
-  expect(await gain()).toBeCloseTo(0.45, 3);
+  // The gain moves on the audio thread: wait for it rather than read it once.
+  await expect.poll(gain).toBeCloseTo(0.45, 3);
 
   // Remembered: after a reload the slider and the next preview are still at 45%.
   await page.reload();
@@ -674,11 +759,19 @@ test('voice screenshots: the Voice page and the wizard step', async () => {
   await expect(page.locator('#s-wizard')).toBeVisible();
   for (let i = 0; i < 8 && (await page.locator('.s-wizard-title').textContent()) !== 'Pick a voice'; i++) await page.locator('#s-wiz-next').click();
   await expect(page.locator('.s-wizard-title')).toHaveText('Pick a voice');
+  // A pack, so Sample or Full shows (the filter folder's own clips have no sample).
+  if (!(await page.locator('#s-wiz-voice-scale').count())) await page.locator('#s-wizard .s-voice-card:not([data-voice="original"])').first().click();
+  await expect(page.locator('#s-wiz-voice-scale')).toBeVisible();
   await shot(page, 'voice-wizard-step');
   await page.locator('#s-wiz-close').click();
   await page.locator('.s-rail-btn[data-page="voice"]').click();
   await expect(page.locator('.s-voice-card').first()).toBeVisible();
+  await expect(page.locator('#s-voice-scale')).toBeVisible();
   await shot(page, 'voice-page');
+  await page.locator('.s-rail-btn[data-page="sounds"]').click();
+  await expect(page.locator('.s-sound-row').first()).toBeVisible();
+  await shot(page, 'voice-sounds-page');
+  await page.locator('.s-rail-btn[data-page="voice"]').click();
   await page.locator('.topbar').screenshot({ path: join(shots, 'voice-topbar.png') });
   await page.locator('#mode-toggle').click();
   await expect(page.locator('#tts-voice')).toBeVisible();

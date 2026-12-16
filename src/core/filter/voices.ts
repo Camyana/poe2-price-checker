@@ -29,6 +29,31 @@ export interface VoicePackInfo {
   files: string[];
   /** Clips to play on the voice card: an intro line and an item. */
   preview: { intro?: string; item?: string };
+  /**
+   * The pack's sample: a few clips (pack.json "sample", only files it has)
+   * for players who want just the big drops named. Missing: no sample.
+   */
+  sample?: string[];
+}
+
+/** How much of a pack speaks: its sample clips only, or every clip. */
+export type VoiceScale = 'sample' | 'full';
+
+export const VOICE_SCALES: readonly VoiceScale[] = ['sample', 'full'];
+
+export function isVoiceScale(v: unknown): v is VoiceScale {
+  return v === 'sample' || v === 'full';
+}
+
+/**
+ * The clips a voice speaks at `scale`: with "sample" and a sample list, only
+ * those clips and the reactions (so the jackpot lines keep working);
+ * otherwise every clip.
+ */
+export function scaledFiles(files: readonly string[], sample: readonly string[] | undefined, scale: VoiceScale): string[] {
+  if (scale !== 'sample' || !sample?.length) return [...files];
+  const keep = new Set(sample);
+  return files.filter((f) => keep.has(f) || isReactionClip(f));
 }
 
 /** Pack ids are folder names: lower-case letters, digits and dashes. */

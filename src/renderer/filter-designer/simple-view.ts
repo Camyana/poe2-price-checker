@@ -62,6 +62,7 @@ import {
   type TtsStatus,
   type ValueList,
 } from '../../core/filter';
+import type { VoiceScale } from '../../core/filter/voices';
 import type { FilterListing, LoadedFilter, MarketData } from '../../shared/filter-designer-ipc';
 import { RELOAD_COMMAND } from './build-view';
 import {
@@ -113,6 +114,12 @@ export interface SimpleTts {
   voice(): string;
   /** Picks a voice for this filter, or (`everywhere`) the default for every filter; switches names on. */
   setVoice(id: string, everywhere?: boolean): Promise<void>;
+  /** Sample (the voice's showcase clips) or Full (every clip), for the open filter. */
+  scale(): VoiceScale;
+  /** Items the voice names here at each scale; undefined when the voice has no sample (the filter folder's own). */
+  scaleCounts(): Record<VoiceScale, number> | undefined;
+  /** Picks the scale for this filter, or (`everywhere`) the default for every filter. */
+  setScale(scale: VoiceScale, everywhere?: boolean): Promise<void>;
 }
 
 /** What simple mode needs from the designer. */
@@ -1352,20 +1359,22 @@ function soundRow(host: SimpleHost, group: ParentTierGroup): HTMLElement {
     icon('play', 16),
   );
 
+  // While names are on: whether this tier says them (the Voice page's tier chips, as a checkbox).
   const tts = host.tts;
   const speak = tts.available() && tts.on()
     ? (() => {
         const on = tts.tierOn(group.key);
+        const box = h('input', { type: 'checkbox', checked: on, 'data-tier': group.key, 'aria-label': `${group.label}: say item names` });
+        box.addEventListener('change', () => void tts.setTierOn(group.key, box.checked));
         return h(
-          'button',
+          'label',
           {
-            class: `btn icon s-sound-say${on ? ' on' : ''}`,
+            class: `s-sound-tts${on ? ' on' : ''}`,
             'data-tier': group.key,
-            'aria-pressed': on ? 'true' : 'false',
-            title: on ? 'Says item names' : 'Names off',
-            onclick: () => void tts.setTierOn(group.key, !on),
+            title: on ? `${group.label} items with a clip say their name` : `${group.label} keeps its sound`,
           },
-          icon(on ? 'sound' : 'mute', 16),
+          box,
+          'TTS',
         );
       })()
     : null;
@@ -1391,7 +1400,15 @@ function voicePage(host: SimpleHost): HTMLElement {
     'div',
     { class: 's-stack s-voice-page' },
     card(speakSwitch(host, 's-voice-on')),
-    card(h('div', { class: 's-card-head' }, h('div', { class: 's-sub' }, 'Voices'), previewVolumeControl('s-voice-volume')), voiceGrid(host, false)),
+    card(
+      h(
+        'div',
+        { class: 's-card-head' },
+        h('div', { class: 's-sub' }, 'Voices'),
+        h('div', { class: 's-card-tools' }, scaleControl(host, 's-voice-scale', false), previewVolumeControl('s-voice-volume')),
+      ),
+      voiceGrid(host, false),
+    ),
     voiceTiers(host),
   );
 }
@@ -1413,6 +1430,37 @@ function speakSwitch(host: SimpleHost, id: string): HTMLElement {
       h('div', { class: 's-kicker', id: `${id}-state` }, tts.on() ? `${plural(tts.speaking(), 'item')} · ${name}` : 'Off'),
     ),
     h('label', { class: 'switch big' }, input, h('span', { class: 'slider' })),
+  );
+}
+
+/**
+ * Sample or Full: how much of the voice speaks, with how many items each
+ * names in this filter. Only while names are on, in a voice with a sample.
+ * `everywhere`: the default for every filter (the wizard).
+ */
+function scaleControl(host: SimpleHost, id: string, everywhere: boolean): HTMLElement | null {
+  const tts = host.tts;
+  const counts = tts.on() ? tts.scaleCounts() : undefined;
+  if (!counts) return null;
+  const scale = tts.scale();
+  const option = (s: VoiceScale, label: string, title: string) =>
+    h(
+      'button',
+      {
+        class: `s-seg-btn${s === scale ? ' active' : ''}`,
+        'data-scale': s,
+        'aria-pressed': s === scale ? 'true' : 'false',
+        title: `${title} ${plural(counts[s], 'item')} ${counts[s] === 1 ? 'says its' : 'say their'} name in this filter.`,
+        onclick: () => s !== scale && void tts.setScale(s, everywhere),
+      },
+      label,
+      h('span', { class: 's-scale-n' }, String(counts[s])),
+    );
+  return h(
+    'div',
+    { class: 's-seg s-seg-sm s-voice-scale', id, role: 'group', 'aria-label': 'Clips: Sample or Full' },
+    option('sample', 'Sample', "Sample: only the voice's showcase clips (Divine Orb, Mirror…)."),
+    option('full', 'Full', 'Full: every item the voice has a clip for.'),
   );
 }
 
@@ -1591,7 +1639,7 @@ function wizard(host: SimpleHost): HTMLElement {
         { class: 's-stack s-voice-step' },
         speakSwitch(host, 's-wiz-voice-on'),
         voiceGrid(host, true),
-        h('div', { class: 's-row s-voice-step-foot' }, previewVolumeControl('s-wiz-volume', true)),
+        h('div', { class: 's-row s-voice-step-foot' }, scaleControl(host, 's-wiz-voice-scale', true), previewVolumeControl('s-wiz-volume', true)),
       );
       break;
     case 'play':

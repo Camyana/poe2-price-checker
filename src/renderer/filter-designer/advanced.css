@@ -35,6 +35,13 @@
 .tts-control.unavailable { display: none; }
 .tts-count { min-width: 0; }
 .tts-voice { padding: 2px 6px; font-size: 12px; max-width: 132px; border-radius: 7px; }
+/* Sample or Full: two small segments beside the voice menu. */
+.tts-scale[hidden] { display: none; }
+.tts-scale .s-seg-btn { padding: 2px 8px; font-size: 11px; }
+/* With Sample/Full showing, a 1360px window (the default) runs out of room: Undo, Redo and Save as go to icons. */
+@media (max-width: 1480px) {
+  .mode-advanced .topbar:has(#tts-scale:not([hidden])) .edit-controls .btn-text { display: none; }
+}
 /* With a voice menu the switch's words go (still read out by screen readers): the menu says what it is. */
 .tts-control.has-voices .tts-label {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;

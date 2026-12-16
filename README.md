@@ -182,12 +182,29 @@ into `voices\<pack>\` in the filter folder (only missing or changed files,
 never deleting) and the spoken rules play `voices/<pack>/<clip>`; reaction
 sounds (`_Woah Jackpot.mp3`…) switch to the pack's own where it has them, and
 back to the folder's own when spoken names are off. Packs are folders with a
-`pack.json` (id, name, blurb, order, preview clips) and clips named like the
-filter folder's. They come from `POE2PC_VOICES_DIR`, else the installed app's
+`pack.json` (id, name, blurb, order, preview clips, and optionally `sample`, a
+list of its clip files) and clips named like the filter folder's. They come from `POE2PC_VOICES_DIR`, else the installed app's
 `resources\voices`, else `..\voice-packs\packs` when running from source;
 `npm run voices` (part of `dist:win` and `dist:portable`) copies them into
 `build\voices` for the installer. The path a filter line uses is built in one
 place, `voiceClipPath` in `src/core/filter/voices.ts`.
+
+**Sample or Full.** A pack with a `sample` list can speak just those clips
+(**Sample**: the big drops, such as Divine Orb and Mirror of Kalandra) or every
+clip it has (**Full**, the default). A two-part switch sits next to the preview
+volume on the Voice page, under the cards in the wizard's Voice step, and next
+to the voice menu in Advanced. Each half shows how many items it names in the
+open filter. Like the voice, the wizard sets the default and the other two set
+the open filter; the choice is kept in `tts-settings.json` (`scale`,
+`scaleFor`). The switch shows only while names are on and the voice has a
+sample: "Original" has none. Saving with Sample writes `[SAY]` rules and copies
+clips only for the sample. Reaction sounds work at either setting, and
+switching back to Full brings every rule back. While the switch shows in a
+narrow window, Advanced's Undo, Redo and Save as… become icons.
+
+**Tiers that speak.** While names are on, each tier row on the Sounds page has a
+**TTS** checkbox. It is the same setting as the S, A, B… chips on the Voice
+page: a tier with it unticked keeps its alert sound.
 
 **Preview volume.** One slider sets how loud the designer's previews play
 (alert sounds, spoken names, voice packs), including one already playing: in

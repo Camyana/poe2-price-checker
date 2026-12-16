@@ -5,7 +5,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { catalogFromTradeStatic, type CatalogItem } from '../core/filter/catalog';
 import { filterDisplayName, filterFileName } from '../core/filter/file-names';
 import { isTtsClipFile } from '../core/filter/tts';
-import { isVoiceId, voiceClipPath, type VoicePackInfo } from '../core/filter/voices';
+import { isVoiceId, isVoiceScale, scaledFiles, voiceClipPath, type VoicePackInfo, type VoiceScale } from '../core/filter/voices';
 import type { TradeStaticGroup } from '../core/trade/types';
 import {
   FD_IPC,
@@ -80,7 +80,7 @@ export class FilterDesigner {
     ipcMain.handle(FD_IPC.saveTtsSettings, (_e, settings: TtsSettings) => this.saveTtsSettings(settings));
     ipcMain.handle(FD_IPC.voicePacks, () => this.voicePacks());
     ipcMain.handle(FD_IPC.voiceClip, (_e, pack: string, file: string) => this.voiceClip(pack, file));
-    ipcMain.handle(FD_IPC.installVoice, (_e, pack: string) => this.installVoice(pack));
+    ipcMain.handle(FD_IPC.installVoice, (_e, pack: string, scale?: unknown) => this.installVoice(pack, isVoiceScale(scale) ? scale : 'full'));
     ipcMain.handle(FD_IPC.market, (_e, refresh?: boolean) =>
       this.loadMarket ? this.loadMarket(refresh === true) : { items: [], source: 'none', warning: 'No price source is set up.' },
     );
@@ -283,9 +283,14 @@ export class FilterDesigner {
         for (const [file, voice] of Object.entries(raw.voiceFor)) if (typeof voice === 'string') voiceFor[file] = voice;
       }
       const voice = typeof raw.voice === 'string' ? raw.voice : undefined;
-      return { offFor: strings(raw.offFor), muted: strings(raw.muted), offTiers, ...(voice ? { voice } : {}), voiceFor };
+      const scaleFor: Record<string, VoiceScale> = {};
+      if (raw.scaleFor && typeof raw.scaleFor === 'object' && !Array.isArray(raw.scaleFor)) {
+        for (const [file, scale] of Object.entries(raw.scaleFor)) if (isVoiceScale(scale)) scaleFor[file] = scale;
+      }
+      const scale = isVoiceScale(raw.scale) ? raw.scale : undefined;
+      return { offFor: strings(raw.offFor), muted: strings(raw.muted), offTiers, ...(voice ? { voice } : {}), voiceFor, ...(scale ? { scale } : {}), scaleFor };
     } catch {
-      return { offFor: [], muted: [], offTiers: {}, voiceFor: {} };
+      return { offFor: [], muted: [], offTiers: {}, voiceFor: {}, scaleFor: {} };
     }
   }
 
@@ -298,6 +303,8 @@ export class FilterDesigner {
       offTiers: settings.offTiers ?? {},
       ...(settings.voice ? { voice: settings.voice } : {}),
       ...(settings.voiceFor && Object.keys(settings.voiceFor).length ? { voiceFor: settings.voiceFor } : {}),
+      ...(isVoiceScale(settings.scale) ? { scale: settings.scale } : {}),
+      ...(settings.scaleFor && Object.keys(settings.scaleFor).length ? { scaleFor: settings.scaleFor } : {}),
     };
     await writeFile(path, JSON.stringify(out, null, 2) + '\n', 'utf8');
   }
@@ -319,6 +326,8 @@ export class FilterDesigner {
         const files = all.filter((f) => !isPreviewFile(f)).sort((a, b) => a.localeCompare(b));
         if (!files.length) continue;
         const has = (f: unknown): f is string => typeof f === 'string' && all.includes(f);
+        // The sample: clips the pack has, in its own order; none listed (or none there) means no sample.
+        const sample = Array.isArray(meta.sample) ? [...new Set(meta.sample.filter((f): f is string => typeof f === 'string' && files.includes(f)))] : [];
         packs.push({
           id: meta.id,
           name: meta.name,
@@ -326,6 +335,7 @@ export class FilterDesigner {
           order: typeof meta.order === 'number' ? meta.order : 1000,
           files,
           preview: { intro: has(meta.preview?.intro) ? meta.preview!.intro : undefined, item: has(meta.preview?.item) ? meta.preview!.item : undefined },
+          ...(sample.length ? { sample } : {}),
         });
       } catch (err) {
         log.warn(`Skipping voice pack ${entry.name}`, err);
@@ -351,12 +361,17 @@ export class FilterDesigner {
     return new Uint8Array(await readFile(join(dir, file)));
   }
 
-  /** Copies the pack's clips to where its filter lines point (core voiceClipPath). Never deletes. */
-  private async installVoice(id: string): Promise<InstallVoiceResult> {
+  /**
+   * Copies the pack's clips to where its filter lines point (core
+   * voiceClipPath): all of them, or at scale "sample" its sample and
+   * reactions. Never deletes.
+   */
+  private async installVoice(id: string, scale: VoiceScale): Promise<InstallVoiceResult> {
     const { pack, dir } = await this.pack(id);
     const root = gameFilterFolder();
+    const files = scaledFiles(pack.files, pack.sample, scale);
     let copied = 0;
-    for (const file of pack.files) {
+    for (const file of files) {
       const from = join(dir, file);
       const to = join(root, ...voiceClipPath(id, file).split('/'));
       if (await sameFile(from, to)) continue;
@@ -364,8 +379,8 @@ export class FilterDesigner {
       await copyFile(from, to);
       copied++;
     }
-    if (copied) log.info(`Voice pack ${id}: copied ${copied} of ${pack.files.length} clips into ${root}`);
-    return { copied, total: pack.files.length, folder: dirname(join(root, ...voiceClipPath(id, pack.files[0]!).split('/'))) };
+    if (copied) log.info(`Voice pack ${id}: copied ${copied} of ${files.length} clips into ${root}`);
+    return { copied, total: files.length, folder: dirname(join(root, ...voiceClipPath(id, files[0]!).split('/'))) };
   }
 
   private async catalog(): Promise<CatalogItem[]> {

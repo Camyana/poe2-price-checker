@@ -7,6 +7,7 @@ import {
   isVoiceId,
   ORIGINAL_VOICE,
   parseFilter,
+  scaledFiles,
   serializeFilter,
   useVoiceReactions,
   voiceClipPath,
@@ -117,5 +118,38 @@ describe('reaction sounds in a voice', () => {
 
   it('changes nothing when the voice has no reactions', () => {
     expect(withVoiceReactions(reactions, 'quiet', ['Divine Orb.mp3'])).toBe(reactions);
+  });
+});
+
+describe('Sample or Full', () => {
+  const sample = ['Divine Orb.mp3', '_Woah Jackpot.mp3'];
+
+  it('Full speaks every clip; Sample only the sample and every reaction', () => {
+    expect(scaledFiles(arena, sample, 'full')).toEqual(arena);
+    expect(scaledFiles(arena, sample, 'sample')).toEqual(['Divine Orb.mp3', '_Ooh Valuable.mp3', '_Woah Jackpot.mp3']);
+  });
+
+  it('a voice with no sample speaks every clip at either scale', () => {
+    expect(scaledFiles(arena, undefined, 'sample')).toEqual(arena);
+    expect(scaledFiles(arena, [], 'sample')).toEqual(arena);
+  });
+
+  it('Sample writes [SAY] rules only for the sample\'s items; Full brings the rest back', () => {
+    const known = ['Divine Orb', 'Mirror of Kalandra'];
+    const small = withTts(tiered, voiceClips('arena', scaledFiles(arena, sample, 'sample'), known).clips);
+    expect(small.items).toBe(1);
+    expect(small.text).toContain('CustomAlertSound "voices/arena/Divine Orb.mp3" 300');
+    expect(small.text).not.toContain('Mirror of Kalandra.mp3');
+    const full = withTts(small.text, voiceClips('arena', scaledFiles(arena, sample, 'full'), known).clips);
+    expect(full.items).toBe(2);
+    expect(full.text).toContain('CustomAlertSound "voices/arena/Mirror of Kalandra.mp3" 300');
+  });
+
+  it('keeps every reaction sound in the voice at Sample, as at Full', () => {
+    const small = parseFilter(reactions);
+    const full = parseFilter(reactions);
+    expect(useVoiceReactions(small, 'arena', scaledFiles(arena, sample, 'sample'))).toBe(useVoiceReactions(full, 'arena', arena));
+    expect(serializeFilter(small)).toBe(serializeFilter(full));
+    expect(serializeFilter(small)).toContain('CustomAlertSound "voices/arena/_Woah Jackpot.mp3" 300');
   });
 });

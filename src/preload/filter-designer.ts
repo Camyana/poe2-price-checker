@@ -23,7 +23,7 @@ const bridge: FilterDesignerBridge = {
   saveTtsSettings: (settings) => ipcRenderer.invoke(FD_IPC.saveTtsSettings, settings),
   voicePacks: () => ipcRenderer.invoke(FD_IPC.voicePacks),
   voiceClip: (pack, file) => ipcRenderer.invoke(FD_IPC.voiceClip, pack, file),
-  installVoice: (pack) => ipcRenderer.invoke(FD_IPC.installVoice, pack),
+  installVoice: (pack, scale) => ipcRenderer.invoke(FD_IPC.installVoice, pack, scale),
   market: (refresh) => ipcRenderer.invoke(FD_IPC.market, refresh === true),
   starterFilter: () => ipcRenderer.invoke(FD_IPC.starterFilter),
 };

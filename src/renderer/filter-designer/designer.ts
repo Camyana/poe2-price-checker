@@ -55,10 +55,12 @@ import {
   isTtsClipFile,
   ORIGINAL_VOICE,
   VOICES_FOLDER,
+  scaledFiles,
   voiceClipPath,
   voiceClips,
   withVoiceReactions,
   type VoicePackInfo,
+  type VoiceScale,
   tierLabel,
   tierTag,
   addCustomRule,
@@ -315,6 +317,7 @@ async function saveAs(): Promise<void> {
   const wasOn = ttsOn();
   const wasOffTiers = [...offTiers()].sort();
   const wasVoice = state.tts.settings.voiceFor?.[state.file.name];
+  const wasScale = state.tts.settings.scaleFor?.[state.file.name];
   const text = output().text;
   const suggested = state.file.name.replace(/\.filter$/i, '') + ' (custom).filter';
   if (!(await installVoice())) return;
@@ -331,6 +334,10 @@ async function saveAs(): Promise<void> {
   }
   if (wasVoice) {
     state.tts.settings.voiceFor = { ...(state.tts.settings.voiceFor ?? {}), [state.file.name]: wasVoice };
+    await persistTtsSettings();
+  }
+  if (wasScale) {
+    state.tts.settings.scaleFor = { ...(state.tts.settings.scaleFor ?? {}), [state.file.name]: wasScale };
     await persistTtsSettings();
   }
   await refreshListing();
@@ -378,6 +385,11 @@ async function renameFile(typed: string): Promise<boolean> {
   if (settings.voiceFor && old.name in settings.voiceFor) {
     const { [old.name]: voice, ...rest } = settings.voiceFor;
     settings.voiceFor = { ...rest, [renamed.name]: voice! };
+    moved = true;
+  }
+  if (settings.scaleFor && old.name in settings.scaleFor) {
+    const { [old.name]: scale, ...rest } = settings.scaleFor;
+    settings.scaleFor = { ...rest, [renamed.name]: scale! };
     moved = true;
   }
   if (moved) await persistTtsSettings();
@@ -466,6 +478,8 @@ interface VoiceChoice {
   blurb: string;
   files: string[];
   preview: { intro?: string; item?: string };
+  /** The pack's sample clips (none for the filter folder's own). */
+  sample?: string[];
 }
 
 let choicesCache: { files: string[]; packs: VoicePackInfo[]; choices: VoiceChoice[] } | undefined;
@@ -495,6 +509,7 @@ function voiceChoices(): VoiceChoice[] {
       name: p.name,
       blurb: p.blurb,
       files: p.files,
+      sample: p.sample,
       preview: {
         intro: p.preview.intro ? voiceClipPath(p.id, p.preview.intro) : undefined,
         item: p.preview.item ? voiceClipPath(p.id, p.preview.item) : undefined,
@@ -514,8 +529,45 @@ function currentVoice(): string {
   return choices[0]?.id ?? ORIGINAL_VOICE;
 }
 
-function voiceFiles(id: string): string[] {
-  return voiceChoices().find((v) => v.id === id)?.files ?? [];
+/** The clips voice `id` speaks with in this filter: at the filter's scale, or at `scale`. */
+function voiceFiles(id: string, scale: VoiceScale = currentScale()): string[] {
+  const choice = voiceChoices().find((v) => v.id === id);
+  return choice ? scaledFiles(choice.files, choice.sample, scale) : [];
+}
+
+/** Sample or Full for this filter: its own pick, else the default, else Full. */
+function currentScale(): VoiceScale {
+  const settings = state.tts.settings;
+  return (state.file && settings.scaleFor?.[state.file.name]) || settings.scale || 'full';
+}
+
+/** Whether voice `id` has a sample to choose (the filter folder's own clips have none). */
+function hasSample(id: string): boolean {
+  return !!voiceChoices().find((v) => v.id === id)?.sample?.length;
+}
+
+/**
+ * Picks Sample or Full for the open filter, or (`everywhere`) the default
+ * for every filter, the same way as setVoice.
+ */
+async function setScale(scale: VoiceScale, everywhere = false): Promise<void> {
+  const settings = state.tts.settings;
+  const scaleFor = { ...(settings.scaleFor ?? {}) };
+  const name = state.file?.name;
+  if (everywhere || !name) {
+    settings.scale = scale;
+    if (name) delete scaleFor[name];
+  } else {
+    scaleFor[name] = scale;
+  }
+  settings.scaleFor = scaleFor;
+  await persistTtsSettings();
+  matchTtsClips();
+  renderAll({ inspector: !!state.item });
+  const voice = currentVoice();
+  status(
+    `${voiceName(voice)}, ${scale === 'sample' ? 'Sample' : 'Full'}: ${items(ttsCounts().spoken)} say their name.${fileDirty() ? ' Save to hear it in game.' : ''}`,
+  );
 }
 
 function voiceName(id: string): string {
@@ -551,15 +603,30 @@ let voiceCountCache: { key: string; counts: Map<string, number> } | undefined;
 function voiceItems(id: string): number {
   if (!state.doc) return 0;
   if (id === currentVoice()) return ttsCounts().spoken;
-  const key = `${state.version}#${state.tts.settings.muted.join('|')}#${[...offTiers()].join('')}#${state.catalog.length}#${state.tts.files.length}`;
+  return voiceItemsAt(id, currentScale());
+}
+
+/** How many items would say their name in this filter with voice `id` at `scale`. */
+function voiceItemsAt(id: string, scale: VoiceScale): number {
+  if (!state.doc) return 0;
+  if (id === currentVoice() && scale === currentScale()) return ttsCounts().spoken;
+  const key = `${state.version}#${state.tts.settings.muted.join('|')}#${[...offTiers()].join('')}#${state.catalog.length}#${state.tts.files.length}#${state.tts.packs.length}`;
   if (voiceCountCache?.key !== key) voiceCountCache = { key, counts: new Map() };
-  let n = voiceCountCache.counts.get(id);
+  const at = `${id}#${scale}`;
+  let n = voiceCountCache.counts.get(at);
   if (n === undefined) {
-    const clips = voiceClips(id, voiceFiles(id), state.catalog.map((i) => i.name)).clips;
+    const clips = voiceClips(id, voiceFiles(id, scale), state.catalog.map((i) => i.name)).clips;
     n = planTts(state.doc, clips, new Set(state.tts.settings.muted), { offTiers: offTiers() }).filter((e) => e.status === 'spoken').length;
-    voiceCountCache.counts.set(id, n);
+    voiceCountCache.counts.set(at, n);
   }
   return n;
+}
+
+/** Items the open filter's voice names at Sample and at Full; undefined when the voice has no sample. */
+function scaleCounts(): Record<VoiceScale, number> | undefined {
+  const voice = currentVoice();
+  if (!hasSample(voice)) return undefined;
+  return { sample: voiceItemsAt(voice, 'sample'), full: voiceItemsAt(voice, 'full') };
 }
 
 /** Reads a clip by the path a filter line uses: the filter folder's own, or a pack's. */
@@ -577,7 +644,7 @@ async function installVoice(): Promise<boolean> {
   const voice = currentVoice();
   if (!ttsOn() || voice === ORIGINAL_VOICE) return true;
   try {
-    await api.installVoice(voice);
+    await api.installVoice(voice, currentScale());
     return true;
   } catch (err) {
     status(`Could not copy the ${voiceName(voice)} voice into the game folder: ${(err as Error).message}`, true);
@@ -817,11 +884,46 @@ function renderTtsControl(): void {
   voice.replaceChildren(...choices.map((v) => h('option', { value: v.id, title: v.blurb }, v.name)));
   voice.value = current;
   voice.title = `Voice for ${state.file?.name ?? 'this filter'}`;
+  renderScaleControl(on);
   control.title = !ttsAvailable()
     ? `No sound clips named after items in ${state.tts.folder || 'the filter folder'}. Put clips like "Divine Orb.mp3" there.`
     : on
       ? `${items(counts.spoken)} say their name instead of their tier's alert sound. Saving writes one rule per item. Switch off to keep the tier sounds.`
       : 'Spoken names are off for this filter: items keep their tier sounds.';
+}
+
+/** Sample or Full in the top bar: only while names are on, in a voice that has a sample. */
+function renderScaleControl(on: boolean): void {
+  const box = $('tts-scale');
+  const counts = on && state.doc ? scaleCounts() : undefined;
+  box.hidden = !counts;
+  if (!counts) {
+    box.replaceChildren();
+    return;
+  }
+  const scale = currentScale();
+  box.replaceChildren(
+    ...(['sample', 'full'] as const).map((s) =>
+      h(
+        'button',
+        {
+          class: `s-seg-btn${s === scale ? ' active' : ''}`,
+          'data-scale': s,
+          'aria-pressed': s === scale ? 'true' : 'false',
+          title: scaleTitle(s, counts[s]),
+          onclick: () => s !== currentScale() && void setScale(s),
+        },
+        s === 'sample' ? 'Sample' : 'Full',
+      ),
+    ),
+  );
+}
+
+/** "Sample: the voice's few showcase clips. 4 items say their name in this filter." */
+function scaleTitle(scale: VoiceScale, n: number): string {
+  return scale === 'sample'
+    ? `Sample: only the voice's showcase clips (Divine Orb, Mirror…). ${items(n)} ${n === 1 ? 'says its' : 'say their'} name in this filter.`
+    : `Full: every item the voice has a clip for. ${items(n)} ${n === 1 ? 'says its' : 'say their'} name in this filter.`;
 }
 
 /** The mode switch; in simple mode also the filter pill, and Save/Undo with icons. */
@@ -834,9 +936,10 @@ function renderModeControls(dirty: boolean): void {
   toggle.title = simple ? 'The full editor: every rule, colour and condition' : 'Back to the simple pages';
   // Both modes share the look of the top bar: the filter pill, and buttons with icons.
   $('save').replaceChildren(uiIcon(dirty || !simple ? 'download' : 'check', 16), dirty || !simple ? 'Save' : 'Saved');
-  $('undo').replaceChildren(uiIcon('undo', 16), 'Undo');
-  $('redo').replaceChildren(uiIcon('redo', 16), 'Redo');
-  $('save-as').replaceChildren(uiIcon('saveAs', 16), 'Save as…');
+  // Words in a span: a crowded Advanced bar shows these three as icons (advanced.css).
+  $('undo').replaceChildren(uiIcon('undo', 16), h('span', { class: 'btn-text' }, 'Undo'));
+  $('redo').replaceChildren(uiIcon('redo', 16), h('span', { class: 'btn-text' }, 'Redo'));
+  $('save-as').replaceChildren(uiIcon('saveAs', 16), h('span', { class: 'btn-text' }, 'Save as…'));
   const pill = $('file-pill');
   pill.replaceChildren(uiIcon('file', 16), h('span', {}, state.file ? state.file.name.replace(/\.filter$/i, '') : 'No filter'));
   if (!simple) pill.append(uiIcon('chevronDown', 14));
@@ -2196,6 +2299,9 @@ const simpleHost: SimpleHost = {
     voices: () => voiceChoices().map((v) => ({ ...v, items: voiceItems(v.id) })),
     voice: currentVoice,
     setVoice,
+    scale: currentScale,
+    scaleCounts,
+    setScale,
   },
   currency: { ...currencyHost, rerender: queueSimpleRender },
   advanced: (view) => setMode('advanced', view),
