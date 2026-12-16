@@ -224,10 +224,13 @@ you load from there).
 
 **Change the campaign route.** Edit `src/core/guide/campaign.ts`. Zone names
 must match the game's spelling, because the guide follows `Client.txt`; give
-each step the area `level` the log reports where you know it. Party members'
-level-ups and world map pages also appear in the log, so never key progress
-on character names. The "built-in campaign guide" tests in
-`test/guide.test.ts` check the route.
+each step the area `level` the log reports where you know it, and none where
+it depends on play order (the middle of Act 2, the Act 4 islands). Keep one
+step per zone: a zone visited twice says what to do later with an "After
+...:" line, so coming back to it always finds it. Party members' level-ups
+and world map pages also appear in the log, so never key progress on
+character names. The "built-in campaign guide" tests in `test/guide.test.ts`
+check the route, including a real 1.0 run replayed zone by zone.
 
 **Refresh game data after a patch.** These JSON files are generated; don't
 edit them by hand, re-run the script:

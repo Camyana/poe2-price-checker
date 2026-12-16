@@ -221,19 +221,19 @@ describe('GuideEngine', () => {
     expect(g.view()).toMatchObject({ step: { zone: 'Mawdun Mine' }, onRoute: false });
   });
 
-  it('takes the visit of a repeated zone that comes next, else the closest one behind', () => {
+  it('built-in guide: a hub zone has one step, which you come back to between its side zones', () => {
     const g = new GuideEngine(CAMPAIGN_GUIDE);
     g.enterZone('Cemetery of the Eternals', 7);
-    const first = g.position;
-    g.enterZone('Mausoleum of the Praetor', 8);
-    // Next visit ahead: the one after the Mausoleum.
+    const cemetery = g.position;
+    // The Tomb first this time, then the Mausoleum: the cemetery shows in between.
+    expect(g.enterZone('Tomb of the Consort', 8)).toBe(true);
     expect(g.enterZone('Cemetery of the Eternals', 7)).toBe(true);
-    const second = g.position;
-    expect(second).toBeGreaterThan(first);
-    // From later on, the closest visit behind.
-    g.enterZone('Ogham Farmlands', 12);
+    expect(g.position).toBe(cemetery);
+    expect(g.enterZone('Mausoleum of the Praetor', 9)).toBe(true);
     expect(g.enterZone('Cemetery of the Eternals', 7)).toBe(true);
-    expect(g.position).toBe(second);
+    expect(g.view()).toMatchObject({ step: { zone: 'Cemetery of the Eternals' }, onRoute: true });
+    expect(g.view().objectives.map((l) => l.text)).toContain('Kill Lachlann.');
+    expect(g.enterZone('Hunting Grounds', 10)).toBe(true);
   });
 
   it('a detour back moves it, and the next zone on the route moves it on again', () => {
@@ -245,18 +245,28 @@ describe('GuideEngine', () => {
     expect(g.position).toBe(hunting);
   });
 
-  it('matches side zones by their own area level, even outside their act\'s range', () => {
+  it('matches a side zone by its own area level: the first trial, not the endgame ones', () => {
     const g = new GuideEngine(CAMPAIGN_GUIDE);
-    g.enterZone('Sandswept Marsh', 33);
-    g.enterZone('Ziggurat Encampment', 44);
-    // A level 28 army mission done from Act 3.
-    expect(g.covers('Sacred Temple', 28)).toBe(true);
-    expect(g.enterZone('Sacred Temple', 28)).toBe(true);
-    expect(g.view()).toMatchObject({ actIndex: 2, step: { zone: 'Sacred Temple', optional: true } });
-    // The same name at a very different level is somewhere else.
-    expect(g.covers('Sacred Temple', 70)).toBe(false);
+    g.enterZone("Traitor's Passage", 19);
+    expect(g.covers('Trial of the Sekhemas', 22)).toBe(true);
+    expect(g.enterZone('Trial of the Sekhemas', 22)).toBe(true);
+    expect(g.view()).toMatchObject({ actIndex: 1, step: { zone: 'Trial of the Sekhemas', optional: true } });
+    // The same name at endgame levels is a later trial.
+    expect(g.covers('Trial of the Sekhemas', 65)).toBe(false);
+    expect(g.enterZone('Trial of the Sekhemas', 65)).toBe(false);
     // On with the act.
-    expect(g.enterZone('Jungle Ruins', 34)).toBe(true);
+    expect(g.enterZone('The Halani Gates', 20)).toBe(true);
+  });
+
+  it('matches zones whose area level depends on the order you play them by the act', () => {
+    // Keth was area level 21 in one 1.0 run and 25 in the next.
+    for (const level of [21, 25]) {
+      const g = new GuideEngine(CAMPAIGN_GUIDE);
+      g.enterZone('The Halani Gates', 20);
+      expect(g.enterZone('Keth', level)).toBe(true);
+      expect(g.view().step.zone).toBe('Keth');
+    }
+    expect(new GuideEngine(CAMPAIGN_GUIDE).covers('Keth', 75)).toBe(false);
   });
 
   it('lists the next zones', () => {
@@ -331,16 +341,19 @@ describe('optional content and hover details', () => {
     expect(validateGuide(step({ side: 'not a list' }))).toHaveLength(1);
   });
 
-  it('built-in guide: Clearfell lists the Mud Burrow under Optional, not as the next zone', () => {
+  it('built-in guide: Clearfell lists Beira, the Campsite and the Mud Burrow under Optional', () => {
     const g = new GuideEngine(CAMPAIGN_GUIDE);
     g.enterZone('Clearfell', 2);
     const view = g.view();
+    expect(view.objectives.map((l) => l.text)).toEqual(['Go to The Grelwood.']);
     expect(view.upcoming[0]!.zone).toBe('The Grelwood');
     expect(view.optional.map((l) => l.zone ?? l.text)).toEqual([
-      'The Abandoned Stash at the Mysterious Campsite.',
+      'Kill Beira: +10% Cold Resistance.',
+      'Find the Campsite: a level 1 Skill Gem.',
       'Mud Burrow',
     ]);
-    expect(view.objectives.find((l) => l.text.startsWith('Kill Beira'))?.info).toMatch(/frost shards/);
+    expect(view.optional[0]!.info).toMatch(/frost shards/);
+    expect(view.step.rewards).toEqual(['+10% Cold Resistance (Beira)']);
   });
 });
 
@@ -369,6 +382,53 @@ describe('built-in campaign guide', () => {
     expect(g.view()).toMatchObject({ actIndex: 0, step: { zone: 'Ogham Manor' } });
     g.enterZone('Vastiri Outskirts');
     expect(g.view().actIndex).toBe(1);
+  });
+
+  it('has one step per zone, so coming back to a zone always finds it', () => {
+    const zones = CAMPAIGN_GUIDE.acts.flatMap((act) => act.steps.map((step) => zoneKey(step.zone)));
+    expect(zones.filter((zone, i) => zones.indexOf(zone) !== i)).toEqual([]);
+  });
+
+  it('follows a real 1.0 run zone by zone, area levels and town trips included', () => {
+    // Client.txt, 16 Dec 2026: a new character in the order PoE Overlay II recommends.
+    const run = [
+      'Clearfell Encampment 15', 'Clearfell 2', 'The Grelwood 4', 'The Red Vale 5', 'Clearfell Encampment 15',
+      'The Grelwood 4', 'The Grim Tangle 6', 'Cemetery of the Eternals 7', 'Tomb of the Consort 8',
+      'Cemetery of the Eternals 7', 'Mausoleum of the Praetor 9', 'Cemetery of the Eternals 7', 'Hunting Grounds 10',
+      'Freythorn 11', 'Ogham Farmlands 12', 'Ogham Village 13', 'The Manor Ramparts 14', 'Ogham Manor 15',
+      'Clearfell Encampment 15',
+      'Vastiri Outskirts 16', 'The Ardura Caravan 32', 'Mawdun Quarry 17', 'Mawdun Mine 18', 'The Ardura Caravan 32',
+      "Traitor's Passage 19", 'The Halani Gates 20', 'The Ardura Caravan 32', 'Mastodon Badlands 26',
+      'The Bone Pits 27', 'The Ardura Caravan 32', 'Keth 25', 'The Lost City 24', 'Buried Shrines 25',
+      'The Ardura Caravan 32', 'Valley of the Titans 26', 'The Titan Grotto 27', 'The Ardura Caravan 32', 'Deshar 28',
+      'Path of Mourning 29', 'The Spires of Deshar 30', 'The Ardura Caravan 32', 'Dreadnought 31',
+      'The Ardura Caravan 32',
+      'Sandswept Marsh 33', 'Ziggurat Encampment 44', 'Jungle Ruins 34', 'The Venom Crypts 35', 'Jungle Ruins 34',
+      'Infested Barrens 35', 'Chimeral Wetlands 36', "Jiquani's Machinarium 37", "Jiquani's Sanctum 38",
+      'Ziggurat Encampment 44', 'Jungle Ruins 34', 'The Matlan Waterways 39', 'The Azak Bog 40',
+      'The Matlan Waterways 39', 'Ziggurat Encampment 44', 'The Drowned City 40', 'The Molten Vault 41',
+      'The Drowned City 40', 'Apex of Filth 41', 'Ziggurat Encampment 44', 'Temple of Kopec 42',
+      'Ziggurat Encampment 44', 'Utzaal 43', 'Aggorat 44', 'The Black Chambers 45', 'Ziggurat Encampment 44',
+      'Kingsmarch 53', 'Isle of Kin 46', 'Volcanic Warrens 47', 'Kingsmarch 53', 'Kedge Bay 47', "Journey's End 48",
+      'Kingsmarch 53', 'Abandoned Prison 51',
+    ];
+    const g = new GuideEngine(CAMPAIGN_GUIDE);
+    const towns = new Set(CAMPAIGN_GUIDE.acts.flatMap((a) => a.steps.filter((s) => s.town).map((s) => zoneKey(s.zone))));
+    const visited = new Set<string>();
+    for (const entry of run) {
+      const [, name, level] = /^(.+) (\d+)$/.exec(entry)!;
+      const zone = zoneKey(name!);
+      const before = g.position;
+      g.enterZone(name!, Number(level));
+      if (towns.has(zone) && visited.has(zone)) {
+        // Back in town: the zone you came from stays up, as its last line says what to do here.
+        expect(g.position, entry).toBe(before);
+      } else {
+        expect(zoneKey(g.view().step.zone), entry).toBe(zone);
+      }
+      visited.add(zone);
+    }
+    expect(g.view().actIndex).toBe(3);
   });
 
   it('flags a broken user guide', () => {

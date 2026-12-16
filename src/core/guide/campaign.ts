@@ -1,24 +1,33 @@
-import type { CampaignGuide, GuideObjective, GuideStep } from './types';
+import type { CampaignGuide, GuideObjective } from './types';
 
 /**
- * The built-in campaign route, written for this app, for PoE2 1.0 (released
- * 11 Dec 2026): Acts 1-6, no Interludes.
+ * The built-in campaign route for PoE2 1.0 (released 11 Dec 2026): Acts 1-6,
+ * no Interludes.
  *
- * Acts 1-5 and the start of Act 6 (the town, Corrupted Expanse, Tavakai's
- * and Asala's Dreams) follow a real 1.0 run: zone names, order and area levels
- * are taken from Client.txt. The other Act 6 Dreams and the Beast's zones come
- * from web walkthroughs and have no `level`, so the act's level range is used
- * to match them instead.
+ * Zones, their order, the objectives and the rewards follow the "Recommended"
+ * campaign guide in PoE Overlay II (the version installed on 15 Dec 2026),
+ * which the player levels with. Its side objectives (bosses,
+ * chests, shrines it marks optional) are `side` items here, and its optional
+ * zones are `optional` steps. Its "League Mechanic" rewards are left out: that
+ * app hides them too, as out of date. Hover details on bosses are summarised
+ * from maxroll's boss guides (Acts 1-3), odealo (Act 4) and outputlag.com and
+ * games.gg (end of Act 5 and Act 6), Dec 2026.
  *
- * Hover details and side content are summarised from the 1.0 walkthroughs on
- * pathofexile.gg (11 Dec 2026). Boss tips for Acts 1-3 are from maxroll's
- * boss guides (written for 0.2), for Act 4 from odealo (Dec 2026), and for the
- * end of Act 5 and Act 6 from outputlag.com and games.gg (Dec 2026).
+ * Each zone has exactly one step, as in that guide: zones you pass through
+ * more than once (hubs like the Cemetery of the Eternals, or The Grelwood
+ * before and after The Red Vale) say what to do later with an "After ...:"
+ * line. So coming back to a zone always shows that zone, in whatever order
+ * you play. A town step shows on your first visit only (going back to town
+ * keeps the zone you came from up), so the zone before a town visit says what
+ * to do there.
  *
- * Zone names must match the game's own spelling so the log watcher can
- * follow you; a leading "The" is optional. `level` is the area level the log
- * reports for the zone. The settings folder can hold a campaign-guide.json
- * that replaces all of this.
+ * Zone names must match the game's own spelling so the log watcher can follow
+ * you; a leading "The" is optional. `level` is the area level Client.txt
+ * reports (checked against a 1.0 run, 11-16 Dec 2026). The middle chapters of
+ * Act 2 and the Act 4 islands have no `level`: their area level depends on
+ * the order you play them in (Keth was 21 one run and 25 the next), so the
+ * act's level range matches them instead. The settings folder can hold a
+ * campaign-guide.json that replaces all of this.
  */
 
 /** An objective with more detail, shown when you rest the mouse on it. */
@@ -26,22 +35,9 @@ function o(text: string, info: string): GuideObjective {
   return { text, info };
 }
 
-/**
- * A Conquerors of Wraeclast army mission: optional side zones new in 1.0
- * (area ids "Conquerors_*" in the log).
- */
-function mission(zone: string, level: number, boss?: string): GuideStep {
-  return {
-    zone,
-    level,
-    optional: true,
-    objectives: ['Conquerors mission: win it to recruit troops.', ...(boss ? [`Kill ${boss}.`] : [])],
-  };
-}
-
-/** One of the four map pieces Makoru needs for Plunder's Point. */
-function mapPiece(name: string, where: string): GuideObjective {
-  return o(`The ${name} Map Piece.`, `${where} One of the four pieces Makoru needs to sail to Plunder's Point.`);
+/** One of the four map pieces Makoru needs to sail to Plunder's Point. */
+function mapPiece(where: string, name: string, n: number): GuideObjective {
+  return o(`${where}: the ${name} Map Piece (${n} of 4).`, "Makoru needs all four to sail to Plunder's Point.");
 }
 
 export const CAMPAIGN_GUIDE: CampaignGuide = {
@@ -58,10 +54,10 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           level: 1,
           objectives: [
             o(
-              'Follow the river and kill The Bloated Miller.',
-              'Talk to the wounded man and take a weapon from the chests on the way. The Miller is simple: dodge his slams and hit him between swings.',
+              'Kill the Bloated Miller.',
+              'Take a weapon from the chests on the way. The Miller is simple: dodge his slams and hit him between swings.',
             ),
-            'Carry on to Clearfell Encampment.',
+            'Enter Clearfell Encampment.',
           ],
         },
         {
@@ -69,25 +65,22 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           level: 15,
           town: true,
           objectives: [
-            o(
-              'Talk to Renly and take your first Uncut Skill Gem.',
-              'Renly is the blacksmith: he sells and repairs gear. Bringing back his Smithing Tools later unlocks the Salvage Bench.',
-            ),
-            'Socket a skill and a support before heading out.',
+            o('Speak to Renly, then go to Clearfell.', 'Renly is the blacksmith: he sells and repairs gear.'),
+            'After The Red Vale: speak to Renly again, then go back to The Grelwood.',
           ],
         },
         {
           zone: 'Clearfell',
           level: 2,
-          objectives: [
+          objectives: ['Go to The Grelwood.'],
+          side: [
             o(
-              'Kill Beira of the Rotten Pack.',
+              'Kill Beira: +10% Cold Resistance.',
               'Her frost shards track you, and from about 80% life she raises undead wolves around the arena. Watch the ring of ice: the shards show before they burst outward.',
             ),
-            'Find the road to The Grelwood.',
+            'Find the Campsite: a level 1 Skill Gem.',
           ],
           rewards: ['+10% Cold Resistance (Beira)'],
-          side: [o('The Abandoned Stash at the Mysterious Campsite.', 'Uncut Skill and Support Gems.')],
         },
         {
           zone: 'Mud Burrow',
@@ -95,53 +88,45 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           optional: true,
           objectives: [
             o(
-              'Kill The Devourer at the end of the burrow.',
+              'Kill the Devourer: a level 1 Support Gem.',
               'From about 75% life its tail joins in and sweeps anyone close. Move away from the head when it turns green, and dodge roll through its poison barrage.',
             ),
-            'Go back to Clearfell and on to The Grelwood.',
           ],
+          tip: 'Skip it unless you want the gem.',
         },
         {
           zone: 'The Grelwood',
           level: 4,
           objectives: [
-            o('Take the waypoint.', 'Una is here. You come back through The Grelwood often.'),
-            o(
-              'Find the roads to The Red Vale and The Grim Tangle.',
-              'Take both waypoints on the way so you can come straight back.',
-            ),
+            'Go to The Red Vale.',
+            'After The Red Vale: visit the Tree of Souls and place the Runed Spikes.',
+            'Then go to The Grim Tangle.',
           ],
           side: [
             o(
-              'Gerung, the Brambleghast.',
+              'Kill the Brambleghast: a level 1 Skill Gem.',
               'His Volatile Slam hits very hard and can one-shot you with low life. Kill the vines his screech raises.',
             ),
-            o(
-              "Areagne's Hut, the witch hut.",
-              'Called the hardest early fight. Gives an Uncut Skill Gem, an Uncut Support Gem and Medium Life and Mana Flasks.',
-            ),
+            o('Kill the Forgotten Witch: a level 1 Support Gem.', 'At her hut. One of the hardest early fights.'),
           ],
         },
         {
           zone: 'The Red Vale',
           level: 5,
           objectives: [
-            o('Loot the three Obelisks of Rust.', 'The Rust King comes once all three are done.'),
-            o('Kill The Rust King.', 'Watch for Sword Scatter: swords circle him, then fly outward.'),
-            o(
-              'Waypoint back to The Grelwood.',
-              "Take Renly's Runed Spikes there and activate the three Runic Seals.",
-            ),
+            o('Activate the three Obelisks of Rust.', 'The Rust King comes once all three are done.'),
+            o('Kill the Rust King.', 'Watch for Sword Scatter: swords circle him, then fly outward.'),
+            o('Return to town and speak to Renly.', 'Then go back to The Grelwood to place his Runed Spikes.'),
           ],
         },
         {
           zone: 'The Grim Tangle',
           level: 6,
-          objectives: [
-            'Summon Una, then Farrow.',
+          objectives: ['Go to the Cemetery of the Eternals.'],
+          side: [
             o(
-              'Kill Ervig, the Rotten Druid, to reach the Cemetery of the Eternals.',
-              'Hit him while he channels to stop his vines. When he slams down the boulder he lifted, dodge roll. He drops an Uncut Support Gem.',
+              'Kill Ervig: a level 1 Support Gem.',
+              'Hit him while he channels to stop his vines. When he slams down the boulder he lifted, dodge roll.',
             ),
           ],
         },
@@ -149,23 +134,25 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           zone: 'Cemetery of the Eternals',
           level: 7,
           objectives: [
-            'Take the waypoint.',
+            'Clear the Mausoleum of the Praetor.',
+            'Clear the Tomb of the Consort.',
             o(
-              'The Memorial Gate needs two keys: one from the Mausoleum, one from the Tomb.',
-              'Draven in the Mausoleum of the Praetor and Asinia in the Tomb of the Consort each drop a piece of the Memorial Key.',
+              'Kill Lachlann.',
+              'His Earthquake is a cone of upturned earth that can one-shot low-life characters. His barrages hinder you and leave chilled ground.',
             ),
+            'Go to the Hunting Grounds.',
           ],
-          side: [o('The Haunted Treasure.', 'A level 3 Uncut Skill Gem and an Uncut Support Gem.')],
+          side: ['Find the Ancient Ruin: an Iron or Lazuli Ring.'],
         },
-        mission('Forest Outpost', 5),
         {
           zone: 'Mausoleum of the Praetor',
           level: 8,
           objectives: [
             o(
-              'Kill Draven, the Eternal Praetor, and take his key.',
+              'Kill Draven.',
               'From about 75% life he pulls spirits to him. Spirits on the graves raise Eternal Knights that reflect damage while blocking. His Perishing Sunder stomps in a line that spreads to the sides.',
             ),
+            'Return to the Cemetery of the Eternals.',
           ],
         },
         {
@@ -173,278 +160,275 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           level: 9,
           objectives: [
             o(
-              "Kill Asinia, the Praetor's Consort, and take her key.",
+              'Kill Asinia.',
               'She teleports behind you and slows you before slashing. Step off her four runes (the last is bigger and later), and break out of the bone wall fast.',
             ),
+            'Return to the Cemetery of the Eternals.',
           ],
-        },
-        {
-          zone: 'Cemetery of the Eternals',
-          level: 7,
-          objectives: [
-            'Open the Memorial Gate.',
-            o(
-              'Kill Lachlann of Endless Lament.',
-              'His Earthquake is a cone of upturned earth that can one-shot low-life characters. His barrages hinder you and leave chilled ground.',
-            ),
-          ],
+          side: ['Find the Haunted Treasure: a level 1 Support Gem.'],
         },
         {
           zone: 'Hunting Grounds',
           level: 10,
-          objectives: [
-            o('Kill The Crowbell.', 'Most of his attacks have a warning sound. Dodge roll, then hit him after he swings.'),
-            o('Find the way to Freythorn.', 'Finish the small ritual here: it points you to Freythorn.'),
+          objectives: ['Go to Freythorn.', 'After Freythorn: go to the Ogham Farmlands.'],
+          side: [
+            o(
+              'Kill the Crowbell: 2 passive points.',
+              'Most of his attacks have a warning sound. Dodge roll, then hit him after he swings.',
+            ),
+            'The Dryadic Ritual, at the edge of the map: a level 1 Support Gem.',
           ],
-          rewards: ['+2 weapon set passives (book)'],
+          rewards: ['2 passive points (Crowbell)'],
         },
         {
           zone: 'Freythorn',
           level: 11,
           objectives: [
-            o('Light the ritual sites to call The King in the Mists.', 'Activate the three small altars.'),
+            'Activate the three Ritual Altars.',
             o(
-              'Kill The King in the Mists.',
+              'Kill the King in the Mists: +30 Spirit and a level 4 Spirit Gem.',
               'Purple Ritual of Dance: keep moving. Red Ritual of Meditation: stand still. Bait his spores to the edge of the arena.',
             ),
+            'Return to the Hunting Grounds.',
           ],
-          rewards: ['+30 Spirit', 'Uncut Spirit Gem'],
+          rewards: ['+30 Spirit (King in the Mists)'],
           tip: 'Spirit lets you run your first persistent buff or minion.',
         },
         {
           zone: 'Ogham Farmlands',
           level: 12,
-          objectives: [
-            o(
-              "Find Una's Lute and bring it to her.",
-              'The Lute Box is in a house near the checkpoint. Una is in Clearfell Encampment.',
-            ),
-            'Head on to Ogham Village.',
-          ],
-          rewards: ['+2 weapon set passives (Una)'],
+          objectives: ['Go to Ogham Village.'],
+          side: ["Find Una's Lute: 2 passive points."],
+          rewards: ["2 passive points (Una's Lute)"],
+          tip: 'Finish Freythorn first.',
         },
-        mission('Corrupted Hamlet', 7),
-        mission('Crimson Cemetery', 8),
-        mission('Threatened Village', 13),
         {
           zone: 'Ogham Village',
           level: 13,
           objectives: [
-            o("Find Renly's Smithing Tools and bring them to him.", 'They unlock the Salvage Bench in town.'),
             o(
-              'Kill The Executioner to free Leitis.',
+              'Kill the Executioner.',
               'When his axe glows red, get clear of the slam and its explosion. Soldiers keep coming: kill them so you are not swarmed.',
             ),
+            'Go to The Manor Ramparts.',
           ],
-          side: [o("The Blacksmith's Chest.", "An Artificer's Orb and a Blank Rune.")],
+          side: [o('Find the Smithing Tools.', "They unlock the Salvage Bench in town, and give an Artificer's Orb and a Blank Rune.")],
+          rewards: ['Salvage Bench (Smithing Tools)'],
         },
         {
           zone: 'The Manor Ramparts',
           level: 14,
-          objectives: ['Climb the ramparts to Ogham Manor.'],
-          side: [o('The Gallows near the checkpoint.', 'An Uncut Support Gem.')],
+          objectives: ['Go to Ogham Manor.'],
+          side: ['Go to town and speak to Leitis: a level 5 Skill Gem.', 'Find the Gallows, at the edge of the map: a level 1 Support Gem.'],
         },
         {
           zone: 'Ogham Manor',
           level: 15,
           objectives: [
-            o('Kill Candlemass, the Living Rite.', 'He is on the way down through the manor.'),
             o(
-              'Kill Count Geonor to finish Act 1.',
+              'Kill Count Geonor.',
               'Keep your Cold Resistance up. In his second phase, dodge roll through his sword swings, not away from them. Roll through the frost walls to dodge his Avalanche slam.',
             ),
+            'Return to town and speak to The Hooded One.',
           ],
+          side: ['Kill Candlemass, on the first floor: +20 maximum Life.'],
           rewards: ['+20 maximum Life (Candlemass)'],
         },
-        mission('Ogham Prison', 15, 'Moricar, the Fell Warden'),
       ],
     },
     {
       id: 'act2',
       name: 'Act 2: The Vastiri',
       levels: '16-32',
+      note: 'Travel by the caravan map, in the order The Ardura Caravan lists.',
       steps: [
         {
           zone: 'Vastiri Outskirts',
           level: 16,
           objectives: [
             o(
-              'Kill Rathbreaker.',
-              'Below about 60% life he calls hyena packs: kill them fast. He charges with spears falling beside him, and spearmen drop in after he dies. Drops an Uncut Skill Gem.',
+              'Kill Rathbreaker: a level 5 Skill Gem.',
+              'Below about 60% life he calls hyena packs: kill them fast. He charges with spears falling beside him, and spearmen drop in after he dies.',
             ),
-            'Meet Zarka and follow the road to the caravan.',
+            'Return to the camp and speak to Zarka.',
+            'Enter The Ardura Caravan.',
           ],
         },
         {
           zone: 'The Ardura Caravan',
           level: 32,
           town: true,
-          objectives: ['Talk to the Hooded One and Sekhema Asala.', 'Travel by the desert map from here on.'],
+          objectives: [
+            'Mawdun Quarry, then Mawdun Mine.',
+            "Traitor's Passage, then The Halani Gates.",
+            'Mastodon Badlands, then The Bone Pits.',
+            'Keth, then on to the Buried Shrines.',
+            'Valley of the Titans, then The Titan Grotto.',
+            'Deshar, then The Spires of Deshar.',
+            'Dreadnought, then on to Sandswept Marsh.',
+          ],
+          tip: 'Each chapter ends back here: speak to whoever the last step names.',
         },
-        mission('Bandit Caravan', 20),
         {
           zone: 'Mawdun Quarry',
           level: 17,
-          objectives: ['Cross the quarry to the Mawdun Mine.'],
-          side: [o('The Faridun War Cache near the checkpoint.', "An Artificer's Orb.")],
+          objectives: ['Go to Mawdun Mine.'],
+          side: ["Find the Faridun War Cache: an Artificer's Orb."],
         },
         {
           zone: 'Mawdun Mine',
           level: 18,
           objectives: [
             o(
-              'Kill Rudja, the Dread Engineer, and free Risu.',
+              'Kill Rudja.',
               'Her oil grenades slow you and lower your Fire Resistance, and her flamethrower lights the oil. Lead her through a grenade that has not gone off to stagger her.',
             ),
+            'Free Risu.',
+            'Return to The Ardura Caravan and speak to Risu.',
           ],
         },
         {
           zone: "Traitor's Passage",
           level: 19,
-          objectives: [
-            'Activate the Ancient Seal and the three Runic Seals.',
+          objectives: ['Go to The Halani Gates.'],
+          side: [
             o(
-              "Kill Balbala, the Traitor, for Balbala's Barya.",
-              'She hits hard with chaos damage, so come a little over-levelled. While she hides, poison gas spreads: find her to clear it, then roll away.',
+              "Kill Balbala: Balbala's Barya.",
+              'The Barya opens the Trial of the Sekhemas, your first Ascendancy. She hits hard with chaos damage. While she hides, poison gas spreads: find her to clear it, then roll away.',
             ),
           ],
-          tip: 'The Barya opens the Trial of the Sekhemas: your first Ascendancy.',
-        },
-        {
-          zone: 'The Halani Gates',
-          level: 20,
-          objectives: [
-            o(
-              'Summon Asala to open the gates, then fight Jamanra, the Risen King.',
-              'On his Flameblast warning, run to the sword and stand in the small circle. Leave the tornado before it bursts into shards. At 25% life he calls a sandstorm and Volatile Scarabs.',
-            ),
-            'Take the Trial of the Sekhemas waypoint.',
-          ],
+          rewards: ["Balbala's Barya (Ascendancy trial)"],
         },
         {
           zone: 'Trial of the Sekhemas',
           level: 22,
           optional: true,
-          objectives: ["Use Balbala's Barya to run the trial."],
-          rewards: ['Ascendancy: first 2 points'],
+          objectives: [
+            'Kill Rattlecage: a Spirit Gem.',
+            o("Run the trial with Balbala's Barya.", 'Finishing it gives your first two Ascendancy points.'),
+          ],
         },
         {
-          zone: 'Keth',
-          level: 21,
+          zone: 'The Halani Gates',
+          level: 20,
           objectives: [
-            'Get the Kabala Clan Relic from the snakes.',
+            'Escort Sekhema Asala through the three gates.',
             o(
-              'Kill Kabala, Constrictor Queen.',
-              'When bone walls close in, find the one opening or break a wall before the blast. Her tail sweep grows as her life drops.',
+              'Fight Jamanra, then take the stairs: a level 7 Skill Gem.',
+              'On his Flameblast warning, run to the sword and stand in the small circle. Leave the tornado before it bursts into shards. At 25% life he calls a sandstorm and Volatile Scarabs.',
             ),
-            'Go on to The Lost City.',
-          ],
-          rewards: ['+2 weapon set passives (Kabala)'],
-          side: ['A resistance ring and an Uncut Spirit Gem are in Keth.'],
-        },
-        {
-          zone: 'The Lost City',
-          level: 22,
-          objectives: ['Find the way down to the Buried Shrines.'],
-          side: ['The Golden Tomb is worth a stop.'],
-        },
-        {
-          zone: 'Buried Shrines',
-          level: 23,
-          objectives: [
-            o(
-              'Kill Azarian, the Forsaken Son.',
-              'His fire is the danger, so raise your Fire Resistance, and the arena shrinks fast. Time a dodge as he starts spinning, and stay off the burning pitch.',
-            ),
-            'Light the Essence of Water.',
-          ],
-          side: ['The offering at the shrines is worth a stop.'],
-        },
-        mission('Serpent Clan Stronghold', 24),
-        {
-          zone: 'Valley of the Titans',
-          level: 24,
-          objectives: [
-            o('Use the Medallion for a charm bonus.', 'You can change the bonus later.'),
-            'Activate the three Ancient Seals to open The Titan Grotto.',
-          ],
-          rewards: ['Charm bonus (Medallion)'],
-        },
-        {
-          zone: 'The Titan Grotto',
-          level: 25,
-          objectives: [
-            o(
-              'Kill Zalmarath, the Colossus.',
-              'At half life, stand behind the dagger to escape his beam. At about 35%, flying constructs come in: break them before they blow up. Aim at his hand if his body is hard to target.',
-            ),
+            'Return to The Ardura Caravan and speak to Zarka and Sekhema Asala.',
           ],
         },
+        // From here to The Titan Grotto the area level depends on the order you play
+        // the chapters in, so these steps have no `level`.
         {
           zone: 'Mastodon Badlands',
-          level: 26,
-          objectives: ['Kill hyenas for the Sun Clan Relic.', 'Find the entrance to The Bone Pits.'],
-          side: [
-            o(
-              'The Lightless Passage to the Well of Souls.',
-              'Talk to the Lurking Creature, then Sin, to reveal Desecrated modifiers for crafting.',
-            ),
-          ],
+          objectives: ['Go to The Bone Pits.'],
+          side: ['Find the Effigy, at the edge of the map: a level 2 Support Gem.'],
         },
         {
           zone: 'The Bone Pits',
-          level: 27,
           objectives: [
             o(
-              'Kill Iktab and Ekbab for the Mastodon Tusks.',
+              'Kill Iktab and Ekbab: a level 2 Support Gem.',
               'Kill Iktab first: Ekbab is easier to handle once empowered. From far away Ekbab charges until he hits a wall.',
             ),
-            'Head on to Deshar.',
+            'Return to The Ardura Caravan and speak to Zarka.',
           ],
+          side: [o('Farm the Sun Clan Relic.', 'Place it with the Kabala Clan Relic at the altar in Valley of the Titans: +1 Charm Slot.')],
+        },
+        {
+          zone: 'Keth',
+          objectives: ['Go to The Lost City.'],
+          side: [
+            o(
+              'Kill Kabala: 2 passive points.',
+              'When bone walls close in, find the one opening or break a wall before the blast. Her tail sweep grows as her life drops.',
+            ),
+            'Find the Abandoned Prayer: a Magic Amulet.',
+          ],
+          rewards: ['2 passive points (Kabala)'],
+        },
+        {
+          zone: 'The Lost City',
+          objectives: ['Go to the Buried Shrines.'],
+          side: [
+            o('Farm the Kabala Clan Relic.', 'For the altar in Valley of the Titans. It also drops in the Buried Shrines.'),
+            'Search for the Golden Tomb: a level 6 Spirit Gem.',
+          ],
+        },
+        {
+          zone: 'Buried Shrines',
+          objectives: [
+            o(
+              'Kill Azarian.',
+              'His fire is the danger, and the arena shrinks fast. Time a dodge as he starts spinning, and stay off the burning pitch.',
+            ),
+            'Speak to the Water Goddess: a level 2 Support Gem.',
+            'Return to The Ardura Caravan and speak to Zarka.',
+          ],
+          side: [
+            'Farm the Kabala Clan Relic, if you still need it.',
+            o('Find the Elemental Shrine: a resistance ring.', 'Pick the Fire Resistance ring: Azarian deals fire damage.'),
+          ],
+        },
+        {
+          zone: 'Valley of the Titans',
+          objectives: ['Activate the three Ancient Seals.', 'Go to The Titan Grotto.'],
+          side: ['Place both relics at the altar: +1 Charm Slot.'],
+          rewards: ['+1 Charm Slot (relics)'],
+        },
+        {
+          zone: 'The Titan Grotto',
+          objectives: [
+            o(
+              'Kill Zalmarath: a level 2 Support Gem.',
+              'At half life, stand behind the dagger to escape his beam. At about 35%, flying constructs come in: break them before they blow up. Aim at his hand if his body is hard to target.',
+            ),
+            'Take The Flame Ruby.',
+            'Return to The Ardura Caravan and speak to Zarka.',
+          ],
+          side: ["Find the Titan's Sword: a Lesser Rune."],
         },
         {
           zone: 'Deshar',
           level: 28,
-          objectives: [
-            o("Take the Final Letter from Lailuma's body.", 'Hand it in back in town for the passives.'),
-            'Continue to the Path of Mourning.',
-          ],
-          rewards: ['+2 weapon set passives (letter)'],
-          side: [o('Hunin and Mugin.', 'They drop a Djinn Barya, another Trial of the Sekhemas key.')],
+          objectives: ['Go to the Path of Mourning.'],
+          side: ["Search the Unremembered Skeleton: an Artificer's Orb.", 'Loot the Final Letter: 2 passive points.'],
+          rewards: ['2 passive points (Final Letter)'],
         },
         {
           zone: 'Path of Mourning',
           level: 29,
-          objectives: ['Climb to The Spires of Deshar.'],
-          side: [o('The urn encounter.', 'An Uncut Support Gem.')],
+          objectives: ['Go to The Spires of Deshar.'],
+          side: ['Search for the Hushed Urn: a level 2 Support Gem.'],
         },
         {
           zone: 'The Spires of Deshar',
           level: 30,
           objectives: [
             o(
-              'Pray at the Sisters of Garukhan shrine.',
-              'Do it before Tor Gul and cap your Lightning Resistance first: he is one of the hardest fights.',
-            ),
-            o(
-              'Kill Tor Gul, the Defiler.',
+              'Kill Tor Gul.',
               'His Flame Breath burns a third of the arena. His Toxic Spew raises skeletons, and below half life flame runes spawn fire tornadoes.',
             ),
+            'Return to The Ardura Caravan and speak to Sekhema Asala.',
           ],
-          rewards: ['+10% Lightning Resistance'],
+          side: [o('Find the Sisters of Garukhan: +10% Lightning Resistance.', 'Do it before Tor Gul.')],
+          rewards: ['+10% Lightning Resistance (Sisters of Garukhan)'],
         },
         {
           zone: 'Dreadnought',
           level: 31,
           objectives: [
-            'Fight to the front of the Dreadnought.',
             o(
-              'Kill Jamanra, the Abomination, to finish Act 2.',
+              'Kill Jamanra.',
               "Run past him when he throws the beacons. In the sandstorm, hide behind Sekhema Asala's shield and kill the zombies fast. His second phase adds a whip of air that knocks you back.",
             ),
+            'Return to The Ardura Caravan and speak to The Hooded One.',
           ],
+          tip: 'A good place to farm experience and gear.',
         },
-        mission('Fortified Gate', 23),
       ],
     },
     {
@@ -455,171 +439,171 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
         {
           zone: 'Sandswept Marsh',
           level: 33,
-          objectives: ['Find the Ziggurat Encampment.'],
+          objectives: ['Enter the Ziggurat Encampment.'],
           side: [
             o(
-              'Rootdredge.',
-              'Drops an Uncut Skill Gem. Roll away from the corpses that home in on you, and step out of his slowing tornado.',
+              'Kill Rootdredge: a level 9 Skill Gem.',
+              'Roll away from the corpses that home in on you, and step out of his slowing tornado.',
             ),
-            o('The basket at the Orok Campsite.', "Kill Ranbu and Garkam first. Gives a Lesser Jeweller's Orb."),
+            "Find the Orok Campfire: a Lesser Jeweller's Orb.",
+            'Search the corpse at the Hanging Tree: a Magic Ring.',
           ],
         },
         {
           zone: 'Ziggurat Encampment',
           level: 44,
           town: true,
-          objectives: [o('Talk to Alva, Oswald and The Hooded One.', 'Buy the new flask tier while you are here.')],
+          objectives: [
+            'Speak to everyone, then go to the Jungle Ruins.',
+            'After The Matlan Waterways: speak to Alva, then go to The Drowned City.',
+            'After the Apex of Filth: speak to Alva, then go to the Temple of Kopec.',
+            'After the Temple of Kopec: follow Alva into the past, to Utzaal.',
+          ],
         },
-        mission('Sacred Temple', 28),
-        mission('Imperilled Encampment', 35),
         {
           zone: 'Jungle Ruins',
           level: 34,
           objectives: [
+            'Go to the Infested Barrens.',
+            "After Jiquani's Sanctum: place the Large Soul Core on the Stone Altar.",
+            'Then go to The Matlan Waterways.',
+          ],
+          side: [
             o(
-              'Kill Mighty Silverfist.',
+              'Kill Mighty Silverfist: 2 passive points.',
               'His overhead slam can one-shot you without defences: dodge roll to the side. His roll is deadly with low armour.',
             ),
-            'Light the Vaal beacon and find The Venom Crypts.',
+            'Find the Troubled Camp: a vendor and rare items.',
           ],
-          rewards: ['+2 weapon set passives (Silverfist)'],
-          side: [o('The Jungle Grave.', 'A choice of rare belts.')],
+          rewards: ['2 passive points (Silverfist)'],
+          tip: 'Take the waypoint: you come back here.',
         },
         {
           zone: 'The Venom Crypts',
           level: 35,
+          optional: true,
           objectives: [
             o(
-              'Take the Orok poison back to Servi in town.',
-              'It is the Corpse-snake Venom. Some snake corpses here get up and attack; the sarcophagi hold random loot.',
+              'Get the Corpse-snake Venom: a permanent bonus.',
+              "Pick one: 25% Stun Threshold, 30% Mana Regeneration or 25% Elemental Ailment Threshold. Also an Artificer's Orb.",
             ),
+            'Return to the Jungle Ruins.',
           ],
-          rewards: ['Permanent choice: stun threshold, ailment threshold or mana regen'],
+          rewards: ['Stun, Mana Regeneration or Ailment Threshold (venom)'],
         },
         {
           zone: 'Infested Barrens',
           level: 35,
-          objectives: [o('Find Alva and the path to the Chimeral Wetlands.', 'There is a waypoint next to her.')],
-          side: [
-            o('Larva Hollow.', 'The Brood Queen and random loot.'),
-            o('The Troubled Camp.', 'Sebastian Carroway sells things, and a chest there always has rare boots.'),
-          ],
+          objectives: ['Go to the Chimeral Wetlands.'],
+          side: ['Find the Troubled Camp: a vendor and rare items.'],
         },
         {
           zone: 'Chimeral Wetlands',
           level: 36,
           objectives: [
             o(
-              'Kill Xyclucian, the Chimera.',
+              'Kill Xyclucian.',
               'Hide behind the stone pillars from his ranged attacks. Every 25% of his life he flies to a pillar: break the platform to stun him.',
             ),
-            o('Take the Inscribed Ultimatum it drops.', 'It opens the Trial of Chaos. Take the Temple of Chaos waypoint too.'),
+            o('Loot the Chimeral Inscribed Ultimatum.', 'It opens the Trial of Chaos, for more Ascendancy points.'),
+            "Go to Jiquani's Machinarium.",
           ],
-          side: [o('The Ravaged Camp.', 'Chests and rare armour.'), o('The Noxious Behemoth.', 'Always drops a Magic Amulet.')],
         },
         {
           zone: "Jiquani's Machinarium",
           level: 37,
-          objectives: [
-            'Power the doors with Small Soul Cores.',
+          objectives: ['Use the Small Soul Cores to open the doors.', "Go to Jiquani's Sanctum."],
+          side: [
             o(
-              'Kill Blackjaw, the Remnant.',
-              'Hide behind pillars from his flamethrower. His slam gains new combos as his life drops.',
+              'Kill Blackjaw: +10% Fire Resistance.',
+              'His door takes a third Small Soul Core. Hide behind pillars from his flamethrower. His slam gains new combos as his life drops.',
             ),
           ],
-          rewards: ['+10% Fire Resistance'],
-          side: ['Unmarked treasure vaults with gold and chests.'],
-        },
-        {
-          zone: 'The Temple of Chaos',
-          level: 38,
-          optional: true,
-          objectives: ['Walk through to The Trial of Chaos.'],
-        },
-        {
-          zone: 'The Trial of Chaos',
-          level: 38,
-          optional: true,
-          objectives: ['Use the Inscribed Ultimatum to run the trial.'],
-          rewards: ['Ascendancy: points 3 and 4'],
+          rewards: ['+10% Fire Resistance (Blackjaw)'],
+          tip: 'Two Small Soul Cores open the way, a third opens Blackjaw.',
         },
         {
           zone: "Jiquani's Sanctum",
           level: 38,
           objectives: [
-            'Power the two generators with Medium Soul Cores.',
+            'Find the two Medium Soul Cores.',
+            'Power both generators.',
             o(
-              'Kill Zicoatl, Warden of the Core, for the Large Soul Core.',
+              'Kill Zicoatl.',
               'Stand outside a corner of his Pyramid Slam triangle. Watch which fonts light up before the lasers connect, and roll through a laser to get out.',
             ),
+            'Loot the Large Soul Core.',
+            'Return to the Jungle Ruins.',
           ],
-          side: [o("Paquate's Mechanism.", 'Corrupts an item.')],
         },
         {
           zone: 'The Matlan Waterways',
           level: 39,
           objectives: [
-            o('Place the Large Soul Core on the Stone Altar.', 'The altar is near the Jungle Ruins waypoint.'),
-            'Step on every pressure plate, then pull the Canal Lever.',
+            'Drain the water-filled sections.',
+            'Return to the Ziggurat Encampment and speak to Alva.',
+            'Then go to The Drowned City.',
           ],
-          side: [o("Narag's Hut.", 'A rare weapon. Narag casts a slow meteor.')],
+          side: ["Find Narag's Hut: a rare weapon."],
         },
         {
           zone: 'The Azak Bog',
           level: 40,
+          optional: true,
           objectives: [
             o(
-              'Kill Ignagduk, the Bog Witch.',
+              'Kill Ignagduk: +30 Spirit and a level 10 Spirit Gem.',
               'Light the Flameskin Ritual fires first for a short buff. Below 75% she lights the effigies; her corridor blast is V-shaped, so stand behind her.',
             ),
-            o('Bring her Ghastly Spear to Servi.', 'Servi gives you a Thawing Charm.'),
+            'Return to The Matlan Waterways.',
           ],
-          rewards: ['+30 Spirit'],
+          rewards: ['+30 Spirit (Ignagduk)'],
+          tip: 'A good place to farm experience and gear.',
         },
         {
           zone: 'The Drowned City',
           level: 40,
-          objectives: [
-            'Take the waypoint.',
-            o(
-              'Find The Molten Vault and the Apex of Filth.',
-              'Both have waypoints from here. Watch for a Crawler ambush at a chokepoint after the bridge checkpoint.',
-            ),
-          ],
-          side: [o('The Foul Quarters.', 'Gold and chests.')],
+          objectives: ['Go to the Apex of Filth.'],
         },
         {
           zone: 'The Molten Vault',
           level: 41,
+          optional: true,
           objectives: [
             o(
-              'Kill Mektul, the Forgemaster.',
+              "Kill Mektul: a level 10 Skill Gem and the Forgemaster's Bench.",
               'He resists fire and physical damage. Molten gold floods the room after about 4 minutes.',
             ),
-            o('Give the Hammer of Kamasa to Oswald.', 'It unlocks the Reforging Bench in town.'),
+            'Return to The Drowned City.',
           ],
+          rewards: ["Forgemaster's Bench (Mektul)"],
+          tip: 'Mektul has a 4 minute timer.',
         },
-        mission('Azak Village', 38),
-        mission('Menacing Ritual Site', 40),
         {
           zone: 'Apex of Filth',
           level: 41,
           objectives: [
             o(
-              'Kill the Queen of Filth for the temple idol.',
+              'Kill the Queen of Filth.',
               'Her mushrooms explode in chains when stepped on: set them off to make room. She calls flatheads you need to clear.',
             ),
+            'Loot the Temple Door Idol.',
+            'Return to the Ziggurat Encampment and speak to Alva.',
+            'Then go to the Temple of Kopec.',
           ],
-          side: [o('The Gentle Crone.', 'She sells things. Mushrooms in her cauldron give quality flasks.')],
+          side: ['Bring 3 mushrooms to the cauldron: a Life Flask and a Mana Flask.'],
         },
         {
           zone: 'Temple of Kopec',
           level: 42,
           objectives: [
+            'Take the corner stairs to the top floor.',
             o(
-              'Kill Ketzuli, High Priest of the Sun.',
+              'Kill Ketzuli.',
               'The sun burns you in the open, so keep to the shade between packs. Run toward him and roll past his Gamma Ray; his black hole orbs slow you the closer you are.',
             ),
+            'Speak to Alva and return to the Ziggurat Encampment.',
+            'Then follow Alva into the past, to Utzaal.',
           ],
         },
         {
@@ -630,215 +614,216 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
               'Kill Viper Napuatzi.',
               "His Serpent's Bite can't be blocked: dodge sideways as it starts. The arena shrinks after two spear phases.",
             ),
-            'Take the Sacrificial Heart from a Vaal Goliath.',
+            'Go to Aggorat.',
           ],
-          side: [o('Golden Idols.', 'Sell them to Oswald.')],
+          side: [
+            o('Find the Sacrificial Heart.', 'Stab it at the altar in Aggorat for 2 passive points.'),
+            o('Find the Chaos Statue: an Inscribed Ultimatum.', 'Another key to the Trial of Chaos.'),
+            'Find the Peculiar Fortunes: gold.',
+          ],
         },
         {
           zone: 'Aggorat',
           level: 44,
-          objectives: ['Use the Sacrificial Heart at the altar.', 'Find The Black Chambers.'],
-          rewards: ['+2 weapon set passives (altar)'],
+          objectives: ['Go to The Black Chambers.'],
+          side: ['Stab the Sacrificial Heart at the altar: 2 passive points.', 'Find the Peculiar Fortunes: gold.'],
+          rewards: ['2 passive points (Sacrificial Heart)'],
         },
         {
           zone: 'The Black Chambers',
           level: 45,
           objectives: [
             o(
-              'Kill Doryani, Royal Thaumaturge, to finish Act 3.',
+              'Fight Doryani.',
               'Keep running from his Fist and roll when it slows near the edge. Move out of the Orbital Strike beam as it charges, and keep away from burning orbs: he blows them up.',
             ),
+            'Return to the Ziggurat Encampment and speak to Doryani.',
           ],
         },
-        mission('Foreboding Village', 44, 'Lythara, the Wayward Spear'),
       ],
     },
     {
       id: 'act4',
       name: 'Act 4: Ngamakanui',
       levels: '46-54',
-      freeOrder: true,
-      note: 'Islands in any order. Sail from Kingsmarch.',
+      note: 'Sail from Kingsmarch. The islands can be done in any order; this is the recommended one.',
+      // The islands' area level depends on the order you sail to them, so most
+      // steps here have no `level`.
       steps: [
         {
           zone: 'Kingsmarch',
           level: 53,
           town: true,
           objectives: [
-            o('Talk to Doryani and Alva, then Makoru at the ship.', "Give Makoru Rog's Boat Charter to sail to the islands."),
-            o('Ange gives you a hideout.', 'She offers Hostile Takeover: clear the Shoreline Hideout.'),
+            'Isle of Kin, then the Volcanic Warrens.',
+            "Kedge Bay, then Journey's End.",
+            'Abandoned Prison, then Solitary Confinement.',
+            'Whakapanu Island, then the Singing Caverns.',
+            'Shrike Island, then the Eye of Hinekora.',
+            'The Halls of the Dead and the Trial of the Ancestors.',
+            'Arastas, The Excavation, then Ngakanu.',
+            'Speak to Makoru and sail to Oriath Harbour.',
           ],
         },
         {
           zone: 'Isle of Kin',
-          level: 46,
-          objectives: [
-            o('Kill The Blind Beast and drink its Sulphite Potion.', 'The potion gives the Lightning Resistance.'),
-            o('Find the entrance to the Volcanic Warrens.', 'Usually on the far side of the island.'),
-          ],
-          rewards: ['+10% Lightning Resistance (Blind Beast)'],
+          objectives: ['Go to the Volcanic Warrens.'],
           side: [
-            mapPiece('Torn', 'On the Flayed Sailor by the coastline.'),
-            o('Mimok in the Beast Pen.', 'A level 4 Uncut Support Gem.'),
-            o('The Primal Arena boss.', 'A Greater Blank Rune.'),
-            o('The Fossilised Formation.', "A Lesser Jeweller's Orb."),
+            'Kill the Blind Beast: a Greater Rune.',
+            'Kill the rare beast in the Beast Pen: a level 4 Support Gem.',
+            "Search the Fossilized Formation: a Lesser Jeweller's Orb.",
+            mapPiece("Search the Sailor's Body on the shore", 'Torn', 1),
           ],
         },
         {
           zone: 'Volcanic Warrens',
-          level: 47,
           objectives: [
             o(
-              'Kill Krutog, Lord of Kin.',
+              'Kill Krutog.',
               'He is at the far end of the winding cave: follow the big passages even when they curve back. Avoid his heavy stomps and sulphite attacks.',
             ),
+            'Return to the ship and sail to Kedge Bay.',
           ],
-          side: [o('The Magma Twins in the Volcanic Nest.', 'They drop a Ruby or Topaz ring.')],
+          side: ['Kill the 2 Golems in their nest: a Magic Ring and a Rare Ring.'],
         },
-        mission('Kinfolk Bestiary', 47),
-        mission('Lost Men Ritual Site', 49),
+        {
+          zone: 'Kedge Bay',
+          objectives: ["Go to Journey's End."],
+          side: ["Find the Abandoned Ship: a Lesser Jeweller's Orb.", mapPiece("Open the Dead Man's Chest", 'Ripped', 2)],
+        },
+        {
+          zone: "Journey's End",
+          objectives: [
+            o('Kill Captain Hartlin.', 'Keep moving away from his cannon and anchor attacks.'),
+            'Loot the Verisium Ingots.',
+            'Speak to Dannig in Kingsmarch.',
+            'Free Freya.',
+            'Kill Omniphobia: a level 13 Skill Gem and 2 passive points.',
+            'Sail to the Abandoned Prison.',
+          ],
+          rewards: ['2 passive points (Omniphobia)'],
+        },
+        {
+          zone: 'Abandoned Prison',
+          objectives: ['Go to Solitary Confinement.'],
+          side: [
+            o('Get the Chapel Key and open the Chapel: a flask bonus.', 'Pick 30% more Life or 30% more Mana from flasks.'),
+            'Pull the lever in the Armoury: rare items.',
+          ],
+          rewards: ['30% flask Life or Mana (Chapel)'],
+        },
+        {
+          zone: 'Solitary Confinement',
+          objectives: [
+            o('Kill the Prisoner.', 'When he turns invulnerable and heals, use a Ballista at the edge of the arena.'),
+            'Speak to The Hooded One.',
+            'Sail to Whakapanu Island.',
+          ],
+        },
         {
           zone: 'Whakapanu Island',
-          level: 47,
-          objectives: [
-            o('Kill the Great White One for the Shark Fin.', 'Take the fin to Kaimana on Ngakanu for a Lesson.'),
-            o('Find the Singing Caverns.', 'The exit is not always opposite the entrance.'),
-          ],
-          rewards: ["Kaom's Lesson (30% increased Armour, Evasion and ES) or Rakiata's Lesson"],
+          objectives: ['Go to the Singing Caverns.'],
           side: [
-            mapPiece('Frayed', 'On the Petrified Pirate.'),
-            o('The Crabshell Cavern.', 'Clawcrunch, and a level 4 Uncut Support Gem.'),
+            o(
+              'Kill the Great White One: a permanent defence bonus.',
+              'Pick one: 30% increased Armour, Evasion and Energy Shield, or 15% of Armour against elemental damage, Deflection and faster Energy Shield.',
+            ),
+            'Kill the rare crab in its cave: a level 4 Support Gem.',
+            mapPiece('Search the Petrified Pirate', 'Frayed', 3),
           ],
+          rewards: ['Defence bonus (Great White One)'],
         },
         {
           zone: 'Singing Caverns',
-          level: 48,
           objectives: [
-            o(
-              'Kill Diamora, the Song of Death.',
-              'She is in the far section. Get clear of big waves and geysers before they land.',
-            ),
+            o('Kill Diamora.', 'She is in the far section. Get clear of big waves and geysers before they land.'),
+            'Speak to The Hooded One.',
+            'Return to the ship and sail to Shrike Island.',
           ],
-          side: [
-            o('The Beckoning Clam.', 'Bring its Humming Pearl to Rog for a rare Pearlescent Amulet.'),
-            o('The Egg Cave.', 'A level 4 Uncut Support Gem.'),
+          side: ['Find the Beckoning Clam: a rare Pearlescent Amulet.'],
+        },
+        {
+          zone: 'Shrike Island',
+          objectives: [
+            o('Kill the Scourge.', 'Stay out of its big pecks and sweeps, and clear its summons.'),
+            'Free Matiki and return to the ship.',
+            'Speak to Matiki and sail to the Eye of Hinekora.',
           ],
+          side: [mapPiece('Search the Corpse Nest', 'Ragged', 4)],
         },
         {
           zone: 'Eye of Hinekora',
-          level: 48,
           objectives: [
-            'Free Matiki at the well.',
-            o('Pass the Fire, Nature and Cold tests.', 'The altar in the Silent Hall gives the mana.'),
+            'Speak to Matiki and Navali.',
+            "Pass Kaom's, Maata's and Rakiata's tests.",
+            'Go to the Halls of the Dead.',
           ],
-          rewards: ['+5% maximum Mana'],
-          side: [o('The waterfall chest.', 'A level 12 Uncut Spirit Gem.')],
+          side: ['Pay your respects in the Silent Halls: +5% maximum Mana.'],
+          rewards: ['+5% maximum Mana (Silent Halls)'],
         },
         {
           zone: 'Halls of the Dead',
-          level: 49,
           objectives: [
-            o(
-              "Pass Tawhoa's, Tasalio's and Ngamahu's tests.",
-              'One tattoo each.\nNgamahu: +5 Strength or +5% Fire Resistance.\nTasalio: +5 Intelligence or +5% Cold Resistance.\nTawhoa: +5 Dexterity or +5% Lightning Resistance.',
-            ),
-            o('Kill Yama the White.', 'He drops the Silver Coin that leads to the Trial of the Ancestors.'),
+            o('Kill Yama: 2 passive points.', 'He drops the Silver Coin.'),
+            'Loot the Silver Coin.',
+            'Go to the Trial of the Ancestors.',
           ],
-          rewards: ['Three picks, each +5 to an attribute or +5% to a resistance'],
+          side: ['Pass all three tests: 3 Blank Tattoos.'],
+          rewards: ['2 passive points (Yama)'],
         },
         {
           zone: 'Trial of the Ancestors',
           level: 51,
-          objectives: ['Talk to Navali for the Tattoo of Hinekora.'],
-          rewards: ['+2 weapon set passives'],
-        },
-        {
-          zone: 'Abandoned Prison',
-          level: 49,
-          objectives: [
-            o('Get the Chapel Key from the monsters and open the Chapel.', 'Water slows you here. You can skip the Armoury and Forgotten Cells.'),
-            o('Kill Forael and pick a flask blessing at the Goddess of Justice.', 'Life or Mana recovery from flasks. You can change it later.'),
-            'Find the way to Solitary Confinement.',
-          ],
-          rewards: ['30% increased flask Life or Mana recovery'],
-        },
-        {
-          zone: 'Solitary Confinement',
-          level: 50,
-          objectives: [o('Kill The Prisoner.', 'When he turns invulnerable and heals, use a Ballista at the edge of the arena.')],
-        },
-        mission('Embattled Tribe', 51),
-        {
-          zone: 'Shrike Island',
-          level: 50,
-          objectives: [o('Kill The Scourge of the Skies.', 'Stay out of its big pecks and sweeps, and clear its summons.')],
-          side: [mapPiece('Ragged', 'In the Corpse Nest near the end.')],
+          objectives: ['Speak to Navali: 2 passive points.', 'Return to the ship and sail to Arastas.'],
+          rewards: ['2 passive points (Navali)'],
         },
         {
           zone: 'Arastas',
           level: 52,
           objectives: [
+            'Speak to Missionary Lorandis.',
             o('Kill Torvian.', 'Casters on the platforms make him stronger. Move away when he throws a boulder.'),
-            'Find The Excavation.',
+            'Go to The Excavation.',
           ],
-          side: [o('Ring the bells.', '3 Exalted or 3 Regal Orbs.')],
+          side: ['Ring the Morning Bell in the square: 3 Regal Orbs.', 'Ring the Evening Bell on the cliff: 3 Exalted Orbs.'],
         },
         {
           zone: 'The Excavation',
           level: 52,
           objectives: [
             o(
-              'Kill Benedictus, First Herald of Utopia.',
-              'He is at the Precursor Forge. Move through the safe gaps in his Earthen Maze and stay out of his big elemental attacks.',
+              'Kill Benedictus.',
+              'Move through the safe gaps in his Earthen Maze and stay out of his big elemental attacks.',
             ),
+            'Follow Tavakai and Makoru.',
+            'Speak to The Hooded One and return to Kingsmarch.',
           ],
-        },
-        {
-          zone: 'Kedge Bay',
-          level: 51,
-          objectives: ["Go on to Journey's End."],
-          side: [mapPiece('Ripped', "In the Dead Man's Chest.")],
-        },
-        {
-          zone: "Journey's End",
-          level: 52,
-          objectives: [
-            o(
-              'Summon Tujen, then kill Captain Hartlin.',
-              'Keep moving away from his cannon and anchor attacks. He drops Verisium Ingots: Dannig makes them into Verisium Spikes in town.',
-            ),
-            o('Kill Omniphobia, Fear Manifest, then talk to Tujen.', 'The passives come from Tujen after Omniphobia, not from Hartlin.'),
-          ],
-          rewards: ['+2 weapon set passives (Tujen)'],
         },
         {
           zone: 'Ngakanu',
           level: 53,
-          objectives: [
-            o('Give the Shark Fin to Kaimana, if you have it.', "Pick Kaom's Lesson or Rakiata's Lesson."),
-            o('Fight to the Heart of the Tribe.', 'Head north when you can.'),
-          ],
-          side: ['The Mad Butcher.', 'The Meeting House chests.'],
+          objectives: ['Go to the Heart of the Tribe.'],
         },
         {
           zone: 'Heart of the Tribe',
           level: 53,
           objectives: [
-            o('Kill Tavakai, the Chieftain.', 'Keep moving through his wide melee and jade attacks, and hit him in the openings.'),
-            'Sail from Kingsmarch to Oriath Harbour for Act 5.',
+            o('Defeat Tavakai.', 'Keep moving through his wide melee and jade attacks, and hit him in the openings.'),
+            'Wait for Tavakai and Makoru to recover.',
+            'Return to Kingsmarch, speak to Makoru and sail to Oriath Harbour.',
           ],
+          side: ['Find the Meeting House: rare items.'],
         },
-        mission('Raider Village', 53),
         {
           zone: "Plunder's Point",
           level: 53,
           optional: true,
           objectives: [
             o(
-              'Show Makoru the four map pieces.',
-              'Frayed (Whakapanu Island), Ragged (Shrike Island), Torn (Isle of Kin) and Ripped (Kedge Bay).',
+              'Bring Makoru the four map pieces and sail here.',
+              'Torn (Isle of Kin), Ripped (Kedge Bay), Frayed (Whakapanu Island) and Ragged (Shrike Island).',
             ),
-            o('Reach the Deserted Post.', 'It unlocks Runeforging at the Verisium Anvil. Worth doing.'),
+            'The Expedition introduction.',
           ],
         },
       ],
@@ -852,127 +837,165 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
           zone: 'Oriath Harbour',
           level: 54,
           objectives: [
-            o('Free Cedrus and kill Odyg, the Watch Sergeant.', 'Get Odyg before he can report it.'),
-            'Find The Hideaway.',
+            'Free the Stranded Man and speak to Cedrus.',
+            o("Kill Odyg, at the water's edge.", 'Get him before he can report you.'),
+            'Enter The Hideaway.',
           ],
-          side: [o('A key and a locked chest.', 'On the Admiral and the Fair Marylene ships.')],
+          side: ["Find the Seafarer's Key and open the trunk: 3 rare jewels."],
         },
         {
           zone: 'The Hideaway',
           level: 60,
           town: true,
-          objectives: ['Talk to Cedrus, The Hooded One and Elwynian.'],
+          objectives: [
+            'Go to the Slums of Theopolis.',
+            'After The Cisterns: speak to Elwynian and use the Mysterious Vial (maximum Life).',
+            'After The Grand Arena: speak to Cedrus (2 passive points), then take the waypoint to Gardens of Cecilia.',
+            'After Blighted Crypt: speak to Elwynian, then take the waypoint to the Estate of the High Templar.',
+          ],
+          rewards: ['Maximum Life (Mysterious Vial)', '2 passive points (Cedrus)'],
         },
-        mission('Enslavement Quarry', 55),
-        mission('Twilight Watchtower', 60),
         {
           zone: 'Slums of Theopolis',
           level: 54,
-          objectives: [o('Kill Ursea, Matron of the Slumborn.', 'There is no waypoint in this zone.')],
+          objectives: ['Enter The Cisterns, near the Orphanage.'],
+          side: ["Kill Ursea in the Orphanage: a Greater Jeweller's Orb."],
         },
         {
           zone: 'The Cisterns',
           level: 55,
           objectives: [
-            'Kill The Vermin Lord.',
-            o('Destroy the Roach Nests on the Waterwheel, then use the Mysterious Vial.', "Elwynian's vial gives the life."),
+            'Destroy the Roach Nests on the Waterwheel.',
+            'Kill the Vermin Lord, near the exit.',
+            'Go to Plaza of Patrons.',
           ],
-          rewards: ['5% increased maximum Life'],
         },
         {
           zone: 'Plaza of Patrons',
           level: 55,
           objectives: [
-            'Kill The Profane Colossus.',
-            o('Summon Cedrus to start Dear Veronica.', 'The Grand Arena is entered from here.'),
+            o(
+              'Activate the waypoint and go to The Hideaway.',
+              'Speak to Elwynian there and use the Mysterious Vial for maximum Life, then take the waypoint back.',
+            ),
+            'Follow the statues to The Grand Arena.',
+            'Go to the Eternal Pantheon.',
           ],
         },
         {
           zone: 'The Grand Arena',
           level: 56,
-          optional: true,
-          objectives: ['Kill Thrax, Cyclops of Trarthus.', 'Bring Veronica to The Hideaway.'],
-          rewards: ['+2 weapon set passives'],
+          objectives: [
+            'Activate the waypoint, then go back to Plaza of Patrons.',
+            'After The Hallowed Tombs: kill Thrax and pick up Veronica.',
+            o('Then return to The Hideaway and speak to Cedrus: 2 passive points.', 'From there, take the waypoint to Gardens of Cecilia.'),
+          ],
+          rewards: ['2 passive points (Cedrus)'],
         },
         {
           zone: 'Eternal Pantheon',
           level: 56,
-          objectives: ['Kill Phanos, Last Disciple of Auria.', 'Speak to Innocence.'],
+          objectives: ['Free Innocence at the Temple Gate, at the edge of the map.', 'Go to The Hallowed Tombs.'],
+          side: ['Solve the Ring of Statues: jewellery.'],
         },
         {
           zone: 'The Hallowed Tombs',
           level: 56,
-          objectives: [o('Kill Caelus, Blighted Knight.', 'The Blighted Crypt opens from here.')],
-        },
-        {
-          zone: 'Gardens of Cecilia',
-          level: 57,
-          objectives: ['Carry on to the Fallen Estates.'],
-          side: ['Anatolia, the Dawn Artist.', 'The Hedge Maze.', 'The Overgrown Greenhouse.'],
+          objectives: [
+            'Activate the waypoints in Blighted Crypt and Gardens of Cecilia, in either order.',
+            'Take the second one to The Grand Arena.',
+          ],
         },
         {
           zone: 'Blighted Crypt',
           level: 58,
-          optional: true,
           objectives: [
-            'Destroy the Heart of the Blight.',
-            o('Break the Gemcrust Skull.', 'It gives the Spirit. Elwynian then gives you a level 14 Uncut Skill Gem.'),
+            o(
+              'Activate the waypoint.',
+              'If it is the first of the two, go back to The Hallowed Tombs. If it is the second, take it to The Grand Arena.',
+            ),
+            'After the Estate of the High Templar: kill the Blight Swarms at the Plagued Core.',
+            'Use the Gemcrust Skull: +40 Spirit.',
+            o('Return to The Hideaway and speak to Elwynian.', 'Then take the waypoint to the Estate of the High Templar.'),
           ],
-          rewards: ['+40 Spirit', 'Level 14 Uncut Skill Gem'],
+          rewards: ['+40 Spirit (Gemcrust Skull)'],
+        },
+        {
+          zone: 'Gardens of Cecilia',
+          level: 57,
+          objectives: [
+            o(
+              'Activate the waypoint.',
+              'If it is the first of the two, go back to The Hallowed Tombs. If it is the second, take it to The Grand Arena.',
+            ),
+            'After The Grand Arena: follow the edge of the gardens to the Fallen Estates.',
+          ],
+          side: ['Search the chessboard: a Greater Rune.', 'Kill Anatolia: a Rare Ring.'],
         },
         {
           zone: 'Fallen Estates',
           level: 57,
-          objectives: ["Reach the High Templar's gate."],
+          objectives: [
+            'Speak to Cedrus at the gate.',
+            'Skip the Den of Pleasure for now.',
+            'Go to the Estate of the High Templar.',
+          ],
         },
         {
           zone: 'Estate of the High Templar',
           level: 58,
-          objectives: [o('Place the four busts.', 'That brings out Siro.'), 'Kill Siro, the Tortured Beast.'],
-          rewards: ['+5% Chaos Resistance'],
+          objectives: [
+            'Activate the waypoint and take it to Blighted Crypt.',
+            'After Blighted Crypt: find the busts on both floors.',
+            'Place the busts in the Dining Hall.',
+            'Kill Siro and enter The Undercroft.',
+          ],
+          side: [
+            "Use the Gemling Apparatus: a Gemcutter's Prism.",
+            'Loot the Exhibit of Wealth: Regal, Exalted and Alchemy Orbs.',
+          ],
         },
         {
           zone: 'The Undercroft',
           level: 58,
-          objectives: ['Find Rafe in the Makeshift Prison.'],
-          side: ['The Black Strider.'],
+          objectives: ['Open the panel and enter the Den of Pleasure.', 'After the Den of Pleasure: go to the Cradle of the Nine.'],
+          side: ['Loot the Makeshift Prison: a Spirit Gem.'],
         },
         {
           zone: 'Den of Pleasure',
           level: 59,
-          optional: true,
-          objectives: [o('Kill Armando, the Showman.', "He also gives 5 Rogue's Markers.")],
-          rewards: ['+2 weapon set passives (book)'],
+          objectives: ['Kill Armando, at the edge of the map: 2 passive points.', 'Return to The Undercroft.'],
+          rewards: ['2 passive points (Armando)'],
         },
-        mission('Garrisoned Estate', 58),
         {
           zone: 'Cradle of the Nine',
           level: 59,
-          objectives: [o('Kill Paulius, Protector of the Nine.', 'He gives the Twilight Doctrine: experience.')],
+          objectives: [
+            'Follow the voice to the Ceremony.',
+            'Kill Paulius in the arena.',
+            'Open the sarcophagus and speak to Innocence.',
+            'Go to The Procession Hall.',
+          ],
         },
-        mission('Heretical Temple', 60),
         {
           zone: 'The Procession Hall',
           level: 59,
-          objectives: ['Kill Nero, Pontifex of Utopia.', 'Go on to Noble Terraces.'],
+          objectives: ['Kill Nero.', 'Go to the Noble Terraces.'],
         },
         {
           zone: 'Noble Terraces',
           level: 60,
-          objectives: [
-            'Find the Sea Gate and hear Lumerius speak.',
-            o('Kill Magnus, Gavel of the Saviour.', 'That opens the Sea Gate.'),
-          ],
+          objectives: ['Kill Magnus and pull the lever.', 'Go to the Square of the Saviour.'],
         },
         {
           zone: 'Square of the Saviour',
           level: 60,
           objectives: [
-            'Speak to The Hooded One.',
             o(
-              'Kill Lumerius, the Saviour, to finish Act 5.',
-              "Two phases. The first is mostly physical melee: dodge his inward and downward slams, they can't be blocked.\nThe second adds lightning beams and a flamethrower. A 12 Dec hotfix made it hit less hard.",
+              'Kill Lumerius.',
+              "Two phases. The first is mostly physical melee: dodge his inward and downward slams, they can't be blocked.\nThe second adds lightning beams and a flamethrower.",
             ),
+            'Enter All That Remains.',
           ],
           tip: 'Cap your Lightning and Fire resistances first.',
         },
@@ -982,112 +1005,90 @@ export const CAMPAIGN_GUIDE: CampaignGuide = {
       id: 'act6',
       name: 'Act 6: The Beast',
       levels: '61-64',
-      freeOrder: true,
-      note: "The first three Dreams in any order. Oriana's Dream opens after them.",
+      note: "The three Dreams can be done in any order. Oriana's Dream opens after them.",
       steps: [
         {
           zone: 'All That Remains',
           level: 64,
           town: true,
-          objectives: ['Speak to The Hooded One.', 'Cross the Corrupted Expanse to reach the Dreams.'],
+          objectives: ["Collect Lumerius's loot.", 'Go to the Corrupted Expanse.'],
         },
         {
           zone: 'Corrupted Expanse',
           level: 61,
           objectives: [
-            'Take the waypoint.',
-            o(
-              'Find the way into the Dreams.',
-              "The Expanse joins all four. Free Asala, Doryani and Tavakai, then go back to The Hooded One to enter Oriana's Dream.",
-            ),
-          ],
-          side: [
-            o(
-              'Rare monsters: Wicked Amalgam, Twisted Brute, Twisted Sanguimancer and Malformed Fleshmass.',
-              'No special reward. The Malformed Fleshmass has the most life.',
-            ),
+            "Clear Asala's Dream.",
+            "Clear Doryani's Dream.",
+            "Clear Tavakai's Dream.",
+            "Speak to The Hooded One and enter Oriana's Dream.",
           ],
         },
+        // The Dreams' area level is 61 to 63, by the order you clear them.
         {
           zone: "Asala's Dream",
           level: 62,
           objectives: [
             o(
-              'Free Asala, the Divine Sekhema, and defeat her.',
+              'Rescue Sekhema Asala.',
               "She fights with bow and spear and raises ice walls. The walls bursting are her biggest physical hits, and her arrow-rain slam can't be blocked: get off the walls before they burst.",
             ),
-            'Open the cocoon.',
+            'Return to the Corrupted Expanse.',
           ],
-          side: [
-            o('Ivory Allegiance.', 'A rare monster. No permanent reward.'),
-            o('Kaladi, the Water Priestess.', 'Free her at the Serene Interloper marker. No permanent reward.'),
-          ],
+          side: ['Check the vendor: a unique item.'],
         },
-        // Doryani's Dream and the zones after Tavakai's are from web walkthroughs, not yet seen in a log.
         {
           zone: "Doryani's Dream",
+          level: 62,
           objectives: [
             o(
-              'Free Doryani, the Prodigium, and defeat him.',
+              'Rescue Doryani.',
               "Mostly lightning, so cap Lightning Resistance first. Watch the spinning laser, the big beam, thrown crystals that explode, and a chest blast you can't block. His twin flamethrowers and clap slam add fire.",
             ),
-            'Open the cocoon.',
+            'Return to the Corrupted Expanse.',
           ],
-          side: [o('The Discarded Prototype.', 'A rare monster. No permanent reward.')],
         },
         {
           zone: "Tavakai's Dream",
-          level: 61,
+          level: 62,
           objectives: [
             o(
-              'Free Tavakai, the Ngakuramakoi, and defeat him.',
+              'Rescue Tavakai.',
               'All melee: jade stomps, triple slams, leaps with an earthquake after, and spinning slams that send out waves. Stay out of the slam circles and hit him after each combo.',
             ),
-            'Open the cocoon.',
+            'Return to the Corrupted Expanse.',
           ],
-          side: [o('Jade Legacy.', 'A rare monster: Akoya, turned to jade. No permanent reward.')],
         },
         {
           zone: "Oriana's Dream",
+          level: 63,
           objectives: [
-            o('Find Oriana and listen to her.', 'The Hooded One opens this Dream once Asala, Doryani and Tavakai are free.'),
             o(
-              'Kill Oriana, the Fractured, at the Church of the Fractured.',
-              "Sword barrages from both sides, spinning blades you can't parry, sword fans from portals, and portal dashes. Keep moving sideways and save your dodge roll for her slams.\nThe book can take about 30 seconds to drop.",
+              'Kill Oriana, at the end: 2 passive points.',
+              "Sword barrages from both sides, spinning blades you can't parry, sword fans from portals, and portal dashes. Keep moving sideways and save your dodge roll for her slams.",
             ),
+            'Go to the Domain of the Beast.',
           ],
-          rewards: ['+2 weapon set passives (book)'],
-          side: [o('Rare monsters: Seraph of Blind Faith, Remnant of Dogma and Husk of Fervour.', 'No special reward.')],
+          rewards: ['2 passive points (Oriana)'],
         },
         {
           zone: 'Domain of the Beast',
-          objectives: [
-            'Fight through to the Nexus of Nightmare.',
-            o('Take the Essences on the way.', 'Crystals, marked on the map.'),
-          ],
-          side: [
-            o(
-              'Rare monsters: Dread Abomination, Aperture of Nightmare and Sentient Carapace.',
-              'Each has close to half a million life. Skip them if your damage is low.',
-            ),
-          ],
+          level: 64,
+          objectives: ['Go to the Nexus of Nightmare.'],
+          side: ['Clear the two encounters: Essences.'],
         },
         {
           zone: 'Nexus of Nightmare',
+          level: 64,
           objectives: [
-            o('Cap all three elemental resistances.', 'The Beast is mostly physical, so armour and life matter most, but its second phase adds fire, cold and lightning beams.'),
             o(
-              'Kill The Beast to finish the campaign.',
-              "Phase 1: leave the beam's line early, and don't stand at the heart when it pulses. Keep a life flask ready.\nPhase 2: roll away from the Walling Slam, its heaviest hit, and step off the bone markers before they burst.\nPhase 3: dodge roll the Orbital Pounce. Exploding flesh walls leave burning ground.",
+              'Kill the Beast and collect its loot.',
+              "Phase 1: leave the beam's line early, and don't stand at the heart when it pulses.\nPhase 2: roll away from the Walling Slam, its heaviest hit, and step off the bone markers before they burst.\nPhase 3: dodge roll the Orbital Pounce. Exploding flesh walls leave burning ground.",
             ),
-            o(
-              'Check your bags for the Book of Specialisation.',
-              'Most guides say The Beast gives a second book with +2 weapon set passives. It has no map marker. One guide says Doryani hands it over in The Ziggurat Refuge.',
-            ),
+            'Speak to Doryani and go to The Ziggurat Refuge.',
+            'Claim the Book of Specialisation in town.',
           ],
-          rewards: ['+2 weapon set passives (book)'],
-          side: [o('Strongboxes.', 'One guide says to open them before the fight, because the quest moves you on right after.')],
-          tip: 'Next is the Atlas: go with Doryani to The Ziggurat Refuge, the endgame town. He gives you your first Waystone.',
+          side: ['Loot sections 2 and 3 before the fight: 2 Strongboxes.'],
+          tip: 'Next is the Atlas: The Ziggurat Refuge is the endgame town.',
         },
       ],
     },

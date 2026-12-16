@@ -383,11 +383,12 @@ resistances, passive points, ascendancy trials). It follows the game's
   right corner (or the tray's **Campaign guide > Move guide**), drag it by its
   header, then press **Lock in place**. **Put guide back beside the minimap**
   in the tray resets it.
-- Going back to town or revisiting an old zone keeps your place. Entering a
-  zone further on jumps ahead. The zone's level from the log has to fit the
-  act, so endgame maps or another character can't pull it into the wrong act,
-  and a clearly earlier zone (say level 13 while the guide is in Act 3)
-  brings it back. In Act 4 the islands can be done in any order.
+- Each zone has one step, so entering a zone on the route shows that zone,
+  whether it is ahead or one you come back to. Going back to town keeps the
+  zone you came from on screen: its last line says what to do in town. The
+  zone's level from the log has to fit the act, so endgame maps or another
+  character can't pull it into the wrong act, and a clearly earlier zone (say
+  level 13 while the guide is in Act 3) brings it back.
 - Your place is saved between runs. The tray menu can jump to an act or
   restart from Act 1.
 - The log is found in the usual Steam and standalone install folders. If it is
@@ -397,8 +398,11 @@ resistances, passive points, ascendancy trials). It follows the game's
   replaces the built-in route; **Reload guide steps** picks up your edits.
 
 The built-in route is the PoE2 1.0 campaign (11 Dec 2026): Acts 1-6, no
-Interludes. The later Act 6 zones come from web walkthroughs and have no
-area level yet, so they are matched by the act's level range instead.
+Interludes, with the zone order, objectives and rewards of PoE Overlay II's
+recommended campaign guide (Dec 2026). Side bosses, chests and shrines are
+listed under Optional with what they give, and a zone you pass through twice
+says what to do on the later visit ("After The Red Vale: ..."). Act 2 and Act 4
+list their recommended order on the town step; any order works.
 
 ### Mod tiers and abyss crafting
 
