@@ -24,6 +24,18 @@ import { classItem, otherConditions } from './tiers';
  * stay that way.
  */
 
+/**
+ * The volume a CustomAlertSound line can give: 0 to 300; with no number the
+ * game plays a custom sound at 100 (Dec 16 2026, pathofexile.com/item-filter/about).
+ */
+export const MAX_ALERT_VOLUME = 300;
+
+/** A volume the game takes: a whole number from 0 to 300 (300 when it isn't a number). */
+export function clampVolume(volume: number): number {
+  if (!Number.isFinite(volume)) return MAX_ALERT_VOLUME;
+  return Math.min(MAX_ALERT_VOLUME, Math.max(0, Math.round(volume)));
+}
+
 /** Audio files the game accepts for CustomAlertSound. */
 export const TTS_EXTENSIONS = ['.mp3', '.wav'];
 
@@ -213,6 +225,11 @@ function alertOf(block: FilterBlock): { line: BlockLine; volume?: string; file?:
 export interface TtsOptions {
   /** Parent tiers (see parent-tiers.ts) whose rules keep their own alert sounds. */
   offTiers?: ReadonlySet<ParentTier>;
+  /**
+   * The volume every spoken name plays at (0 to 300, clamped). Missing: each
+   * plays at its tier's alert volume, 300 when the tier gives none.
+   */
+  volume?: number;
 }
 
 export function planTts(
@@ -264,8 +281,11 @@ export function planTts(
 // ---------------------------------------------------------------------------
 // Writing and removing [SAY] rules
 
-/** A copy of `source` that matches only `item` and plays `file` instead of its alert. */
-export function spokenCopy(source: FilterBlock, item: string, file: string, id: number): FilterBlock {
+/**
+ * A copy of `source` that matches only `item` and plays `file` instead of its
+ * alert, at `volume` (0 to 300) or else at the alert's own volume.
+ */
+export function spokenCopy(source: FilterBlock, item: string, file: string, id: number, volume?: number): FilterBlock {
   const alert = alertOf(source)!;
   const indent = source.lines.find((l) => l.keyword)?.indent ?? '\t';
   const lines: BlockLine[] = [];
@@ -280,8 +300,8 @@ export function spokenCopy(source: FilterBlock, item: string, file: string, id: 
       continue;
     }
     if (line === alert.line) {
-      const volume = alert.volume ?? '300';
-      lines.push({ keyword: 'CustomAlertSound', values: [file, volume], quoted: [true, false], indent: line.indent || indent });
+      const loudness = volume === undefined ? (alert.volume ?? String(MAX_ALERT_VOLUME)) : String(clampVolume(volume));
+      lines.push({ keyword: 'CustomAlertSound', values: [file, loudness], quoted: [true, false], indent: line.indent || indent });
       continue;
     }
     if (/^(PlayAlertSound|PlayAlertSoundPositional|CustomAlertSound|CustomAlertSoundOptional)$/.test(line.keyword)) continue;
@@ -327,7 +347,7 @@ export function stripTts(doc: FilterDocument): number {
 }
 
 /** Puts a [SAY] rule above each rule in the plan. Returns how many rules it wrote. */
-export function insertTts(doc: FilterDocument, plan: TtsPlanEntry[]): number {
+export function insertTts(doc: FilterDocument, plan: TtsPlanEntry[], volume?: number): number {
   const before = new Map<FilterBlock, FilterBlock[]>();
   let nextId = -1;
   // Copies above one rule follow the clip order (A to Z), so the output is stable.
@@ -335,7 +355,7 @@ export function insertTts(doc: FilterDocument, plan: TtsPlanEntry[]): number {
     if (entry.status !== 'spoken') continue;
     for (const rule of entry.rules) {
       const list = before.get(rule) ?? [];
-      list.push(spokenCopy(rule, entry.item, entry.file, nextId--));
+      list.push(spokenCopy(rule, entry.item, entry.file, nextId--, volume));
       before.set(rule, list);
     }
   }
@@ -377,7 +397,7 @@ export function withTts(
   const doc = parseFilter(text);
   stripTts(doc);
   const plan = planTts(doc, clips, muted, options);
-  const rules = insertTts(doc, plan);
+  const rules = insertTts(doc, plan, options.volume);
   return { text: serializeFilter(doc), rules, items: plan.filter((p) => p.status === 'spoken').length };
 }
 

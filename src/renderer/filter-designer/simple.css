@@ -408,6 +408,10 @@ body:not(.mode-simple) .simple-only { display: none !important; }
 /* A card's title on the left, the preview volume on the right. */
 .s-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .s-card-head .s-sub { margin: 0; }
+/* Voice volume (in game) under the names switch; the preview volume stays with the voice cards. */
+.s-voice-volume-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.s-voice-volume-row .voice-volume input[type='range'] { width: 220px; }
+.s-voice-step > .s-voice-volume-row { margin-top: -6px; padding: 10px 16px; border: none; border-radius: 12px; background: rgba(0, 0, 0, 0.3); }
 .s-voice-step-foot { justify-content: space-between; }
 .s-voice-step-foot > .preview-volume { margin-left: auto; }
 /* Sample or Full, beside the volume: each half shows how many items it names here. */

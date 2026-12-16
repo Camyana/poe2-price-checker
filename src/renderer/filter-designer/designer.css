@@ -287,6 +287,23 @@ input:disabled, select:disabled { opacity: 0.4; }
 .preview-volume .pv-value { min-width: 32px; text-align: right; font-variant-numeric: tabular-nums; }
 .preview-volume .pv-label { color: var(--text); }
 .edit-controls .preview-volume { padding: 0 6px; }
+/* Voice volume: in-game loudness of spoken names, written into the filter. Blue, so it reads apart from the gold preview volume. */
+.voice-volume { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; white-space: nowrap; cursor: pointer; color: var(--muted); }
+.voice-volume .vv-icon { display: inline-flex; color: #8fc3ff; }
+.voice-volume .vv-label { color: var(--text); display: inline-flex; align-items: baseline; gap: 6px; }
+.voice-volume .vv-where {
+  font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: #8fc3ff;
+  padding: 1px 5px; border-radius: 5px; border: 1px solid rgba(143, 195, 255, 0.35);
+}
+.voice-volume input[type='range'] {
+  -webkit-appearance: none; appearance: none; width: 140px; height: 4px; margin: 0; border-radius: 99px; cursor: pointer;
+  background: linear-gradient(to right, #8fc3ff var(--vv, 100%), rgba(255, 255, 255, 0.16) var(--vv, 100%));
+}
+.voice-volume input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%; background: #eaf4ff; border: 2px solid #8fc3ff;
+}
+.voice-volume input[type='range']:focus-visible { outline: 1px solid rgba(143, 195, 255, 0.5); outline-offset: 4px; }
+.voice-volume .vv-value { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; color: #cfe6ff; }
 .tts-control { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .tts-control.on { color: #f3e7d3; }
 .tts-control.unavailable { opacity: 0.5; }

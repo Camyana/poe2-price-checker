@@ -79,7 +79,7 @@ import { icon, type IconName } from './icons';
 import { chaseCard } from './chase-view';
 import { styleGrid, styleName, stylePage, styleSupported } from './style-view';
 import { LOOT_SCENES, previewDrops, tierVisibility, type DropResult, type TierVisibility } from '../../core/filter/loot-preview';
-import { beam, h, itemLabel, minimapIcon, playAlert, previewVolumeControl } from './preview';
+import { beam, h, itemLabel, minimapIcon, playAlert, previewVolumeControl, voiceVolumeControl } from './preview';
 
 export type SimplePage = 'home' | 'loot' | 'class' | 'chase' | 'items' | 'prices' | 'sounds' | 'voice' | 'style';
 
@@ -120,6 +120,12 @@ export interface SimpleTts {
   scaleCounts(): Record<VoiceScale, number> | undefined;
   /** Picks the scale for this filter, or (`everywhere`) the default for every filter. */
   setScale(scale: VoiceScale, everywhere?: boolean): Promise<void>;
+  /** In-game volume of spoken clips, 0 to 300 (300 until set). */
+  voiceVolume(): number;
+  /** The voice volume slider's tooltip. */
+  voiceVolumeHint(): string;
+  /** Sets the voice volume for this filter, or (`everywhere`) the default for every filter. */
+  setVoiceVolume(volume: number, everywhere?: boolean): Promise<void>;
 }
 
 /** What simple mode needs from the designer. */
@@ -1399,7 +1405,7 @@ function voicePage(host: SimpleHost): HTMLElement {
   return h(
     'div',
     { class: 's-stack s-voice-page' },
-    card(speakSwitch(host, 's-voice-on')),
+    card(speakSwitch(host, 's-voice-on'), voiceVolumeRow(host, 's-voice-volume-game', false)),
     card(
       h(
         'div',
@@ -1461,6 +1467,22 @@ function scaleControl(host: SimpleHost, id: string, everywhere: boolean): HTMLEl
     { class: 's-seg s-seg-sm s-voice-scale', id, role: 'group', 'aria-label': 'Clips: Sample or Full' },
     option('sample', 'Sample', "Sample: only the voice's showcase clips (Divine Orb, Mirror…)."),
     option('full', 'Full', 'Full: every item the voice has a clip for.'),
+  );
+}
+
+/**
+ * The in-game voice volume, while names are on: saved into the filter's
+ * spoken rules, unlike the preview volume. `everywhere`: the default for
+ * every filter (the wizard).
+ */
+function voiceVolumeRow(host: SimpleHost, id: string, everywhere: boolean): HTMLElement | null {
+  const tts = host.tts;
+  if (!tts.on()) return null;
+  return h(
+    'div',
+    { class: 's-voice-volume-row' },
+    voiceVolumeControl(id, tts.voiceVolume(), (v, done) => done && void tts.setVoiceVolume(v, everywhere), tts.voiceVolumeHint()),
+    h('span', { class: 's-kicker' }, 'How loud names play in game'),
   );
 }
 
@@ -1638,6 +1660,7 @@ function wizard(host: SimpleHost): HTMLElement {
         'div',
         { class: 's-stack s-voice-step' },
         speakSwitch(host, 's-wiz-voice-on'),
+        voiceVolumeRow(host, 's-wiz-voice-volume-game', true),
         voiceGrid(host, true),
         h('div', { class: 's-row s-voice-step-foot' }, scaleControl(host, 's-wiz-voice-scale', true), previewVolumeControl('s-wiz-volume', true)),
       );

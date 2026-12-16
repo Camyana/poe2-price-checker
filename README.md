@@ -202,6 +202,18 @@ clips only for the sample. Reaction sounds work at either setting, and
 switching back to Full brings every rule back. While the switch shows in a
 narrow window, Advanced's Undo, Redo and Save as… become icons.
 
+**Voice volume.** While names are on, a blue **Voice volume (in game)** slider
+sits under **Speak item names** on the Voice page, in the wizard's Voice step,
+and at the top of Advanced's **Spoken names** page. It sets how loud spoken
+names and reaction clips play in game: the volume number on their
+`CustomAlertSound` lines, 0 to 300% (300 is the most the game takes; a custom
+sound with no number plays at 100). Saving writes that number on every
+`[SAY]` rule and every reaction line. Until the slider is moved, each name
+plays at its tier's own alert volume, as before. Like the voice, the wizard
+sets the default and the other two set the open filter (`voiceVolume`,
+`voiceVolumeFor` in `tts-settings.json`). Voice previews in the designer play
+at it too. The preview volume only changes what you hear in the app.
+
 **Tiers that speak.** While names are on, each tier row on the Sounds page has a
 **TTS** checkbox. It is the same setting as the S, A, B… chips on the Voice
 page: a tier with it unticked keeps its alert sound.

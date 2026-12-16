@@ -35,6 +35,9 @@
 .tts-control.unavailable { display: none; }
 .tts-count { min-width: 0; }
 .tts-voice { padding: 2px 6px; font-size: 12px; max-width: 132px; border-radius: 7px; }
+/* Voice volume on the Spoken names page. */
+.tts-volume-row { display: flex; align-items: center; padding: 10px 14px; margin-bottom: 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); }
+.tts-volume-row .voice-volume input[type='range'] { width: 200px; }
 /* Sample or Full: two small segments beside the voice menu. */
 .tts-scale[hidden] { display: none; }
 .tts-scale .s-seg-btn { padding: 2px 8px; font-size: 11px; }

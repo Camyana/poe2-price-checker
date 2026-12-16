@@ -571,13 +571,17 @@ test('setup: a Voice step switches spoken names on and picks the voice for every
   await expect(wiz.locator('#s-wiz-voice-on-state')).toHaveText('1 item · Ship AI');
   // Ship AI has no sample: nothing to choose.
   await expect(scale).toHaveCount(0);
+  // The in-game voice volume set here is the default for every filter.
+  await expect(wiz.locator('#s-wiz-voice-volume-game')).toHaveValue('300');
+  await wiz.locator('#s-wiz-voice-volume-game').fill('120');
+  await expect(wiz.locator('.s-voice-volume-row .vv-value')).toHaveText('120%');
 
   // Saving copies the pack into the game folder and the spoken rule plays it from there.
   await page.locator('#s-wiz-next').click();
   await expect(page.locator('.s-wizard-title')).toHaveText('Ready to play');
   await wiz.locator('.s-play-save').click();
   await expect(wiz.locator('.s-play-save')).toHaveText('Saved');
-  expect(saved()).toContain('CustomAlertSound "voices/shipai/Divine Orb.wav" 300');
+  expect(saved()).toContain('CustomAlertSound "voices/shipai/Divine Orb.wav" 120');
   expect(existsSync(join(filterDir, 'voices', 'shipai', 'Divine Orb.wav'))).toBe(true);
   expect(existsSync(join(filterDir, 'voices', 'shipai', '_Woah Jackpot.wav'))).toBe(true);
   expect(existsSync(join(filterDir, 'voices', 'shipai', 'preview-intro.wav'))).toBe(false);
@@ -589,6 +593,57 @@ test('setup: a Voice step switches spoken names on and picks the voice for every
   expect(settings.voiceFor).toBeUndefined();
   expect(settings.scale).toBe('sample');
   expect(settings.scaleFor).toBeUndefined();
+  expect(settings.voiceVolume).toBe(120);
+  expect(settings.voiceVolumeFor).toBeUndefined();
+});
+
+test('voice volume: one in-game volume on every spoken rule, set on the Voice page or in Advanced', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await openSimple(join(fixtures, 'currency-tiers.filter'), makeVoices());
+  await page.locator('.s-rail-btn[data-page="voice"]').click();
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  // Not set: the spoken rules play at their tier's volume, as before.
+  expect(saved()).toContain('CustomAlertSound "voices/arena/Divine Orb.wav" 300');
+  const slider = page.locator('#s-voice-volume-game');
+  await expect(slider).toHaveValue('300');
+  // Its own control, apart from the preview volume, and it says it is for the game.
+  await expect(page.locator('.s-voice-volume-row .vv-where')).toHaveText('in game');
+  await expect(page.locator('#s-voice-volume')).toHaveValue('80');
+
+  // 150%: the filter needs saving, and every spoken rule plays at 150.
+  await slider.fill('150');
+  await expect(page.locator('.s-voice-volume-row .vv-value')).toHaveText('150%');
+  await expect(page.locator('#save')).toHaveText('Save');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  expect(saved()).toContain('CustomAlertSound "voices/arena/Divine Orb.wav" 150');
+  expect(saved()).toContain('CustomAlertSound "voices/arena/Mirror of Kalandra.wav" 150');
+  expect(saved()).not.toMatch(/voices\/arena\/[^"]+" 300/);
+  const settings = JSON.parse(readFileSync(join(userData, 'filter-designer', 'tts-settings.json'), 'utf8'));
+  expect(settings.voiceVolumeFor).toEqual({ 'My filter.filter': 150 });
+  expect(settings.voiceVolume).toBeUndefined();
+  // A voice preview plays at it too, so it sounds as it will in game.
+  await page.locator('.s-voice-card[data-voice="arena"] .s-voice-item').click();
+  await expect.poll(() => page.evaluate(() => (window as any).__designerPreview.lastClipVolume)).toBe(150);
+
+  // Advanced: the same volume on the Spoken names page; 200 there rewrites the rules.
+  await page.locator('#mode-toggle').click();
+  await page.locator('#tts-view').click();
+  const adv = page.locator('#tts-voice-volume');
+  await expect(adv).toHaveValue('150');
+  await adv.fill('200');
+  await expect(page.locator('.tts-volume-row .vv-value')).toHaveText('200%');
+  await page.locator('#save').click();
+  await expect.poll(() => saved()).toContain('CustomAlertSound "voices/arena/Divine Orb.wav" 200');
+  expect(saved()).not.toContain('" 150');
+
+  // Back in Simple: 200 there too. Names off: no voice volume to set.
+  await page.locator('#mode-toggle').click();
+  await expect(slider).toHaveValue('200');
+  await page.locator('label.switch:has(#s-voice-on)').click();
+  await expect(page.locator('#s-voice-on')).not.toBeChecked();
+  await expect(slider).toHaveCount(0);
 });
 
 test('voice scale: Sample speaks only the sample, Full every clip, the same in Advanced; TTS boxes per tier on the Sounds page', async () => {

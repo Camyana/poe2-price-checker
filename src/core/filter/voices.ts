@@ -1,5 +1,5 @@
 import { blocks, parseFilter, serializeFilter, type FilterDocument } from './document';
-import { isReactionClip, isTtsClipFile, matchClips, type ClipMatch } from './tts';
+import { clampVolume, isReactionClip, isTtsClipFile, matchClips, type ClipMatch } from './tts';
 
 /**
  * Voice packs: sets of spoken-name and reaction clips in one voice ("Arena
@@ -99,10 +99,10 @@ const CUSTOM_SOUND = /^CustomAlertSound(Optional)?$/;
 /**
  * Points every custom sound that plays a reaction clip ("_Woah Jackpot.mp3",
  * in the filter folder or in any pack) at the same reaction in `voice`, when
- * `files` (the voice's clips) has it. Other sounds are left alone. Returns how
- * many lines changed.
+ * `files` (the voice's clips) has it, and at `volume` (0 to 300) when given.
+ * Other sounds are left alone. Returns how many lines changed.
  */
-export function useVoiceReactions(doc: FilterDocument, voice: string, files: readonly string[]): number {
+export function useVoiceReactions(doc: FilterDocument, voice: string, files: readonly string[], volume?: number): number {
   const have = new Set(files.filter((f) => isReactionClip(f) && isTtsClipFile(f)));
   if (!have.size) return 0;
   let changed = 0;
@@ -114,9 +114,10 @@ export function useVoiceReactions(doc: FilterDocument, voice: string, files: rea
       const name = clipFileName(current);
       if (!have.has(name)) continue;
       const wanted = voiceClipPath(voice, name);
-      if (current === wanted) continue;
-      line.values = [wanted, ...line.values.slice(1)];
-      line.quoted = [true, ...line.quoted.slice(1)];
+      const loudness = volume === undefined ? line.values[1] : String(clampVolume(volume));
+      if (current === wanted && line.values[1] === loudness) continue;
+      line.values = loudness === undefined ? [wanted, ...line.values.slice(1)] : [wanted, loudness, ...line.values.slice(2)];
+      line.quoted = loudness === undefined ? [true, ...line.quoted.slice(1)] : [true, false, ...line.quoted.slice(2)];
       line.raw = undefined;
       changed++;
     }
@@ -124,9 +125,9 @@ export function useVoiceReactions(doc: FilterDocument, voice: string, files: rea
   return changed;
 }
 
-/** The filter text with its reaction sounds in `voice` (unchanged text when nothing moves). */
-export function withVoiceReactions(text: string, voice: string, files: readonly string[]): string {
+/** The filter text with its reaction sounds in `voice`, at `volume` if given (unchanged text when nothing moves). */
+export function withVoiceReactions(text: string, voice: string, files: readonly string[], volume?: number): string {
   if (!files.some(isReactionClip)) return text;
   const doc = parseFilter(text);
-  return useVoiceReactions(doc, voice, files) ? serializeFilter(doc) : text;
+  return useVoiceReactions(doc, voice, files, volume) ? serializeFilter(doc) : text;
 }

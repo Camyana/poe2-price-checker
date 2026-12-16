@@ -82,6 +82,8 @@ export function itemLabel(style: FilterStyle, text: string, visibility: Visibili
 
 /** What playAlert last did, for tests. */
 export let lastPlayed: { id: string; source: 'game' | 'chime' | 'clip' } | undefined;
+/** The filter volume (0 to 300) the last clip played at, for tests. */
+export let lastClipVolume: number | undefined;
 
 /** A light beam swatch for PlayEffect. */
 export function beam(style: FilterStyle, tall = false): HTMLElement | null {
@@ -192,6 +194,51 @@ export function previewVolumeControl(id: string, label = false): HTMLElement {
   return wrap;
 }
 
+/**
+ * "Voice volume": how loud spoken names play in game, the number on their
+ * CustomAlertSound lines (0 to 300, shown as 0 to 300%: the game plays a
+ * custom sound at 100% when a line gives none). Unlike the preview volume it
+ * is saved into the filter. `set` gets every move (`done` false) and the
+ * final value when the slider is let go (`done` true).
+ */
+export function voiceVolumeControl(id: string, value: number, set: (volume: number, done: boolean) => void, hint?: string): HTMLElement {
+  const input = h('input', {
+    type: 'range',
+    id,
+    min: '0',
+    max: '300',
+    step: '10',
+    value: String(value),
+    'aria-label': 'Voice volume in game',
+  });
+  const shown = h('span', { class: 'vv-value' });
+  const paint = () => {
+    const v = Number(input.value);
+    shown.textContent = `${v}%`;
+    wrap.style.setProperty('--vv', `${(v / 300) * 100}%`);
+  };
+  input.addEventListener('input', () => {
+    paint();
+    set(Number(input.value), false);
+  });
+  input.addEventListener('change', () => set(Number(input.value), true));
+  const wrap = h(
+    'label',
+    {
+      class: 'voice-volume',
+      title:
+        hint ??
+        'In-game volume of spoken names and reaction clips, saved into the filter (100% is the game\'s normal, 300% its loudest). The preview volume only changes what you hear here.',
+    },
+    h('span', { class: 'vv-icon' }, icon('voice', 16)),
+    h('span', { class: 'vv-label' }, 'Voice volume', h('span', { class: 'vv-where' }, 'in game')),
+    input,
+    shown,
+  );
+  paint();
+  return wrap;
+}
+
 /** Decodes the game's alert sounds (.ogg bytes keyed "1"…"16") for playAlert. Returns how many loaded. */
 export async function loadGameSounds(sounds: Record<string, Uint8Array>): Promise<number> {
   const { ctx } = audioOut();
@@ -293,6 +340,7 @@ export async function playClip(file: string, load: () => Promise<Uint8Array>, vo
   };
   source.start();
   lastPlayed = { id: file, source: 'clip' };
+  lastClipVolume = volume;
   return true;
 }
 

@@ -87,6 +87,13 @@ export interface TtsSettings {
   scale?: VoiceScale;
   /** Scales picked for one filter, by filter file name. */
   scaleFor?: Record<string, VoiceScale>;
+  /**
+   * In-game volume of every spoken clip (CustomAlertSound's 0 to 300), unless
+   * set for one filter below. Missing: each plays at its tier's alert volume.
+   */
+  voiceVolume?: number;
+  /** Voice volumes set for one filter, by filter file name. */
+  voiceVolumeFor?: Record<string, number>;
 }
 
 /** The voice packs the app ships (see core/filter/voices.ts). */

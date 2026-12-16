@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { catalogFromTradeStatic, type CatalogItem } from '../core/filter/catalog';
 import { filterDisplayName, filterFileName } from '../core/filter/file-names';
-import { isTtsClipFile } from '../core/filter/tts';
+import { clampVolume, isTtsClipFile } from '../core/filter/tts';
 import { isVoiceId, isVoiceScale, scaledFiles, voiceClipPath, type VoicePackInfo, type VoiceScale } from '../core/filter/voices';
 import type { TradeStaticGroup } from '../core/trade/types';
 import {
@@ -310,14 +310,33 @@ export class FilterDesigner {
         for (const [file, scale] of Object.entries(raw.scaleFor)) if (isVoiceScale(scale)) scaleFor[file] = scale;
       }
       const scale = isVoiceScale(raw.scale) ? raw.scale : undefined;
-      return { offFor: strings(raw.offFor), muted: strings(raw.muted), offTiers, ...(voice ? { voice } : {}), voiceFor, ...(scale ? { scale } : {}), scaleFor };
+      const isVolume = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+      const voiceVolumeFor: Record<string, number> = {};
+      if (raw.voiceVolumeFor && typeof raw.voiceVolumeFor === 'object' && !Array.isArray(raw.voiceVolumeFor)) {
+        for (const [file, v] of Object.entries(raw.voiceVolumeFor)) if (isVolume(v)) voiceVolumeFor[file] = clampVolume(v);
+      }
+      const voiceVolume = isVolume(raw.voiceVolume) ? clampVolume(raw.voiceVolume) : undefined;
+      return {
+        offFor: strings(raw.offFor),
+        muted: strings(raw.muted),
+        offTiers,
+        ...(voice ? { voice } : {}),
+        voiceFor,
+        ...(scale ? { scale } : {}),
+        scaleFor,
+        ...(voiceVolume !== undefined ? { voiceVolume } : {}),
+        voiceVolumeFor,
+      };
     } catch {
-      return { offFor: [], muted: [], offTiers: {}, voiceFor: {}, scaleFor: {} };
+      return { offFor: [], muted: [], offTiers: {}, voiceFor: {}, scaleFor: {}, voiceVolumeFor: {} };
     }
   }
 
   private async saveTtsSettings(settings: TtsSettings): Promise<void> {
     const path = this.ttsSettingsPath();
+    const volumeFor = Object.entries(settings.voiceVolumeFor ?? {})
+      .filter((e): e is [string, number] => typeof e[1] === 'number' && Number.isFinite(e[1]))
+      .map(([file, v]) => [file, clampVolume(v)] as const);
     await mkdir(dirname(path), { recursive: true });
     const out = {
       offFor: settings.offFor,
@@ -327,6 +346,8 @@ export class FilterDesigner {
       ...(settings.voiceFor && Object.keys(settings.voiceFor).length ? { voiceFor: settings.voiceFor } : {}),
       ...(isVoiceScale(settings.scale) ? { scale: settings.scale } : {}),
       ...(settings.scaleFor && Object.keys(settings.scaleFor).length ? { scaleFor: settings.scaleFor } : {}),
+      ...(typeof settings.voiceVolume === 'number' && Number.isFinite(settings.voiceVolume) ? { voiceVolume: clampVolume(settings.voiceVolume) } : {}),
+      ...(volumeFor.length ? { voiceVolumeFor: Object.fromEntries(volumeFor) } : {}),
     };
     await writeFile(path, JSON.stringify(out, null, 2) + '\n', 'utf8');
   }

@@ -56,6 +56,8 @@ import {
   ORIGINAL_VOICE,
   VOICES_FOLDER,
   scaledFiles,
+  clampVolume,
+  MAX_ALERT_VOLUME,
   voiceClipPath,
   voiceClips,
   withVoiceReactions,
@@ -318,6 +320,7 @@ async function saveAs(): Promise<void> {
   const wasOffTiers = [...offTiers()].sort();
   const wasVoice = state.tts.settings.voiceFor?.[state.file.name];
   const wasScale = state.tts.settings.scaleFor?.[state.file.name];
+  const wasVolume = state.tts.settings.voiceVolumeFor?.[state.file.name];
   const text = output().text;
   const suggested = state.file.name.replace(/\.filter$/i, '') + ' (custom).filter';
   if (!(await installVoice())) return;
@@ -338,6 +341,10 @@ async function saveAs(): Promise<void> {
   }
   if (wasScale) {
     state.tts.settings.scaleFor = { ...(state.tts.settings.scaleFor ?? {}), [state.file.name]: wasScale };
+    await persistTtsSettings();
+  }
+  if (wasVolume !== undefined) {
+    state.tts.settings.voiceVolumeFor = { ...(state.tts.settings.voiceVolumeFor ?? {}), [state.file.name]: wasVolume };
     await persistTtsSettings();
   }
   await refreshListing();
@@ -390,6 +397,11 @@ async function renameFile(typed: string): Promise<boolean> {
   if (settings.scaleFor && old.name in settings.scaleFor) {
     const { [old.name]: scale, ...rest } = settings.scaleFor;
     settings.scaleFor = { ...rest, [renamed.name]: scale! };
+    moved = true;
+  }
+  if (settings.voiceVolumeFor && old.name in settings.voiceVolumeFor) {
+    const { [old.name]: volume, ...rest } = settings.voiceVolumeFor;
+    settings.voiceVolumeFor = { ...rest, [renamed.name]: volume! };
     moved = true;
   }
   if (moved) await persistTtsSettings();
@@ -622,6 +634,35 @@ function voiceItemsAt(id: string, scale: VoiceScale): number {
   return n;
 }
 
+/**
+ * In-game volume of the open filter's spoken clips (0 to 300): its own, else
+ * the default. Undefined until set: each spoken name then plays at its tier's
+ * alert volume, as before the setting existed.
+ */
+function voiceVolume(): number | undefined {
+  const settings = state.tts.settings;
+  const own = state.file ? settings.voiceVolumeFor?.[state.file.name] : undefined;
+  return own ?? settings.voiceVolume;
+}
+
+/** Sets the voice volume for the open filter, or (`everywhere`) the default for every filter. */
+async function setVoiceVolume(volume: number, everywhere = false): Promise<void> {
+  const v = clampVolume(volume);
+  const settings = state.tts.settings;
+  const volumeFor = { ...(settings.voiceVolumeFor ?? {}) };
+  const name = state.file?.name;
+  if (everywhere || !name) {
+    settings.voiceVolume = v;
+    if (name) delete volumeFor[name];
+  } else {
+    volumeFor[name] = v;
+  }
+  settings.voiceVolumeFor = volumeFor;
+  await persistTtsSettings();
+  renderAll({ inspector: !!state.item });
+  status(`Voice volume ${v}% in game.${fileDirty() ? ' Save to hear it in game.' : ''}`);
+}
+
 /** Items the open filter's voice names at Sample and at Full; undefined when the voice has no sample. */
 function scaleCounts(): Record<VoiceScale, number> | undefined {
   const voice = currentVoice();
@@ -635,8 +676,9 @@ function loadClip(path: string): Promise<Uint8Array> {
   return voice === ORIGINAL_VOICE ? api.ttsClip(path) : api.voiceClip(voice, clipFileName(path));
 }
 
-function playVoiceClip(path: string, volume = 300): void {
-  void playClip(path, () => loadClip(path), volume).then((ok) => ok || status(`Could not play ${clipFileName(path)}.`, true));
+/** Plays a voice clip at the voice volume when one is set, else at `volume` (its tier's): as loud as in game. */
+function playVoiceClip(path: string, volume = MAX_ALERT_VOLUME): void {
+  void playClip(path, () => loadClip(path), voiceVolume() ?? volume).then((ok) => ok || status(`Could not play ${clipFileName(path)}.`, true));
 }
 
 /** Before a save that speaks with a pack: copies the pack into the game folder, where its lines point. */
@@ -669,7 +711,7 @@ function offTiers(): Set<ParentTier> {
 }
 
 const ttsKey = () =>
-  `${currentVoice()}#${state.tts.clips.map((c) => `${c.file}=${c.item}`).join('|')}#${state.tts.settings.muted.join('|')}#${[...offTiers()].join('')}`;
+  `${currentVoice()}#${voiceVolume() ?? ''}#${state.tts.clips.map((c) => `${c.file}=${c.item}`).join('|')}#${state.tts.settings.muted.join('|')}#${[...offTiers()].join('')}`;
 
 let planCache: { version: number; key: string; plan: TtsPlanEntry[]; byItem: Map<string, TtsPlanEntry> } | undefined;
 
@@ -701,7 +743,11 @@ function output(): { text: string; rules: number; items: number } {
       out = { text: text.includes(`${VOICES_FOLDER}/`) ? withVoiceReactions(text, ORIGINAL_VOICE, state.tts.files) : text, rules: 0, items: 0 };
     } else {
       const voice = currentVoice();
-      out = withTts(withVoiceReactions(text, voice, voiceFiles(voice)), state.tts.clips, new Set(state.tts.settings.muted), { offTiers: offTiers() });
+      const volume = voiceVolume();
+      out = withTts(withVoiceReactions(text, voice, voiceFiles(voice), volume), state.tts.clips, new Set(state.tts.settings.muted), {
+        offTiers: offTiers(),
+        volume,
+      });
     }
     outputCache = { version: state.version, key, out };
   }
@@ -890,6 +936,13 @@ function renderTtsControl(): void {
     : on
       ? `${items(counts.spoken)} say their name instead of their tier's alert sound. Saving writes one rule per item. Switch off to keep the tier sounds.`
       : 'Spoken names are off for this filter: items keep their tier sounds.';
+}
+
+/** The voice volume slider's tooltip: what it does, and what happens until it is set. */
+function voiceVolumeHint(): string {
+  const base =
+    "In-game volume of spoken names and reaction clips, saved into the filter (100% is the game's normal, 300% its loudest). The preview volume only changes what you hear here.";
+  return voiceVolume() === undefined ? `${base} Not set yet: each name plays at its tier's alert volume.` : base;
 }
 
 /** Sample or Full in the top bar: only while names are on, in a voice that has a sample. */
@@ -2036,6 +2089,15 @@ function renderTtsView(main: HTMLElement): void {
       ),
     ),
   );
+  if (on) {
+    main.append(
+      h(
+        'div',
+        { class: 'tts-volume-row' },
+        preview.voiceVolumeControl('tts-voice-volume', voiceVolume() ?? MAX_ALERT_VOLUME, (v, done) => done && void setVoiceVolume(v), voiceVolumeHint()),
+      ),
+    );
+  }
   if (!on) {
     main.append(
       h(
@@ -2302,6 +2364,9 @@ const simpleHost: SimpleHost = {
     scale: currentScale,
     scaleCounts,
     setScale,
+    voiceVolume: () => voiceVolume() ?? MAX_ALERT_VOLUME,
+    voiceVolumeHint,
+    setVoiceVolume,
   },
   currency: { ...currencyHost, rerender: queueSimpleRender },
   advanced: (view) => setMode('advanced', view),
