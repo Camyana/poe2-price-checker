@@ -18,6 +18,7 @@ import { app, Notification } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { progressStep, updateMenuItem, type UpdateMenuItem, type UpdateState } from '../core/update-status';
 import { log } from './logger';
+import { isInstalledBuild } from './voices-dir';
 
 const FIRST_CHECK_MS = 20_000;
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
@@ -33,7 +34,9 @@ export class Updater {
   private timer: NodeJS.Timeout | null = null;
 
   constructor() {
-    const off = !app.isPackaged || process.env.POE2PC_E2E === '1' || process.env.POE2PC_NO_UPDATES === '1';
+    // Not app.isPackaged alone: a copy run from source under its renamed exe says it is packaged too.
+    const installed = isInstalledBuild({ isPackaged: app.isPackaged, appPath: app.getAppPath(), resourcesPath: process.resourcesPath });
+    const off = !installed || process.env.POE2PC_E2E === '1' || process.env.POE2PC_NO_UPDATES === '1';
     this.state = off ? { kind: 'off' } : { kind: 'idle' };
     if (off) return;
 

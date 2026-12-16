@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { copyFile, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { catalogFromTradeStatic, type CatalogItem } from '../core/filter/catalog';
 import { filterDisplayName, filterFileName } from '../core/filter/file-names';
@@ -21,6 +21,7 @@ import {
 } from '../shared/filter-designer-ipc';
 import { findGameFolder, loadAlertSounds, rememberGameFolder } from './game-sounds';
 import { log } from './logger';
+import { PACKAGE_NAME, resolveVoicesDir } from './voices-dir';
 
 /** Where PoE2 looks for .filter files. Tests point this elsewhere with POE2PC_FILTER_DIR. */
 export function gameFilterFolder(): string {
@@ -30,14 +31,35 @@ export function gameFilterFolder(): string {
 /**
  * Where the voice packs are (core/filter/voices.ts): POE2PC_VOICES_DIR, else
  * the installed app's resources\voices, else (running from source) the
- * voice-packs project's packs folder next to this one. Tests get none unless
- * they set POE2PC_VOICES_DIR.
+ * voice-packs project's packs folder next to the repo. Tests get none unless
+ * they set POE2PC_VOICES_DIR. Decided once, by resolveVoicesDir (voices-dir.ts), and logged.
  */
 export function voicesFolder(): string {
-  if (process.env.POE2PC_VOICES_DIR) return process.env.POE2PC_VOICES_DIR;
-  if (process.env.POE2PC_E2E) return '';
-  if (app.isPackaged) return join(process.resourcesPath, 'voices');
-  return resolve(app.getAppPath(), '..', 'voice-packs', 'packs');
+  if (voicesDir === undefined) {
+    const found = resolveVoicesDir({
+      isPackaged: app.isPackaged,
+      appPath: app.getAppPath(),
+      resourcesPath: process.resourcesPath,
+      moduleDir: __dirname,
+      env: process.env,
+      exists: existsSync,
+      isRepoRoot,
+    });
+    voicesDir = found.dir;
+    log.info(`Voice packs: ${found.dir || '(none)'} (${found.why})`);
+  }
+  return voicesDir;
+}
+
+let voicesDir: string | undefined;
+
+/** Whether `dir` is this app's repo: its package.json has our name. */
+function isRepoRoot(dir: string): boolean {
+  try {
+    return (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name?: unknown }).name === PACKAGE_NAME;
+  } catch {
+    return false;
+  }
 }
 
 /** Clips a pack folder holds besides its spoken names: the card previews. */

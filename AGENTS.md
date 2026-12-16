@@ -263,6 +263,12 @@ edit them by hand, re-run the script:
   asks the overlay first in `applyConfig`).
 - Test hooks exist only with `POE2PC_E2E=1`; don't add test-only behaviour
   that runs without it.
+- `app.isPackaged` is true for a copy run from source too: `npm start` and the
+  Start menu shortcut run a renamed Electron ("PoE2 Price Checker.exe"), and
+  Electron only checks the exe's name. To ask whether this is an installed
+  build, use `isInstalledBuild` in `src/main/voices-dir.ts` (the app sits in
+  its resources folder); the voice packs folder comes from `resolveVoicesDir`
+  there and is logged at startup ("Voice packs: ...").
 - When a price check finds nothing, `check-log.json` in the settings folder
   holds the copied item text and every trade request and answer of the last
   40 checks (`src/main/check-log.ts`). Read it before guessing.
