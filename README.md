@@ -61,6 +61,18 @@ leave that slot empty or pick another key.
   Damage", unique effects) are filters too. A line the trade site has no
   filter for is shown greyed out. Relic lines are searched as the site's
   Sanctum stats. A corrupted item is compared with other corrupted ones.
+- **Weigh stats** (identified uniques) finds which of your rolls raise the
+  price. It prices any copy of the unique (no stat filters, shown as "Any
+  copy: 5 ex · 42 listed"), then each rolled line alone at your roll or
+  better, and badges the line with how many times any copy's price those
+  copies ask: gold **×1.5** and up drives the price, **×1.15** and up adds a
+  little, grey barely moves it, **none listed** means no other copy listed
+  has a roll that good. A line every listed copy shares with yours is not
+  searched (**×1**). **Search with the _n_ that matter** then searches with
+  just those lines on. Each line is one trade search, so a five-line unique
+  takes about 15 seconds at the trade site's limits; searches repeated
+  within a minute are answered from memory. It compares asks one line at a
+  time, so two rolls that only matter together show small each.
 - **Estimated Value** is read off the listings found: the cheapest, the
   expected sale price (the middle of the 3 cheapest), a range, and a
   reliability score out of 100, from Very Low to Very High, which rises with
@@ -589,7 +601,9 @@ The tray menu's **Open settings file** opens `config.json` in
      when the game's **Pin popups** key isn't Alt (read from
      `poe2_production_Config.ini`, `src/core/game-keys.ts`), because its Alt
      would leave the item's tooltip pinned. With the plain copy, every
-     numbered mod on a unique starts on.
+     numbered mod on a unique starts on. **Weigh stats**
+     (`src/core/pricing/stat-weights.ts`) runs one search for any copy and
+     one per rolled line, through the same provider and rate limiter.
      `src/core/pricing/any-element.ts` adds one pseudo the trade site lacks:
      "Adds # to # damage to Attacks" in any element at the item's tier, sent
      as a `count` group over the physical, fire, cold and lightning stats,

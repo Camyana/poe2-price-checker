@@ -7,7 +7,17 @@ import { ExchangeProvider } from './exchange-provider';
 import { SearchProvider } from './search-provider';
 import { TradeData } from './trade-data';
 import type { UniqueArt } from './unique-art';
-import type { ExchangeDraft, HistoryRange, PriceHistory, PriceProvider, PriceResult, PricingContext, QueryDraft } from './types';
+import { weighStats, type WeighReport } from './stat-weights';
+import type {
+  ExchangeDraft,
+  HistoryRange,
+  PriceHistory,
+  PriceProvider,
+  PriceResult,
+  PricingContext,
+  QueryDraft,
+  SearchDraft,
+} from './types';
 
 /**
  * Entry point of the pricing layer: picks a provider for an item, builds its
@@ -75,6 +85,20 @@ export class PriceChecker {
     // Standard too, for a unique nobody sells in the current league.
     const leagues = [...new Set([ctx.league, 'Standard'])];
     await this.art.lookup(this.api, leagues, missing.map((u) => ({ name: u.name, type })), onArt);
+  }
+
+  /**
+   * Weighs a unique's rolls (see stat-weights.ts): prices any copy, then each
+   * rolled line alone, calling `onProgress` after each search. Searches the
+   * same as a minute ago are answered from memory, so weighing twice, or
+   * searching any copy after weighing, costs nothing more.
+   */
+  async weigh(draft: SearchDraft, onProgress: (report: WeighReport) => void, stopped?: () => boolean): Promise<WeighReport> {
+    const provider = this.providers.find((p) => p.id === draft.provider);
+    if (!provider) throw new Error(`Unknown price provider: ${draft.provider}`);
+    const ctx: PricingContext = { ...(await this.context()), reuseMs: RECENT_MS };
+    const run = (d: SearchDraft) => provider.run({ ...d, league: ctx.league }, ctx);
+    return weighStats(draft, run, onProgress, stopped);
   }
 
   /** Re-runs an edited draft (the overlay sends these back). */

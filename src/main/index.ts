@@ -240,6 +240,9 @@ async function start(): Promise<void> {
   ipcMain.on(IPC.rerun, (_e, draft: QueryDraft) => {
     service.rerun(draft).catch((err) => log.error(err));
   });
+  ipcMain.on(IPC.weigh, (_e, draft: QueryDraft) => {
+    service.weigh(draft).catch((err) => log.error(err));
+  });
   ipcMain.handle(IPC.history, (_e, draft: ExchangeDraft, range: HistoryRange, currency: string) =>
     service.history(draft, range, currency),
   );

@@ -511,6 +511,7 @@ function judgeUniqueRoll(draft: StatFilterDraft, roll: UniqueRoll | undefined, v
   if (roll.position !== undefined && roll.range) draft.roll = { percent: Math.round(roll.position * 100), range: roll.range };
   const rolls = roll.range ? `Rolls ${roll.range}` : 'Can roll';
   if (!roll.rolled) {
+    draft.fixed = true;
     draft.why = 'The same on every copy of this unique. Starts off.';
   } else if (value !== undefined && value < 0) {
     // "5% reduced Attack Speed": a smaller penalty is the better copy, which a minimum can't ask for.

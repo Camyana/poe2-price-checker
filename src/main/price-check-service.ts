@@ -2,6 +2,7 @@ import { ItemParseError, parseItem } from '../core/item/parser';
 import type { ParsedItem } from '../core/item/types';
 import type { PriceChecker } from '../core/pricing/price-checker';
 import type { ExchangeDraft, HistoryRange, PriceHistory, QueryDraft } from '../core/pricing/types';
+import { weighKey } from '../core/pricing/stat-weights';
 import type { ItemSummary } from '../shared/ipc';
 import type { ModifierKey } from '../core/copy-keys';
 import { userActivity } from '../core/trade/activity';
@@ -17,6 +18,8 @@ import type { OverlayWindow } from './overlay-window';
 export class PriceCheckService {
   /** Increments per check so a slow, stale response can't overwrite a newer one. */
   private generation = 0;
+  /** Increments per weighing, so pressing Weigh again stops the one before. */
+  private weighing = 0;
 
   /**
    * `advancedCopy`: whether the hotkey may copy with Ctrl+Alt+C. It's off
@@ -126,6 +129,32 @@ export class PriceCheckService {
     } catch (err) {
       log.error('Price history failed', err);
       return null;
+    }
+  }
+
+  /**
+   * Weighs a unique's rolls for the overlay (see core/pricing/stat-weights.ts),
+   * sending progress after every search. A new check, a search from the
+   * overlay or closing it stops the weighing; its searches already sent
+   * still answer, and are remembered for a minute.
+   */
+  async weigh(draft: QueryDraft): Promise<void> {
+    if (draft.kind !== 'search') return;
+    const gen = this.generation;
+    const run = ++this.weighing;
+    const stopped = () => gen !== this.generation || run !== this.weighing;
+    const done = userActivity.begin();
+    try {
+      await this.checker.weigh(draft, (report) => {
+        if (!stopped()) void this.overlay.sendWeights(report);
+      }, stopped);
+    } catch (err) {
+      log.error('Weighing stats failed', err);
+      if (!stopped()) {
+        void this.overlay.sendWeights({ key: weighKey(draft), baseState: 'failed', stats: [], same: [], done: true, error: errorMessage(err) });
+      }
+    } finally {
+      done();
     }
   }
 

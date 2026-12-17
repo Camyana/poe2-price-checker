@@ -4,6 +4,7 @@ import type { AppConfig } from '../core/config';
 import { clampNumber, overlayBounds, type Rect } from './overlay-bounds';
 import { overlayGate } from './overlay-gate';
 import { IPC, type OverlayState } from '../shared/ipc';
+import type { WeighReport } from '../core/pricing/stat-weights';
 
 type OverlayOptions = AppConfig['overlay'];
 
@@ -269,6 +270,14 @@ export class OverlayWindow {
     if (!win || win.isDestroyed()) return;
     await this.ready;
     if (!win.isDestroyed()) win.webContents.send(IPC.uniqueArt, art);
+  }
+
+  /** Progress of weighing a unique's rolls (see PriceCheckService.weigh). */
+  async sendWeights(report: WeighReport): Promise<void> {
+    const win = this.win;
+    if (!win || win.isDestroyed()) return;
+    await this.ready;
+    if (!win.isDestroyed()) win.webContents.send(IPC.weights, report);
   }
 
   /** Forgets the last state and blanks the page (if it was ever created). */

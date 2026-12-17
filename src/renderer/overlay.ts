@@ -17,6 +17,7 @@ import { clampStatCount, defaultStatCount, matchUnits } from '../core/pricing/st
 import { minPercentFor, propertyMin, statBounds } from '../core/pricing/bounds';
 import type { ListedItem, ListedModKind, Versus } from '../core/pricing/listed-item';
 import type { AffixCounts } from '../core/pricing/mod-value';
+import { linesThatMatter, weighableStats, weighKey, type StatWeight, type WeighReport } from '../core/pricing/stat-weights';
 import type { Range } from '../core/trade/types';
 import type { ItemSummary, OverlayBridge, OverlayState } from '../shared/ipc';
 
@@ -557,6 +558,12 @@ function statLine(stat: StatFilterDraft, affixToggle?: (on: boolean) => void): H
   // Implicits and runes have their own section; other sources (fractured,
   // desecrated, crafted...) sit among the prefixes and suffixes, so say so.
   const tags = ['explicit', 'pseudo', 'implicit', 'rune', 'enchant'].includes(stat.source) ? [] : [tag(stat.source)];
+  // A unique's rolled line gets a badge for what its roll does to the price, once weighed.
+  if (weighing.lines.has(lineKey(stat))) {
+    const slot = el('span', { class: 'tt-weight' });
+    weighing.slots.set(lineKey(stat), slot);
+    tags.push(slot);
+  }
   return ttLine({
     text,
     tone: pseudo ? 'total' : stat.source,
@@ -715,6 +722,10 @@ let showHiddenTotals = false;
  */
 function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
   const misc = draft.misc;
+  weighing.draft = draft;
+  weighing.lines = new Set(weighableStats(draft).map(lineKey));
+  weighing.slots = new Map();
+  weighing.row = undefined;
   const sections: HTMLElement[][] = [];
   const add = (lines: (HTMLElement | null)[]) => {
     const kept = lines.filter((l): l is HTMLElement => l !== null);
@@ -799,8 +810,176 @@ function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
   if (!sections.length) body.append(el('div', { class: 'notice' }, 'No filters for this item type.'));
 
   const profiles = profileRow(draft);
+  const weigh = weighRow(draft);
   // "sided": Min and Max sit in a column beside the card, so the lines stay centred on it.
-  return el('div', { class: 'card tooltip sided' }, body, profiles);
+  const card = el('div', { class: 'card tooltip sided' }, body, profiles, weigh);
+  paintWeights();
+  return card;
+}
+
+/* ---------- Weighing a unique's rolls ---------- */
+
+/**
+ * The Weigh stats button and what it found (see core/pricing/stat-weights.ts):
+ * any copy's price, then each rolled line alone at the item's roll or
+ * better. Badges on the lines say how many times any copy's price their
+ * copies ask; "Search with these" switches on just the lines that raise it.
+ * Reports land after every search (onWeights) and are painted in place.
+ */
+const weighing: {
+  /** The draft the tooltip shows (the overlay's working copy). */
+  draft?: SearchDraft;
+  /** Lines that can be weighed, by lineKey. */
+  lines: Set<string>;
+  /** Each weighable line's badge, by lineKey. */
+  slots: Map<string, HTMLElement>;
+  /** The row under the tooltip with the button and the result. */
+  row?: HTMLElement;
+  /** The last report, for whichever item it names. */
+  report?: WeighReport;
+} = { lines: new Set(), slots: new Map() };
+
+/** A line of the draft: its stat id and its text (two lines can share a stat). */
+const lineKey = (s: { id: string; label: string }) => `${s.id}|${s.label}`;
+
+/** The report for the item shown, if there is one. */
+function shownWeights(): WeighReport | undefined {
+  const { draft, report } = weighing;
+  return draft && report && report.key === weighKey(draft) ? report : undefined;
+}
+
+function scaleIcon(): SVGElement {
+  const icon = svg('svg', { viewBox: '0 0 16 16', width: 14, height: 14, class: 'scale-icon' });
+  icon.append(
+    svg('path', { d: 'M8 2v11M4.5 13.5h7M3 4.5h10', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.3, 'stroke-linecap': 'round' }),
+    svg('path', { d: 'M3 4.5 1 9h4zM13 4.5 11 9h4z', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.1, 'stroke-linejoin': 'round' }),
+  );
+  return icon;
+}
+
+function weighRow(draft: SearchDraft): HTMLElement | null {
+  if (!weighing.lines.size) return null;
+  weighing.row = el('div', { class: 'weigh-row' });
+  return weighing.row;
+}
+
+/** "45 ex". */
+const priceText = (p: { amount: number; currency: string }) => `${formatAmount(p.amount)} ${currency(p.currency)}`;
+
+/** "×2.4", "×14". */
+const liftText = (lift: number) => `×${lift >= 10 ? Math.round(lift) : (Math.round(lift * 10) / 10).toFixed(1)}`;
+
+/** What a line's search found, in words, for its badge's hover text. */
+function weightTitle(w: StatWeight, base: WeighReport['base']): string {
+  const filter = w.min !== undefined ? `min ${formatAmount(w.min)}` : w.max !== undefined ? `max ${formatAmount(w.max)}` : '';
+  const copies = `Copies with this roll or better${filter ? ` (${filter})` : ''}`;
+  if (w.verdict === 'unlisted') return `${copies}: none listed. Yours may be a roll few have, so the trade site can't price it.`;
+  const asks = w.price ? `, ${w.thin ? 'cheapest' : 'expected'} ${priceText(w.price)}` : '';
+  const any = base ? ` Any copy: ${base.count} listed${base.price ? `, ${priceText(base.price)}` : ''}.` : '';
+  const thin = w.thin ? ' Fewer than 3 listed, so this is the cheapest ask alone.' : '';
+  if (w.lift === undefined) return `${copies}: ${w.count ?? 0} listed${asks}.${any}${thin}`;
+  const says =
+    w.verdict === 'drives' ? 'This roll drives the price.' : w.verdict === 'some' ? 'This roll adds a little.' : "This roll barely moves the price.";
+  return `${copies}: ${w.count} listed${asks}.${any} ${liftText(w.lift)} any copy's price. ${says}${thin}`;
+}
+
+/** Draws the badges and the weigh row from the last report (or the button alone when there is none). */
+function paintWeights(): void {
+  const report = shownWeights();
+  for (const [key, slot] of weighing.slots) {
+    const w = report?.stats.find((s) => lineKey(s) === key);
+    const same = report?.same.some((s) => lineKey(s) === key);
+    slot.className = 'tt-weight';
+    slot.textContent = '';
+    slot.removeAttribute('title');
+    if (same) {
+      slot.classList.add('w-none', 'on');
+      slot.textContent = '×1';
+      slot.title = 'Every copy listed has this same roll, so it doesn\'t change the price.';
+    } else if (w?.state === 'running') {
+      slot.classList.add('w-running', 'on');
+      slot.textContent = '…';
+      slot.title = 'Searching copies with this roll or better';
+    } else if (w?.state === 'failed') {
+      slot.classList.add('w-failed', 'on');
+      slot.textContent = '?';
+      slot.title = 'Not weighed: the trade site stopped answering.';
+    } else if (w?.state === 'done') {
+      slot.classList.add(`w-${w.verdict ?? 'none'}`, 'on');
+      if (w.thin) slot.classList.add('w-thin');
+      slot.textContent = w.verdict === 'unlisted' ? 'none listed' : w.lift !== undefined ? liftText(w.lift) : '–';
+      slot.title = weightTitle(w, report?.base);
+    }
+  }
+  paintWeighRow(report);
+}
+
+function paintWeighRow(report: WeighReport | undefined): void {
+  const row = weighing.row;
+  const draft = weighing.draft;
+  if (!row || !draft) return;
+  const lines = weighing.lines.size;
+  const begin = () => {
+    // Shown at once; main's first report follows.
+    weighing.report = {
+      key: weighKey(draft),
+      baseState: 'running',
+      stats: weighableStats(draft).map((s) => ({ id: s.id, label: s.label, state: 'waiting' })),
+      same: [],
+      done: false,
+    };
+    api.weigh(draft);
+    paintWeights();
+  };
+  const anyCopy = (r: WeighReport) =>
+    r.base
+      ? el('span', { class: 'weigh-base', title: 'Any copy of this unique, no stat filters: the expected sale price' },
+          'Any copy: ', r.base.price ? priceEl(r.base.price, 'price') : '?', el('span', { class: 'weigh-count' }, ` · ${r.base.count} listed`))
+      : null;
+
+  if (!report) {
+    const title = `Prices any copy, then each of your ${lines} rolled line${lines === 1 ? '' : 's'} alone at your roll or better: one trade search each.`;
+    const b = el('button', { type: 'button', class: 'button weigh', title }, scaleIcon(), 'Weigh stats');
+    b.addEventListener('click', begin);
+    row.replaceChildren(b, el('span', { class: 'weigh-note' }, 'Which of your rolls raise the price?'));
+    return;
+  }
+  if (!report.done) {
+    const total = report.stats.length + report.same.length;
+    const finished = report.stats.filter((s) => s.state === 'done').length + report.same.length;
+    const step = report.baseState === 'running' ? 'Pricing any copy…' : `Weighing ${Math.min(finished + 1, total)} of ${total}…`;
+    row.replaceChildren(el('button', { type: 'button', class: 'button weigh', disabled: '' }, scaleIcon(), step), anyCopy(report) ?? '');
+    return;
+  }
+  const again = el('button', { type: 'button', class: 'icon-button weigh-again', title: 'Weigh again', 'aria-label': 'Weigh again' }, refreshIcon());
+  again.addEventListener('click', begin);
+  if (report.error && !report.base) {
+    row.replaceChildren(el('span', { class: 'weigh-note warn' }, report.error), again);
+    return;
+  }
+  const matter = linesThatMatter(report);
+  const use = el(
+    'button',
+    {
+      type: 'button',
+      class: 'button weigh use',
+      title: matter.length
+        ? 'Searches with just the lines that raise the price switched on (×1.15 and up)'
+        : 'None of your rolls raise the price much: searches any copy',
+    },
+    matter.length ? `Search with ${matter.length === 1 ? 'the 1' : `the ${matter.length}`} that matter` : 'Search any copy',
+  );
+  use.addEventListener('click', () => {
+    const keep = new Set(matter.map(lineKey));
+    for (const s of draft.stats) s.enabled = keep.has(lineKey(s));
+    for (const g of draft.groups ?? []) g.enabled = false;
+    for (const p of draft.properties ?? []) p.enabled = false;
+    draft.statCountTyped = false;
+    draft.statCount = defaultStatCount(draft.stats, draft.allowMissing ?? 0, draft.groups);
+    actions.search?.();
+  });
+  const note = report.error ? el('span', { class: 'weigh-note warn' }, report.error) : null;
+  row.replaceChildren(anyCopy(report) ?? el('span'), note ?? el('span'), use, again);
 }
 
 /* ---------- Unidentified unique: which one is it? ---------- */
@@ -1431,6 +1610,13 @@ function hasSideColumn(state: OverlayState): boolean {
 
 function render(state: OverlayState): void {
   hideItemCard();
+  // A new check, a search or closing the overlay stops weighing: keep what it found.
+  const report = weighing.report;
+  if (report && !report.done && (state.status === 'idle' || state.status === 'loading')) {
+    for (const w of report.stats) if (w.state === 'running') w.state = 'waiting';
+    report.done = true;
+    report.error = 'Stopped before it finished.';
+  }
   const result = state.status === 'result' ? state.result : undefined;
   panelEl.classList.toggle('with-side', hasSideColumn(state));
   // The column may have gone, or main stopped passing clicks when it closed; the next mouse move decides again.
@@ -1556,6 +1742,12 @@ api.onUniqueArt((art) => {
       if (tile.dataset.unique === name && !tile.querySelector('img')) tile.replaceChildren(uniqueTileArt(name, icon));
     }
   }
+});
+
+// Weighing a unique's rolls: a report after every search.
+api.onWeights((report) => {
+  weighing.report = report;
+  paintWeights();
 });
 
 api.onOpenTrade(() => {

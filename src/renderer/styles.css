@@ -343,6 +343,7 @@ html, body {
 .tooltip.sided .unique-picker,
 .tooltip.sided .tt-body > .notice,
 .tooltip.sided .profiles,
+.tooltip.sided .weigh-row,
 .tooltip.sided .tt-colhead { margin-right: var(--card-end); }
 .tooltip.sided .tt-more { width: calc(100% - var(--card-end)); margin: 3px 0 0; }
 .tt-colhead {
@@ -672,6 +673,76 @@ html, body {
 .spread rect { fill: var(--accent); opacity: 0.45; }
 .spread rect.cheapest { opacity: 1; }
 .spread line { stroke: rgba(217, 167, 74, 0.35); stroke-width: 1; }
+
+/* ---------- Weigh stats: which of a unique's rolls raise its price ---------- */
+
+.weigh-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 5px 10px 7px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.button.weigh {
+  width: auto;
+  flex: none;
+  gap: 6px;
+  padding: 3px 10px;
+  background: linear-gradient(180deg, #1e1a14, #110e0a);
+  border: 1px solid var(--frame);
+  border-radius: 2px;
+  color: #e6dcc6;
+  font-family: var(--serif);
+  font-variant: small-caps;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.button.weigh:hover:not(:disabled) { border-color: var(--frame-hi); color: #fff7e4; }
+.button.weigh:disabled { cursor: default; color: var(--label); }
+.button.weigh:disabled .scale-icon { animation: weigh-tip 1.2s ease-in-out infinite alternate; }
+.button.weigh.use { margin-left: auto; border-color: var(--gold-2); color: var(--gold-1); }
+.weigh-again { margin-left: 0; flex: none; }
+.weigh-note { color: var(--label); font-size: 13.5px; }
+.weigh-note.warn { color: var(--warning); }
+.weigh-base { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--label); }
+.weigh-base .price { color: var(--text); font-weight: 700; }
+.weigh-count { color: var(--muted); font-size: 13px; }
+@keyframes weigh-tip {
+  from { transform: rotate(-12deg); }
+  to { transform: rotate(12deg); }
+}
+
+/* The badge after a weighed line: how many times any copy's price its copies ask. */
+.tt-weight { display: none; }
+.tt-weight.on {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 5px;
+  font-family: var(--sans);
+  font-variant: normal;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  border-radius: 2px;
+  vertical-align: 1px;
+  border: 1px solid transparent;
+}
+.tt-weight.w-drives { color: var(--accent-ink); background: var(--accent-strong); }
+.tt-weight.w-some { color: var(--gold-1); border-color: rgba(233, 199, 121, 0.55); }
+.tt-weight.w-none { color: var(--muted); border-color: var(--line-strong); }
+.tt-weight.w-unlisted { color: var(--roll); border-color: rgba(185, 139, 232, 0.5); }
+.tt-weight.w-failed { color: var(--warning); border-color: rgba(241, 199, 107, 0.5); }
+.tt-weight.w-running { color: var(--label); border-color: var(--line-strong); animation: weigh-pulse 0.9s ease-in-out infinite alternate; }
+.tt-weight.w-thin { border-style: dashed; }
+.tt-weight.w-drives.w-thin { border-color: var(--accent-ink); }
+@keyframes weigh-pulse {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
 
 /* ---------- Search button: a framed bar with diamond ends ---------- */
 

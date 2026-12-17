@@ -3,7 +3,8 @@
  * src/main/index.ts and overlay-window.ts, src/preload/index.ts and src/renderer/overlay.ts.
  * A new call touches all four files ("Add an IPC call" in AGENTS.md).
  */
-import type { ExchangeDraft, HistoryRange, PriceHistory, PriceResult, QueryDraft } from '../core/pricing/types';
+import type { ExchangeDraft, HistoryRange, PriceHistory, PriceResult, QueryDraft, SearchDraft } from '../core/pricing/types';
+import type { WeighReport } from '../core/pricing/stat-weights';
 import type { Rarity } from '../core/item/types';
 
 /** IPC channel names shared by main, preload and renderer. */
@@ -23,6 +24,9 @@ export const IPC = {
   openTradeDone: 'overlay:open-trade-done',
   /** Unique art found after a result was shown, by unique name. */
   uniqueArt: 'overlay:unique-art',
+  /** The overlay asks to weigh a unique's rolls; main answers on `weights` as each search comes back. */
+  weigh: 'overlay:weigh',
+  weights: 'overlay:weights',
 } as const;
 
 /** The small slice of a parsed item the overlay needs to show a header. */
@@ -78,4 +82,8 @@ export interface OverlayBridge {
   onOpenTrade(listener: () => boolean): void;
   /** Art for the unidentified unique picker, sent as each is found (unique name -> image URL). */
   onUniqueArt(listener: (art: Record<string, string>) => void): void;
+  /** Weighs a unique's rolls: which of them raise the price (see core/pricing/stat-weights.ts). */
+  weigh(draft: SearchDraft): void;
+  /** Progress and result of weigh(), after every search it makes. */
+  onWeights(listener: (report: WeighReport) => void): void;
 }

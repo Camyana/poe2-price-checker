@@ -43,6 +43,8 @@ export interface StatFilterDraft {
   verdict?: ModVerdict;
   /** A unique's roll: how far up its range, 0-100, and the range (see unique-rolls.ts). */
   roll?: { percent: number; range: string };
+  /** A unique's line that is the same on every copy (the advanced copy shows no range): weighing it says nothing. */
+  fixed?: boolean;
   /** Why the filter started on or off, for the overlay tooltip. */
   why?: string;
   enabled: boolean;

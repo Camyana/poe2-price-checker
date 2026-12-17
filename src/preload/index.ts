@@ -5,6 +5,7 @@
  */
 import { contextBridge, ipcRenderer } from 'electron';
 import { IPC, type OverlayBridge, type OverlayState } from '../shared/ipc';
+import type { WeighReport } from '../core/pricing/stat-weights';
 
 const bridge: OverlayBridge = {
   onState: (listener) => {
@@ -23,6 +24,10 @@ const bridge: OverlayBridge = {
   },
   onUniqueArt: (listener) => {
     ipcRenderer.on(IPC.uniqueArt, (_event, art: Record<string, string>) => listener(art));
+  },
+  weigh: (draft) => ipcRenderer.send(IPC.weigh, draft),
+  onWeights: (listener) => {
+    ipcRenderer.on(IPC.weights, (_event, report: WeighReport) => listener(report));
   },
 };
 
