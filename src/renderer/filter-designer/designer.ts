@@ -92,6 +92,8 @@ import {
   type TtsPlanEntry,
   type TtsStatus,
   type Visibility,
+  migrateRenamedBases,
+  type BaseRename,
 } from '../../core/filter';
 import type {
   AlertSoundsResult,
@@ -210,6 +212,8 @@ function loadDocument(file: LoadedFilter): void {
   // Spoken-name rules are generated, not edited: they come off here and are written fresh on save.
   state.doc = parseFilter(withoutTts(file.text));
   state.savedText = serializeFilter(state.doc);
+  // Items the game renamed stop the whole filter loading; swap them now and leave the file unsaved.
+  const renamed = migrateRenamedBases(state.doc);
   state.version++;
   state.undo = [];
   state.redo = [];
@@ -232,7 +236,14 @@ function loadDocument(file: LoadedFilter): void {
   rebuildCatalog();
   const count = blocks(state.doc).length;
   status(state.mode === 'simple' ? `Opened ${file.name}.` : `Opened ${file.name}: ${count} rules in ${cats.length} tier lists.${ttsLoadNote()}`);
+  if (renamed.length) status(`${renameNote(renamed)} Save so the game can load ${file.name}.`, true);
   renderAll();
+}
+
+/** "Updated renamed items: Crimson Silver is now Sanguar Oil, …." */
+function renameNote(renamed: BaseRename[]): string {
+  const pairs = [...new Map(renamed.map((r) => [r.from, r.to])).entries()];
+  return `Updated renamed items: ${pairs.map(([from, to]) => `${from} is now ${to}`).join(', ')}.`;
 }
 
 function currentText(): string {
