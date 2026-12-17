@@ -475,6 +475,9 @@ interface LineOptions {
  * edited only then. Each switch sends a bubbling "change" so the match count
  * can follow.
  */
+/** Each switchable line's own way to show it on or off, for lines switched together (see affixBlock). */
+const showLine = new WeakMap<HTMLElement, (on: boolean) => void>();
+
 function ttLine(o: LineOptions): HTMLElement {
   const row = el('div', { class: `tt-line tone-${o.tone}` });
   const gutter = el('span', { class: `tt-gutter ${o.gutter?.cls ?? ''}` }, o.gutter?.text ?? '');
@@ -501,6 +504,7 @@ function ttLine(o: LineOptions): HTMLElement {
       for (const input of right.querySelectorAll('input')) input.disabled = !on;
     };
     show(!!o.on);
+    showLine.set(row, show);
     row.addEventListener('click', (e) => {
       if (e.target instanceof Element && e.target.closest('.tt-range')) return;
       const on = !row.classList.contains('on');
@@ -544,9 +548,10 @@ function statGutter(stat: StatFilterDraft): LineOptions['gutter'] {
 
 /**
  * A mod line as it reads on the item. Pseudo totals add the item's own total.
- * A line of a multi-line affix leaves its tier to the affix (see affixBlock).
+ * A line of a multi-line affix leaves its tier and its switch to the affix
+ * (see affixBlock): `affixToggle` switches every line of it.
  */
-function statLine(stat: StatFilterDraft, inAffix = false): HTMLElement {
+function statLine(stat: StatFilterDraft, affixToggle?: (on: boolean) => void): HTMLElement {
   const pseudo = stat.source === 'pseudo';
   const text: (Node | string)[] = pseudo && stat.itemValue !== undefined ? kv(stat.label, formatAmount(stat.itemValue)) : [stat.label];
   // Implicits and runes have their own section; other sources (fractured,
@@ -556,8 +561,8 @@ function statLine(stat: StatFilterDraft, inAffix = false): HTMLElement {
     text,
     tone: pseudo ? 'total' : stat.source,
     on: stat.enabled,
-    onToggle: (on) => (stat.enabled = on),
-    gutter: inAffix ? undefined : statGutter(stat),
+    onToggle: affixToggle ?? ((on) => (stat.enabled = on)),
+    gutter: affixToggle ? undefined : statGutter(stat),
     title: stat.why,
     tags,
     range: {
@@ -574,8 +579,9 @@ function statLine(stat: StatFilterDraft, inAffix = false): HTMLElement {
 /**
  * The mod lines, each mod with two or more lines drawn as one affix: a
  * hybrid ("Conqueror's": physical damage and accuracy) or a desecrated mod
- * with two stats takes one prefix or suffix slot and has one tier, though
- * each of its lines is still its own filter.
+ * with two stats takes one prefix or suffix slot and has one tier. Its lines
+ * are still a filter each (the trade site has no filter for a whole mod),
+ * but they switch on and off together, so the affix is searched whole.
  */
 function modLines(stats: StatFilterDraft[]): HTMLElement[] {
   const out: HTMLElement[] = [];
@@ -590,18 +596,33 @@ function modLines(stats: StatFilterDraft[]): HTMLElement[] {
   return out;
 }
 
-/** One affix's lines under one tier, with a bracket joining them in the gutter. */
+/**
+ * One affix's lines under one tier, with a bracket joining them in the
+ * gutter. Clicking any of its lines, or its tier, switches all of them;
+ * each line keeps its own Min and Max.
+ */
 function affixBlock(stats: StatFilterDraft[]): HTMLElement {
   const first = stats[0]!;
   const side = first.affix ?? 'mod';
-  const block = el('div', { class: `tt-affix a-${side}` }, ...stats.map((s) => statLine(s, true)));
+  // Created before the switch can be used, so the closure sees every line.
+  const rows: HTMLElement[] = [];
+  const toggle = (on: boolean) => {
+    stats.forEach((stat, i) => {
+      stat.enabled = on;
+      const row = rows[i];
+      if (row) showLine.get(row)?.(on);
+    });
+  };
+  rows.push(...stats.map((s) => statLine(s, toggle)));
+  const block = el('div', { class: `tt-affix a-${side}` }, ...rows);
   // The lines can be judged apart (the accuracy half of a hybrid is filler):
   // the tier shows as strong as its best line.
   const gutter = statGutter(stats.find((s) => s.verdict === 'valuable') ?? first);
   const name = first.affixName ? `"${first.affixName}"` : 'This mod';
-  const note = `${name} is one ${side} with ${stats.length} lines.`;
+  const note = `${name} is one ${side} with ${stats.length} lines, switched on and off together.`;
   const label = el('span', { class: `tt-gutter tt-affix-tier ${gutter?.cls ?? ''}` }, gutter?.text ?? '');
   label.title = gutter?.title ? `${gutter.title}. ${note}` : note;
+  label.addEventListener('click', () => rows[0]?.click());
   block.prepend(label);
   return block;
 }

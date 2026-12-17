@@ -1,0 +1,31 @@
+Item Class: Helmets
+Rarity: Rare
+Beast Glance
+Soaring Mask
+--------
+Quality: +20% (augmented)
+Evasion Rating: 387 (augmented)
+Energy Shield: 119 (augmented)
+--------
+Requires: Level 75, 59 Dex, 59 Int
+--------
+Sockets: S 
+--------
+Item Level: 79
+--------
++18% to Lightning Resistance (rune)
+--------
+{ Prefix Modifier "Falcon's" (Tier: 1) — Mana, Evasion, Energy Shield }
+41(39-42)% increased Evasion and Energy Shield
++36(33-39) to maximum Mana
+{ Prefix Modifier "Hunter's" (Tier: 3) — Attack }
++314(237-346) to Accuracy Rating
+{ Desecrated Prefix Modifier "Maestro's" (Tier: 1) — Life, Evasion, Energy Shield }
+39(39-42)% increased Evasion and Energy Shield
++42(42-49) to maximum Life
+{ Suffix Modifier "of Magma" (Tier: 2) — Elemental, Fire, Resistance }
++39(36-40)% to Fire Resistance
+{ Suffix Modifier "of the Virtuoso" (Tier: 2) — Attribute }
++31(31-33) to Intelligence
+{ Suffix Modifier "of the Ice" (Tier: 2) — Elemental, Cold, Resistance }
++39(36-40)% to Cold Resistance

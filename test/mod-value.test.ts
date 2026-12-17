@@ -309,6 +309,26 @@ describe('mods with more than one line', () => {
     const groups = new Set(f.stats.filter((s) => s.source !== 'pseudo').map((s) => s.affixGroup));
     expect(groups.size).toBe(6);
   });
+
+  // A real helmet (2026-12-16) with two hybrids: the player asked for one
+  // switch per affix, so an affix's lines start in one state.
+  it("starts an affix's lines together, on when any of them would be", () => {
+    const item = parseItem(fixture('items/rare-helmet-hybrids-advanced.txt'));
+    const { coveredMods } = propertyDrafts(item, { minPercent: 90, enableByDefault: true });
+    const values = modValues(item);
+    // Without the pseudo totals the life half of "Maestro's" starts on, though
+    // the Energy Shield filter covers its other half.
+    const stats = statDrafts(item, live, { minPercent: 90, enableByDefault: true, preferPseudo: false, coveredMods, values });
+    const by = (label: string) => stats.find((s) => s.label === label)!;
+    const maestro = stats.filter((s) => s.affixName === "Maestro's");
+    expect(maestro.map((s) => [s.label, s.enabled])).toEqual([
+      ['39% increased Evasion and Energy Shield', true],
+      ['+42 to maximum Life', true],
+    ]);
+    expect(by('39% increased Evasion and Energy Shield').why).toMatch(/Starts on with the rest of its affix/);
+    // "Falcon's": evasion and energy shield the property filters count, and mana: both off.
+    expect(stats.filter((s) => s.affixName === "Falcon's").map((s) => s.enabled)).toEqual([false, false]);
+  });
 });
 
 describe('match count with value rules', () => {

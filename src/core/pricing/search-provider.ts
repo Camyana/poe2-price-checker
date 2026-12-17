@@ -364,6 +364,8 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
   });
 
   const joinedInto = new Set<number>();
+  // What the value rules said of each line, without the "Starts on/off" part.
+  const judgedWhy = new Map<StatFilterDraft, string>();
   // A relic's lines are the trade site's Sanctum stats.
   const sanctum = /\bRelics?$/i.test(item.itemClass);
   item.mods.forEach((mod, i) => {
@@ -419,6 +421,7 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
           }
         }
         draft.why = `${value.why}. ${state}`;
+        judgedWhy.set(draft, value.why);
       }
     }
     if (options.uniqueRolls) judgeUniqueRoll(draft, options.uniqueRolls[i], match.value, coveredMods.has(i));
@@ -428,7 +431,33 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
     if (affix?.affixName) draft.affixName = affix.affixName;
     drafts.push(withBounds(draft, match.value, minPercent));
   });
+  startAffixesTogether(drafts, judgedWhy);
   return drafts;
+}
+
+/**
+ * The lines of one affix (a hybrid, or a desecrated mod with two stats) are
+ * one switch in the overlay, so they start in one state: on when any of
+ * them would. The accuracy half of a damage hybrid is filler on its own,
+ * but the affix is searched whole.
+ */
+function startAffixesTogether(drafts: StatFilterDraft[], judgedWhy: Map<StatFilterDraft, string>): void {
+  const affixes = new Map<number, StatFilterDraft[]>();
+  for (const d of drafts) {
+    if (d.affixGroup === undefined) continue;
+    const lines = affixes.get(d.affixGroup);
+    if (lines) lines.push(d);
+    else affixes.set(d.affixGroup, [d]);
+  }
+  for (const lines of affixes.values()) {
+    if (lines.length < 2 || !lines.some((l) => l.enabled)) continue;
+    for (const line of lines) {
+      if (line.enabled) continue;
+      line.enabled = true;
+      const why = judgedWhy.get(line);
+      line.why = `${why ? `${why}. ` : ''}Starts on with the rest of its affix.`;
+    }
+  }
 }
 
 /**

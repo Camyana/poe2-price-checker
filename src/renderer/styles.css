@@ -386,8 +386,8 @@ html, body {
 
 /*
  * A mod with two or more lines (a hybrid, or a desecrated mod with two
- * stats) is one affix: one tier, centred on its lines, and a bracket
- * joining them in the gutter.
+ * stats) is one affix: one tier, centred on its lines, a bracket joining
+ * them in the gutter, and one switch (hovering any line lights them all).
  */
 .tt-affix { position: relative; --affix-edge: var(--muted); }
 .tt-affix.a-prefix { --affix-edge: var(--prefix); }
@@ -411,7 +411,9 @@ html, body {
   left: 0;
   top: 50%;
   transform: translateY(-50%);
+  cursor: pointer;
 }
+.tt-affix:hover .tt-line.selectable:not(.on) .tt-chip { background: rgba(255, 255, 255, 0.07); }
 
 /* The item's prefixes and suffixes, across from "Tiering". */
 .tt-colhead { display: flex; justify-content: space-between; }
