@@ -43,7 +43,7 @@ describe('propertyDrafts', () => {
   it('filters on armour at 20% quality and switches off the local armour lines', () => {
     const item = parseItem(fixture('items/rare-body-quality.txt'));
     const { drafts, coveredMods } = propertyDrafts(item, { minPercent: 90, enableByDefault: true });
-    expect(drafts).toEqual([{ id: 'ar', label: 'Armour', enabled: true, itemValue: 1103, atQuality: 20, min: 992 }]);
+    expect(drafts).toEqual([{ id: 'ar', label: 'Armour', enabled: true, itemValue: 1103, atQuality: 20, min: 992, varies: true }]);
     expect([...coveredMods].map((i) => item.mods[i]!.text)).toEqual(['+76 to Armour', '86% increased Armour']);
   });
 
@@ -61,8 +61,9 @@ describe('propertyDrafts', () => {
     const item = parseItem(fixture('items/rare-shield.txt'));
     const { drafts, coveredMods } = propertyDrafts(item, { minPercent: 90, enableByDefault: true });
     expect(drafts).toEqual([
-      { id: 'ar', label: 'Armour', enabled: true, itemValue: 450, min: 405 },
-      { id: 'block', label: 'Block chance', enabled: false, itemValue: 28, min: 25 },
+      { id: 'ar', label: 'Armour', enabled: true, itemValue: 450, min: 405, varies: true },
+      // A mod raises each, so they differ from shield to shield (Weigh stats weighs them).
+      { id: 'block', label: 'Block chance', enabled: false, itemValue: 28, min: 25, varies: true },
     ]);
     expect([...coveredMods].map((i) => item.mods[i]!.text)).toEqual(['62% increased Armour']);
   });

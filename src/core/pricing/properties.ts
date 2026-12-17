@@ -190,14 +190,17 @@ export interface PropertyDrafts {
   drafts: PropertyFilterDraft[];
   /** Indexes into item.mods that an enabled property filter already covers. */
   coveredMods: Set<number>;
+  /** For each mod (index into item.mods), the property filters it feeds, as "property:<id>". */
+  feeds: Map<number, string[]>;
 }
 
 /** Builds a filter for each defence, block or spirit value the item shows. */
 export function propertyDrafts(item: ParsedItem, options: PropertyDraftOptions): PropertyDrafts {
   const drafts: PropertyFilterDraft[] = [];
   const coveredMods = new Set<number>();
+  const feeds = new Map<number, string[]>();
   const equipment = item.equipment;
-  if (!equipment) return { drafts, coveredMods };
+  if (!equipment) return { drafts, coveredMods, feeds };
 
   const templates = item.mods.map((m) => toTemplate(m.text));
   const itemQuality = item.quality ?? 0;
@@ -211,6 +214,12 @@ export function propertyDrafts(item: ParsedItem, options: PropertyDraftOptions):
   const startsOn = (localMods: string[]) => (options.enableWhenFedBy ? fed(localMods) : options.enableByDefault);
   const add = (draft: PropertyFilterDraft, localMods: string[]) => {
     draft.min = propertyMin(draft.itemValue, options.minPercent);
+    // Which of the item's mods raise it. It varies from copy to copy when one
+    // does: a unique's rolled mod, or any mod but the base's implicit.
+    const feeders = item.mods.flatMap((mod, i) => (LOCAL_SOURCES.has(mod.source) && localMods.includes(templates[i]!) ? [i] : []));
+    for (const i of feeders) feeds.set(i, [...(feeds.get(i) ?? []), `property:${draft.id}`]);
+    const raised = options.enableWhenFedBy ? feeders.some((i) => options.enableWhenFedBy!.has(i)) : feeders.some((i) => item.mods[i]!.source !== 'implicit');
+    if (raised) draft.varies = true;
     drafts.push(draft);
     if (draft.enabled) cover(localMods);
   };
@@ -247,6 +256,6 @@ export function propertyDrafts(item: ParsedItem, options: PropertyDraftOptions):
     if (scaled) draft.atQuality = targetQuality;
     add(draft, rule.localMods);
   }
-  return { drafts, coveredMods };
+  return { drafts, coveredMods, feeds };
 }
 

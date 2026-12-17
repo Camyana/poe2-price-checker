@@ -61,18 +61,24 @@ leave that slot empty or pick another key.
   Damage", unique effects) are filters too. A line the trade site has no
   filter for is shown greyed out. Relic lines are searched as the site's
   Sanctum stats. A corrupted item is compared with other corrupted ones.
-- **Weigh stats** (identified uniques) finds which of your rolls raise the
-  price. It prices any copy of the unique (no stat filters, shown as "Any
-  copy: 5 ex · 42 listed"), then each rolled line alone at your roll or
-  better, and badges the line with how many times any copy's price those
-  copies ask: gold **×1.5** and up drives the price, **×1.15** and up adds a
-  little, grey barely moves it, **none listed** means no other copy listed
-  has a roll that good. A line every listed copy shares with yours is not
-  searched (**×1**). **Search with the _n_ that matter** then searches with
-  just those lines on. Each line is one trade search, so a five-line unique
-  takes about 15 seconds at the trade site's limits; searches repeated
-  within a minute are answered from memory. It compares asks one line at a
-  time, so two rolls that only matter together show small each.
+- **Weigh stats** finds which of your item's stats raise its price. It
+  prices any copy with no stat filters (for a unique, any copy of it; for a
+  rare or magic item, any rare or magic item of the base), shown as "Any
+  copy: 5 ex · 42 listed", then each line alone at your value or better,
+  and badges the line with how many times that price those items ask: gold
+  **×1.5** and up drives the price, **×1.15** and up adds a little, grey
+  barely moves it, **none listed** means nothing listed has a value that
+  good. Weapon damage is weighed as **Total, Physical and Elemental DPS**,
+  and defences as **Armour, Evasion, Energy Shield** totals, in place of
+  the mods that raise them; on rares, resistances (and attributes) fed by
+  two or more lines are weighed as their total. A line every listed copy
+  shares with yours is not searched (**×1**). **Search with the _n_ that
+  matter** then searches with just those lines on. Each line is one trade
+  search (at most 10), so a five-line item takes about 15 seconds at the
+  trade site's limits; searches repeated within a minute are answered from
+  memory. It compares asks one line at a time, so two stats that only
+  matter together show small each, and a rare's combination of mods is
+  worth more than any one of them.
 - **Estimated Value** is read off the listings found: the cheapest, the
   expected sale price (the middle of the 3 cheapest), a range, and a
   reliability score out of 100, from Very Low to Very High, which rises with
@@ -603,7 +609,9 @@ The tray menu's **Open settings file** opens `config.json` in
      would leave the item's tooltip pinned. With the plain copy, every
      numbered mod on a unique starts on. **Weigh stats**
      (`src/core/pricing/stat-weights.ts`) runs one search for any copy and
-     one per rolled line, through the same provider and rate limiter.
+     one per weighed line (`weighableLines`: DPS and defence totals, key
+     pseudo totals on rares, then mod lines), through the same provider and
+     rate limiter.
      `src/core/pricing/any-element.ts` adds one pseudo the trade site lacks:
      "Adds # to # damage to Attacks" in any element at the item's tier, sent
      as a `count` group over the physical, fire, cold and lightning stats,

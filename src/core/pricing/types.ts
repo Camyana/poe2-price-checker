@@ -45,6 +45,14 @@ export interface StatFilterDraft {
   roll?: { percent: number; range: string };
   /** A unique's line that is the same on every copy (the advanced copy shows no range): weighing it says nothing. */
   fixed?: boolean;
+  /**
+   * The totals this line feeds: property filters as "property:<id>" (the
+   * energy shield a "% increased Energy Shield" line raises) and pseudo
+   * totals by stat id. Weigh stats weighs the total in place of its lines.
+   */
+  feeds?: string[];
+  /** A pseudo total buyers search on (resistances, life, attributes), not filler (mana). */
+  keyTotal?: boolean;
   /** Why the filter started on or off, for the overlay tooltip. */
   why?: string;
   enabled: boolean;
@@ -88,6 +96,11 @@ export interface PropertyFilterDraft {
   itemValue: number;
   /** The quality itemValue was scaled to, when it differs from the item's own. */
   atQuality?: number;
+  /**
+   * A mod on the item raises it, so it differs from copy to copy (for a
+   * unique, a mod that rolls): Weigh stats weighs it.
+   */
+  varies?: boolean;
   min?: number;
   max?: number;
 }
@@ -107,7 +120,10 @@ export interface SearchDraft {
   status: string;
   name?: string;
   type?: string;
-  rarity?: 'unique' | 'nonunique';
+  /** The trade site's rarity option: a check searches unique or nonunique; Weigh stats compares a rare with other rares. */
+  rarity?: 'unique' | 'nonunique' | 'rare' | 'magic';
+  /** The checked item's own rarity (equipment), for Weigh stats' "any copy" search. */
+  itemRarity?: 'Normal' | 'Magic' | 'Rare' | 'Unique';
   /**
    * An unidentified unique: every unique on its base type, which the overlay
    * shows by their art to pick from. `name` is the one picked (set from the

@@ -65,6 +65,7 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
     if (isUnique && item.identified && item.name) draft.name = item.name;
     if (isUnique && !item.identified) await addUniqueChoices(draft, item.baseType, ctx);
     if (isEquipment) draft.rarity = isUnique ? 'unique' : 'nonunique';
+    if (isEquipment) draft.itemRarity = item.rarity as SearchDraft['itemRarity'];
 
     if (isEquipment && item.identified) {
       const index = await ctx.data.stats();
@@ -106,6 +107,7 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
         values: ctx.config.pricing.autoSelectMods ? values : undefined,
         unmatched,
         uniqueRolls: rolls,
+        propertyFeeds: properties.feeds,
       });
       if (unmatched.length) draft.unsearchable = unmatched;
       const counts = values ? affixCounts(item) : undefined;
@@ -287,6 +289,8 @@ export interface StatDraftOptions {
   unmatched?: string[];
   /** For a unique: each mod's roll (see unique-rolls.ts). Rolled mods start on. */
   uniqueRolls?: (UniqueRoll | undefined)[];
+  /** For each mod (index into item.mods), the property filters it feeds (see PropertyDrafts.feeds). */
+  propertyFeeds?: Map<number, string[]>;
 }
 
 function tidy(text: string): string {
@@ -364,9 +368,14 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
     for (const t of totals) if (onKeys.has(t.rule.key)) t.modIndexes.forEach((i) => coveredMods.add(i));
   }
 
+  // What each mod line feeds, for Weigh stats: property filters and pseudo totals.
+  const feeds = new Map<number, string[]>(options.propertyFeeds);
+  for (const t of totals) for (const i of t.modIndexes) feeds.set(i, [...(feeds.get(i) ?? []), t.stat.id]);
+
   const drafts: StatFilterDraft[] = totals.map((t) => {
     const enabled = onKeys.has(t.rule.key);
     const draft: StatFilterDraft = { id: t.stat.id, label: t.rule.label, source: 'pseudo', enabled, itemValue: t.total };
+    if (t.rule.preferred && !t.rule.filler) draft.keyTotal = true;
     const worth = judged.get(t.rule.key);
     if (worth) draft.why = worth.on && !enabled ? 'A broader total above already counts it. Starts off.' : worth.why;
     return withBounds(draft, t.total, minPercent);
@@ -408,6 +417,8 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
       enabled: enableByDefault && DEFAULT_ON_SOURCES.has(mod.source) && !coveredMods.has(i),
       itemValue: match.value,
     };
+    const fed = [...new Set([...(feeds.get(i) ?? []), ...(joinedInto.has(i + 1) ? (feeds.get(i + 1) ?? []) : [])])];
+    if (fed.length) draft.feeds = fed;
     if (values && enableByDefault) {
       if (mod.source === 'implicit') {
         // Implicits come with the base type, which the search already sets.

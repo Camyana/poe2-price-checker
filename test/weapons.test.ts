@@ -52,7 +52,7 @@ describe('weapon properties', () => {
     const item = parseItem(fixture('items/rare-crossbow-advanced.txt'));
     const { drafts, coveredMods } = propertyDrafts(item, { minPercent: 90, enableByDefault: true });
     // Already at 20% quality: (77 + 253) / 2 * 1.65
-    expect(drafts[0]).toEqual({ id: 'pdps', label: 'Physical DPS', enabled: true, itemValue: 272.25, min: 245 });
+    expect(drafts[0]).toEqual({ id: 'pdps', label: 'Physical DPS', enabled: true, itemValue: 272.25, min: 245, varies: true });
     expect(drafts.map((d) => d.id)).not.toContain('dps');
     expect([...coveredMods].map((i) => item.mods[i]!.text)).toEqual([
       'Adds 14 to 32 Physical Damage',

@@ -37,21 +37,29 @@ const RATE_HEADERS = {
 const PRICES = [4, 5, 6, 7, 9];
 
 /**
- * A made-up unique ring for weighing its rolls (stat-weights.spec.ts).
- * Searched by name, its copies ask PRICES times a factor that depends on
- * the one stat filter on: maximum Life drives the price (x3), Fire
- * Resistance adds a little (x1.2), nobody lists one with a Lightning
- * Resistance roll as good, and with two or more lines on copies ask x3.5.
+ * Items for weighing stats (stat-weights.spec.ts): a made-up unique ring,
+ * searched by name, and rare Broadswords, searched by type. Their listings
+ * ask PRICES times a factor that depends on the one filter on: maximum Life
+ * drives the price (x3), Fire Resistance adds a little (x1.2), nobody lists
+ * one with a Lightning Resistance roll as good, Physical DPS drives a
+ * sword's price (x2.5), and with two or more filters on they ask x3.5.
  */
 export const WEIGHED_UNIQUE = 'Glimmerband';
+export const WEIGHED_BASE = 'Broadsword';
 const WEIGHTS: Record<string, { factor: number; total: number }> = {
   'explicit.stat_3299347043': { factor: 3, total: 8 },
   'explicit.stat_3372524247': { factor: 1.2, total: 20 },
   'explicit.stat_1671376347': { factor: 1, total: 0 },
+  pdps: { factor: 2.5, total: 12 },
 };
 
-function weighedSearch(id: string, body: { query?: { stats?: { filters?: { id: string }[] }[] } }) {
-  const on = (body.query?.stats ?? []).flatMap((g) => g.filters ?? []).map((f) => f.id);
+type WeighedQuery = { query?: { stats?: { filters?: { id: string }[] }[]; filters?: { equipment_filters?: { filters?: Record<string, unknown> } } } };
+
+function weighedSearch(id: string, body: WeighedQuery) {
+  const on = [
+    ...(body.query?.stats ?? []).flatMap((g) => g.filters ?? []).map((f) => f.id),
+    ...Object.keys(body.query?.filters?.equipment_filters?.filters ?? {}),
+  ];
   const { factor, total } = on.length === 0 ? { factor: 1, total: 42 } : on.length > 1 ? { factor: 3.5, total: 5 } : (WEIGHTS[on[0]!] ?? { factor: 1, total: 42 });
   return { id, result: total ? PRICES.map((_, i) => `w${factor}x${i}`) : [], total };
 }
@@ -195,9 +203,11 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
       });
     }
     if (req.method === 'POST' && path.startsWith('/api/trade2/search/poe2/')) {
-      const body = (await readBody(req)) as { query?: { name?: string; status?: { option?: string } } };
+      const body = (await readBody(req)) as { query?: { name?: string; type?: string; status?: { option?: string } } };
       searches.push(body);
-      if (body.query?.name === WEIGHED_UNIQUE) return send(weighedSearch(`search${searches.length}`, body));
+      if (body.query?.name === WEIGHED_UNIQUE || body.query?.type === WEIGHED_BASE) {
+        return send(weighedSearch(`search${searches.length}`, body as WeighedQuery));
+      }
       // The unique picker looking up art: one listing of that unique, any status.
       const name = body.query?.name;
       if (name && UNIQUE_SHORTSWORDS[name] && body.query?.status?.option === 'any') {

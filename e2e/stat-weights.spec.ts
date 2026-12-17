@@ -2,12 +2,13 @@ import { test, expect, _electron as electron, type ElectronApplication, type Pag
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startMockTradeServer, WEIGHED_UNIQUE, type MockTradeServer } from './mock-trade-server';
+import { startMockTradeServer, WEIGHED_BASE, WEIGHED_UNIQUE, type MockTradeServer } from './mock-trade-server';
 
 /*
- * Weighing a unique's rolls: Weigh stats prices any copy, then each rolled
- * line alone at the item's roll or better, and badges each line with how
- * many times any copy's price its copies ask. "Search with the N that
+ * Weighing an item's stats: Weigh stats prices any copy (a unique with no
+ * filters, any rare of a rare's base), then each line alone at the item's
+ * value or better, and badges each line with how many times that price its
+ * copies ask. Weapon damage is weighed as DPS. "Search with the N that
  * matter" then searches with just those lines on.
  */
 
@@ -38,6 +39,25 @@ Item Level: 79
 A ring made up for tests.
 `;
 
+/** A rare sword: its physical damage mod is weighed as Physical DPS. */
+const SWORD = `Item Class: One Hand Swords
+Rarity: Rare
+Doom Edge
+${WEIGHED_BASE}
+--------
+One Hand Sword
+Physical Damage: 40-75 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.50
+--------
+Requires: Level 50
+--------
+Item Level: 80
+--------
+120% increased Physical Damage
++11 to Strength
+`;
+
 const LIFE = 'explicit.stat_3299347043';
 const FIRE = 'explicit.stat_3372524247';
 const LIGHTNING = 'explicit.stat_1671376347';
@@ -45,9 +65,18 @@ const LIGHTNING = 'explicit.stat_1671376347';
 let server: MockTradeServer;
 let app: ElectronApplication | undefined;
 
-type Query = { query: { name?: string; stats?: { type: string; filters: { id: string; value?: { min?: number } }[] }[] } };
+type Query = {
+  query: {
+    name?: string;
+    type?: string;
+    stats?: { type: string; filters: { id: string; value?: { min?: number } }[] }[];
+    filters?: { type_filters?: { filters?: { rarity?: { option: string } } }; equipment_filters?: { filters?: Record<string, { min?: number }> } };
+  };
+};
 const ringSearches = () => (server.searches as Query[]).filter((q) => q.query.name === WEIGHED_UNIQUE);
+const swordSearches = () => (server.searches as Query[]).filter((q) => q.query.type === WEIGHED_BASE);
 const filtersOf = (q: Query) => (q.query.stats ?? []).flatMap((g) => g.filters);
+const propertiesOf = (q: Query) => q.query.filters?.equipment_filters?.filters ?? {};
 
 test.beforeEach(async () => {
   server = await startMockTradeServer();
@@ -121,7 +150,7 @@ test("weighs a unique's rolls and searches with the ones that matter", async () 
   await expect(line(page, 'to Strength').locator('.tt-weight')).toHaveClass(/w-none/);
   // The implicit isn't the unique's own roll.
   await expect(line(page, 'to Cold Resistance').locator('.tt-weight.on')).toHaveCount(0);
-  await expect(line(page, 'to maximum Life').locator('.tt-weight')).toHaveAttribute('title', /×3\.0 any copy's price\. This roll drives the price\./);
+  await expect(line(page, 'to maximum Life').locator('.tt-weight')).toHaveAttribute('title', /×3\.0 that price\. This line drives the price\./);
   await snapshot(page, 'stat-weights-done');
 
   // Search with the two that raise the price: life and fire, nothing else.
@@ -138,8 +167,36 @@ test("weighs a unique's rolls and searches with the ones that matter", async () 
   await snapshot(page, 'stat-weights-searched');
 });
 
-test('a rare has no Weigh stats button', async () => {
-  const page = await priceCheck(RING.replace('Rarity: Unique', 'Rarity: Rare'));
+test("weighs a rare weapon's damage as Physical DPS, against other rares of its base", async () => {
+  test.setTimeout(60_000);
+  const page = await priceCheck(SWORD);
+  const row = page.locator('.weigh-row');
   await expect(page.locator('.listing').first()).toBeVisible();
-  await expect(page.locator('.weigh-row')).toHaveCount(0);
+  const before = swordSearches().length;
+  await row.locator('.button.weigh').click();
+  await expect(row.locator('.button.use')).toBeVisible({ timeout: 40_000 });
+
+  // Any rare Broadsword, then Physical DPS alone. Strength isn't searched:
+  // every listed copy has +11, the same as this one.
+  const weighing = swordSearches().slice(before);
+  expect(weighing.map((q) => q.query.filters?.type_filters?.filters?.rarity?.option)).toEqual(['rare', 'rare']);
+  expect(weighing.map((q) => [...filtersOf(q).map((f) => f.id), ...Object.keys(propertiesOf(q))])).toEqual([[], ['pdps']]);
+  await expect(row.locator('.weigh-base')).toContainText('Any rare:');
+
+  const pdps = line(page, 'Physical DPS');
+  await expect(pdps.locator('.tt-weight')).toHaveText('×2.5');
+  await expect(pdps.locator('.tt-weight')).toHaveClass(/w-drives/);
+  await expect(line(page, 'to Strength').locator('.tt-weight')).toHaveText('×1');
+  // The mod that raises the damage is counted in Physical DPS, not weighed again.
+  await expect(line(page, 'increased Physical Damage').locator('.tt-weight.on')).toHaveCount(0);
+  await snapshot(page, 'stat-weights-weapon');
+
+  await expect(row.locator('.button.use')).toHaveText('Search with the 1 that matter');
+  await row.locator('.button.use').click();
+  await expect.poll(() => swordSearches().length).toBe(before + 3);
+  const last = swordSearches().at(-1)!;
+  expect(filtersOf(last)).toEqual([]);
+  expect(Object.keys(propertiesOf(last))).toEqual(['pdps']);
+  // The check itself searches all non-unique items, as before.
+  expect(last.query.filters?.type_filters?.filters?.rarity?.option).toBe('nonunique');
 });

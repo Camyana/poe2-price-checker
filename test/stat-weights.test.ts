@@ -9,9 +9,10 @@ import {
   oneLineDraft,
   priceOf,
   sameOnEveryCopy,
-  weighableStats,
+  weighableLines,
   weighKey,
   weighStats,
+  type WeighLine,
   type WeighReport,
 } from '../src/core/pricing/stat-weights';
 import type { Listing, PriceResult, PricingContext, SearchDraft } from '../src/core/pricing/types';
@@ -27,6 +28,50 @@ const draftOf = (text: string) => new SearchProvider().createDraft(parseItem(tex
 /** A real Waveshaper (2026-12-14), advanced copy: every unique line rolls. */
 const WAVESHAPER = fixture('items/unique-body-advanced.txt');
 
+/** A rare sword whose physical damage a mod raises. */
+const SWORD = `Item Class: One Hand Swords
+Rarity: Rare
+Doom Edge
+Broadsword
+--------
+One Hand Sword
+Physical Damage: 40-75 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.50
+--------
+Requires: Level 50
+--------
+Item Level: 80
+--------
+120% increased Physical Damage
++11 to Strength
+`;
+
+/** A rare ring with two resistances. */
+const RING = `Item Class: Rings
+Rarity: Rare
+Grim Loop
+Gold Ring
+--------
+Requires: Level 30
+--------
+Item Level: 79
+--------
++8% increased Rarity of Items found (implicit)
+--------
++62 to maximum Life
++38% to Fire Resistance
++28% to Cold Resistance
++11 to Strength
++15 to Dexterity
+`;
+
+const labels = (lines: { label: string }[]) => lines.map((l) => l.label);
+const lineOf = async (text: string, label: string): Promise<[SearchDraft, WeighLine]> => {
+  const d = await draftOf(text);
+  return [d, weighableLines(d).find((l) => l.label === label)!];
+};
+
 /** A search result whose listings ask these exalted prices, cheapest first. */
 function result(draft: SearchDraft, prices: number[], total = prices.length, extra: Partial<Listing> = {}): PriceResult {
   const listings: Listing[] = prices.map((p) => ({ amount: p, currency: 'exalted', exalted: p, ...extra }));
@@ -39,28 +84,46 @@ const enabledLabels = (d: SearchDraft) => [
 ];
 
 describe('which lines are weighed', () => {
-  it("takes a unique's rolled lines, not fixed ones or drawbacks", async () => {
+  it("takes a unique's rolled lines, not fixed ones or drawbacks, and the defence a rolled mod raises", async () => {
     const d = await draftOf(WAVESHAPER);
-    expect(weighableStats(d).map((s) => s.label)).toEqual([
-      '+174 to maximum Energy Shield',
-      '+20 to Spirit',
-      '+33% to Fire Resistance',
-      '+28% to Cold Resistance',
-      'Gain 34% of Maximum Mana as Armour',
+    // The rolled flat energy shield is weighed as the Energy Shield total.
+    expect(weighableLines(d).map((l) => [l.kind, l.label])).toEqual([
+      ['property', 'Energy Shield'],
+      ['stat', '+20 to Spirit'],
+      ['stat', '+33% to Fire Resistance'],
+      ['stat', '+28% to Cold Resistance'],
+      ['stat', 'Gain 34% of Maximum Mana as Armour'],
     ]);
     const fixed = await draftOf(
       WAVESHAPER.replace('+20(20-40) to Spirit', '+20 to Spirit').replace('+28(25-35)% to Cold Resistance', '6(5-8)% reduced Attack Speed'),
     );
-    expect(weighableStats(fixed).map((s) => s.label)).toEqual([
-      '+174 to maximum Energy Shield',
-      '+33% to Fire Resistance',
-      'Gain 34% of Maximum Mana as Armour',
-    ]);
+    expect(labels(weighableLines(fixed))).toEqual(['Energy Shield', '+33% to Fire Resistance', 'Gain 34% of Maximum Mana as Armour']);
+    // With the flat energy shield fixed, every copy has the same Energy Shield.
+    const sameEs = await draftOf(WAVESHAPER.replace('+174(100-200) to maximum Energy Shield', '+174 to maximum Energy Shield'));
+    expect(labels(weighableLines(sameEs))).not.toContain('Energy Shield');
   });
 
-  it('weighs only identified uniques', async () => {
+  it('weighs weapon damage as its DPS, in place of the mods that raise it', async () => {
+    const d = await draftOf(SWORD);
+    expect(weighableLines(d).map((l) => [l.kind, l.id, l.label])).toEqual([
+      ['property', 'pdps', 'Physical DPS'],
+      ['stat', 'explicit.stat_4080418644', '+11 to Strength'],
+    ]);
+    // Attack speed and crit nothing on the sword raises aren't weighed.
+    expect(labels(weighableLines(d))).not.toContain('Critical Hit Chance');
+  });
+
+  it("weighs a rare's resistances as their total, and its other lines", async () => {
+    const d = await draftOf(RING);
+    expect(labels(weighableLines(d))).toEqual(['Total Elemental Resistance', '+62 to maximum Life', '+11 to Strength', '+15 to Dexterity']);
+    // A rare's resistances and life count as totals; a unique's lines are its rolls.
     const rare = await draftOf(WAVESHAPER.replace('Rarity: Unique', 'Rarity: Rare'));
-    expect(weighableStats(rare)).toEqual([]);
+    expect(labels(weighableLines(rare))).toEqual(['Energy Shield', 'Total Elemental Resistance', '+20 to Spirit', 'Gain 34% of Maximum Mana as Armour']);
+  });
+
+  it('leaves out an unidentified unique, which could be any of several', async () => {
+    const d = await draftOf(WAVESHAPER);
+    expect(weighableLines({ ...d, name: undefined })).toEqual([]);
   });
 
   it('keys reports by the item and its rolls', async () => {
@@ -86,13 +149,28 @@ describe('the searches', () => {
     exaltedOnly.misc.priceCurrency = { enabled: true, value: 'exalted_divine' };
     expect(anyCopyDraft(exaltedOnly).misc.priceCurrency).toEqual({ enabled: false, value: 'exalted_divine' });
 
-    const fire = d.stats.find((s) => s.label === '+33% to Fire Resistance')!;
+    const fire = weighableLines(d).find((l) => l.label === '+33% to Fire Resistance')!;
     const one = oneLineDraft(base, fire);
     expect(enabledLabels(one)).toEqual(['+33% to Fire Resistance']);
     expect(one.stats.find((s) => s.enabled)!.min).toBe(fire.min);
     // A Min cleared in the overlay searches the item's own value.
     const cleared = oneLineDraft(base, { ...fire, min: undefined });
     expect(cleared.stats.find((s) => s.enabled)!.min).toBe(33);
+  });
+
+  it('searches a property line by its own filter', async () => {
+    const [d, pdps] = await lineOf(SWORD, 'Physical DPS');
+    const one = oneLineDraft(anyCopyDraft(d), pdps);
+    expect(enabledLabels(one)).toEqual(['Physical DPS']);
+    expect(one.properties!.find((p) => p.enabled)!.min).toBe(pdps.min);
+  });
+
+  it('compares a rare with other rares of its base, not plain or magic ones', async () => {
+    const d = await draftOf(RING);
+    expect(d.rarity).toBe('nonunique');
+    expect(anyCopyDraft(d).rarity).toBe('rare');
+    expect((await draftOf(WAVESHAPER)).rarity).toBe('unique');
+    expect(anyCopyDraft(await draftOf(WAVESHAPER)).rarity).toBe('unique');
   });
 });
 
@@ -122,8 +200,7 @@ describe('reading a price', () => {
   });
 
   it('spots a line every listed copy has exactly as the item does', async () => {
-    const d = await draftOf(WAVESHAPER);
-    const spirit = d.stats.find((s) => s.label === '+20 to Spirit')!;
+    const [, spirit] = await lineOf(WAVESHAPER, '+20 to Spirit');
     const copy = (text: string): Listing => ({
       amount: 5,
       currency: 'exalted',
@@ -141,7 +218,7 @@ describe('weighing', () => {
   function site(d: SearchDraft) {
     const searched: string[][] = [];
     const run = async (q: SearchDraft) => {
-      const on = q.stats.filter((s) => s.enabled).map((s) => s.label);
+      const on = enabledLabels(q);
       searched.push(on);
       const line = on[0];
       if (!line) return result(q, [10, 10, 11, 14], 60);
@@ -162,7 +239,7 @@ describe('weighing', () => {
 
     expect(searched).toEqual([
       [],
-      ['+174 to maximum Energy Shield'],
+      ['Energy Shield'],
       ['+20 to Spirit'],
       ['+33% to Fire Resistance'],
       ['+28% to Cold Resistance'],
@@ -175,9 +252,9 @@ describe('weighing', () => {
     expect(by['+33% to Fire Resistance']).toMatchObject({ verdict: 'drives', lift: 3, count: 9, state: 'done' });
     expect(by['+20 to Spirit']).toMatchObject({ verdict: 'some', lift: 1.2 });
     expect(by['+28% to Cold Resistance']).toMatchObject({ verdict: 'none', lift: 1 });
-    expect(by['+174 to maximum Energy Shield']).toMatchObject({ verdict: 'unlisted', count: 0 });
+    expect(by['Energy Shield']).toMatchObject({ kind: 'property', verdict: 'unlisted', count: 0 });
     expect(by['Gain 34% of Maximum Mana as Armour']).toMatchObject({ verdict: 'drives', thin: true, lift: 2.5 });
-    expect(linesThatMatter(report).map((l) => l.label)).toEqual(['+20 to Spirit', '+33% to Fire Resistance', 'Gain 34% of Maximum Mana as Armour']);
+    expect(labels(linesThatMatter(report))).toEqual(['+20 to Spirit', '+33% to Fire Resistance', 'Gain 34% of Maximum Mana as Armour']);
 
     // The first report shows every line waiting, then each runs in turn.
     expect(reports[0]!.baseState).toBe('running');
@@ -187,8 +264,7 @@ describe('weighing', () => {
   });
 
   it('skips lines every listed copy shares with the item', async () => {
-    const d = await draftOf(WAVESHAPER);
-    const spirit = d.stats.find((s) => s.label === '+20 to Spirit')!;
+    const [d, spirit] = await lineOf(WAVESHAPER, '+20 to Spirit');
     const { run, searched } = site(d);
     const withCopies = async (q: SearchDraft) => {
       const r = await run(q);
@@ -199,7 +275,7 @@ describe('weighing', () => {
       return r;
     };
     const report = await weighStats(d, withCopies, () => {});
-    expect(report.same).toEqual([{ id: spirit.id, label: '+20 to Spirit' }]);
+    expect(report.same).toEqual([{ kind: 'stat', id: spirit.id, label: '+20 to Spirit' }]);
     expect(searched).not.toContainEqual(['+20 to Spirit']);
     expect(report.stats.map((w) => w.label)).not.toContain('+20 to Spirit');
   });
@@ -207,7 +283,7 @@ describe('weighing', () => {
   it('stops when nothing is listed, when the site fails, or when told to', async () => {
     const d = await draftOf(WAVESHAPER);
     const none = await weighStats(d, async (q) => result(q, [], 0), () => {});
-    expect(none).toMatchObject({ done: true, baseState: 'done', error: expect.stringMatching(/No other copy is listed/) });
+    expect(none).toMatchObject({ done: true, baseState: 'done', error: expect.stringMatching(/Nothing else like it is listed/) });
 
     let calls = 0;
     const failing = await weighStats(
@@ -236,10 +312,10 @@ describe('weighing', () => {
   });
 
   it('says so for an item with nothing to weigh', async () => {
-    const d = await draftOf(WAVESHAPER.replace('Rarity: Unique', 'Rarity: Rare'));
+    const d = await draftOf(WAVESHAPER);
     let searched = 0;
-    const report = await weighStats(d, async (q) => (searched++, result(q, [1])), () => {});
+    const report = await weighStats({ ...d, name: undefined }, async (q) => (searched++, result(q, [1])), () => {});
     expect(searched).toBe(0);
-    expect(report.error).toMatch(/no rolled lines/);
+    expect(report.error).toMatch(/no lines to weigh/);
   });
 });
