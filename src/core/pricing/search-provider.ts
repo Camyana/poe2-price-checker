@@ -129,6 +129,15 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
     if (item.quality !== undefined && item.rarity === 'Gem') {
       draft.misc.quality = { enabled: item.quality > 0, value: { min: item.quality } };
     }
+    // An Exceptional base sells for what makes it exceptional: quality over
+    // 20% or an extra augment socket. It is compared with bases that have the
+    // same, not with plain ones (2026-12-17: 3-socket Spiny Talismans were
+    // listed at 3-4 ex, plain ones at a regal).
+    if (item.exceptional) {
+      const overQuality = (item.quality ?? 0) > 20;
+      if (item.quality !== undefined) draft.misc.quality = { enabled: overQuality, value: { min: item.quality } };
+      if (item.sockets) draft.misc.sockets = { enabled: !overQuality, value: { min: item.sockets } };
+    }
     if (item.waystoneTier !== undefined) {
       draft.misc.waystoneTier = { enabled: true, value: { min: item.waystoneTier } };
     }

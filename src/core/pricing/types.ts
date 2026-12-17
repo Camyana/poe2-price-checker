@@ -148,6 +148,8 @@ export interface SearchDraft {
     quality?: Toggle<Range>;
     gemLevel?: Toggle<Range>;
     waystoneTier?: Toggle<Range>;
+    /** Augment sockets, filled or empty: set for Exceptional bases. */
+    sockets?: Toggle<Range>;
     corrupted?: Toggle<boolean>;
     /**
      * Only listings priced in this currency: a trade site price option,

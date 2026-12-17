@@ -310,3 +310,19 @@ test('caps the window at the screen and scrolls the listings when the content is
   expect(listings.visible).toBeGreaterThan(60);
   expect(listings.panelBottom).toBeLessThanOrEqual(listings.viewport + 1);
 });
+
+test('prices an Exceptional base by its plain base and extra socket', async () => {
+  // 2026-12-17: the trade site answered "Unknown item base type" for
+  // "Exceptional Spiny Talisman"; it only knows "Spiny Talisman".
+  const page = await priceCheck(item('normal-talisman-exceptional.txt'));
+  await expect(page.locator('#item-name')).toHaveText('Exceptional Spiny Talisman');
+  await expect(page.locator('.listing')).toHaveCount(5);
+  await expect(line(page, /^Sockets/)).toContainText('3');
+  await expect(line(page, /^Sockets/)).toHaveAttribute('aria-checked', 'true');
+  await snapshot(page, 'exceptional-base');
+
+  const first = server.searches[0] as any;
+  expect(first.query.type).toBe('Spiny Talisman');
+  expect(first.query.filters.type_filters.filters.rarity.option).toBe('nonunique');
+  expect(first.query.filters.equipment_filters.filters.total_augment_sockets).toEqual({ min: 3 });
+});

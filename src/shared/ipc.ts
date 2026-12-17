@@ -30,6 +30,8 @@ export interface ItemSummary {
   name?: string;
   baseType: string;
   rarity: Rarity;
+  /** A normal item named "Exceptional ..." (baseType is the plain base). */
+  exceptional?: boolean;
   itemLevel?: number;
   quality?: number;
   corrupted: boolean;

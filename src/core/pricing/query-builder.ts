@@ -57,6 +57,8 @@ export function buildSearchQuery(draft: SearchDraft): SearchQuery {
   if (draft.rarity) typeFilters.rarity = { option: draft.rarity };
   addRange(typeFilters, 'ilvl', draft.misc.itemLevel);
   addRange(typeFilters, 'quality', draft.misc.quality);
+  // The site's "Total Augment Sockets": every socket, filled or empty.
+  addRange(equipmentFilters, 'total_augment_sockets', draft.misc.sockets);
   addRange(miscFilters, 'gem_level', draft.misc.gemLevel);
   addRange(mapFilters, 'map_tier', draft.misc.waystoneTier);
   if (draft.misc.corrupted?.enabled) {

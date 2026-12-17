@@ -218,7 +218,17 @@ export function parseItem(text: string): ParsedItem {
   } else {
     item.baseType = names[names.length - 1]!;
   }
-  if (item.rarity === 'Normal') item.baseType = item.baseType.replace(/^Superior\s+/, '');
+  // A normal item's name tells its quality: "Superior" up to the maximum,
+  // "Exceptional" past it or with an extra augment socket (1.0). The trade
+  // site only knows the plain base (2026-12-17: an "Exceptional Spiny
+  // Talisman" search failed with "Unknown item base type").
+  if (item.rarity === 'Normal') {
+    const prefix = /^(Superior|Exceptional)\s+/.exec(item.baseType);
+    if (prefix) {
+      item.baseType = item.baseType.slice(prefix[0].length);
+      if (prefix[1] === 'Exceptional') item.exceptional = true;
+    }
+  }
 
   const collectsMods = EQUIPMENT_RARITIES.includes(item.rarity);
   const isGem = item.rarity === 'Gem' || /gem/i.test(item.itemClass);

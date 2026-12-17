@@ -102,6 +102,12 @@ export interface ParsedItem {
   waystoneTier?: number;
   stackSize?: { current: number; max: number };
   sockets?: number;
+  /**
+   * An Exceptional item (1.0): quality over the maximum, or one more augment
+   * socket than the base can have. Only normal items say so in their name
+   * ("Exceptional Spiny Talisman"); baseType has the word taken off.
+   */
+  exceptional?: boolean;
   requirements: ItemRequirements;
   /** Key/value lines such as "Armour: 120 (augmented)". Suffixes are stripped. */
   properties: Record<string, string>;

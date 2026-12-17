@@ -1,0 +1,14 @@
+Item Class: Talismans
+Rarity: Normal
+Exceptional Spiny Talisman
+--------
+Talisman
+Physical Damage: 61-101
+Critical Hit Chance: 11.00%
+Attacks per Second: 1.25
+--------
+Requires: Level 67, 86 Str, 65 Int
+--------
+Sockets: S S S 
+--------
+Item Level: 80

@@ -145,7 +145,7 @@ function renderHeader(item?: ItemSummary, league?: string): void {
   const rarity = item?.rarity ?? 'Normal';
   bannerEl.className = `banner rarity-${rarity}`;
   nameEl.className = `item-name rarity-${rarity}`;
-  nameEl.textContent = item ? (item.name ?? item.baseType) : 'Price check';
+  nameEl.textContent = item ? (item.name ?? (item.exceptional ? `Exceptional ${item.baseType}` : item.baseType)) : 'Price check';
   // The base type sits under a named item's name, as in the game.
   metaEl.textContent = item?.name ? item.baseType : '';
   metaEl.hidden = !item?.name;
@@ -735,6 +735,7 @@ function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
     miscLine('Gem Level', misc.gemLevel),
     miscLine('Waystone Tier', misc.waystoneTier),
     quality,
+    miscLine('Sockets', misc.sockets),
     item?.stack ? ttLine({ text: kv('Stack Size', String(item.stack)), tone: 'prop' }) : null,
   ]);
 

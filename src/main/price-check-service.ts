@@ -157,6 +157,7 @@ function summarizeItem(item: ParsedItem): ItemSummary {
     name: item.name,
     baseType: item.baseType,
     rarity: item.rarity,
+    exceptional: item.exceptional,
     itemLevel: item.itemLevel,
     quality: item.quality,
     corrupted: item.corrupted,
