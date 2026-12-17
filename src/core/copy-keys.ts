@@ -25,6 +25,15 @@ export function acceleratorModifiers(accelerator: string): Set<ModifierKey> {
 }
 
 /**
+ * Plain Ctrl+F. It's the find key in the app's own windows and in most other
+ * apps, so a hotkey set to it needs extra care (see main/index.ts).
+ */
+export function isFindKey(accelerator: string): boolean {
+  const [modifier = '', key, ...rest] = accelerator.split('+').map((part) => part.trim().toLowerCase());
+  return rest.length === 0 && key === 'f' && MODIFIER_NAMES[modifier] === 'Ctrl';
+}
+
+/**
  * Which modifiers to press (and let go of again) around the C of the item
  * copy: Ctrl, plus Alt for the advanced copy. Ones the user is already
  * holding for the hotkey are left out. Sending a key-up for a key that's

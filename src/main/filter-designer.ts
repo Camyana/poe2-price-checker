@@ -158,6 +158,11 @@ export class FilterDesigner {
     this.open();
   }
 
+  /** Whether this is the designer's window. */
+  owns(win: BrowserWindow): boolean {
+    return win === this.win;
+  }
+
   openDevTools(): void {
     this.open().webContents.openDevTools({ mode: 'detach' });
   }

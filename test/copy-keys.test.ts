@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { acceleratorModifiers, copyModifiers } from '../src/core/copy-keys';
+import { acceleratorModifiers, copyModifiers, isFindKey } from '../src/core/copy-keys';
+
+describe('isFindKey', () => {
+  it('knows plain Ctrl+F however it is spelled', () => {
+    expect(isFindKey('CommandOrControl+F')).toBe(true);
+    expect(isFindKey('CmdOrCtrl+f')).toBe(true);
+    expect(isFindKey('ctrl + F')).toBe(true);
+  });
+
+  it('leaves other keys alone', () => {
+    expect(isFindKey('CommandOrControl+Shift+F')).toBe(false);
+    expect(isFindKey('Alt+F')).toBe(false);
+    expect(isFindKey('F')).toBe(false);
+    expect(isFindKey('CommandOrControl+F6')).toBe(false);
+    expect(isFindKey('')).toBe(false);
+  });
+});
 
 describe('acceleratorModifiers', () => {
   it('reads the modifiers a hotkey holds', () => {

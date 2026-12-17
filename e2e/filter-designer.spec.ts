@@ -141,11 +141,53 @@ test('drags an item onto a disabled tier and switches it on', async () => {
 test('registers the designer hotkey next to the price check hotkey', async () => {
   test.skip(!!process.env.POE2PC_DESIGNER_FIXTURE, 'Not needed for screenshots.');
   const [designer, priceCheck] = await app.evaluate(({ globalShortcut }) =>
-    ['CommandOrControl+Shift+F', 'CommandOrControl+E'].map((a) => globalShortcut.isRegistered(a)),
+    ['CommandOrControl+F', 'CommandOrControl+E'].map((a) => globalShortcut.isRegistered(a)),
   );
   // A copy of the app already running (outside the test) owns both hotkeys system-wide.
   test.skip(!designer && !priceCheck, 'Another running copy of the app holds the hotkeys.');
   expect([designer, priceCheck]).toEqual([true, true]);
+});
+
+test('lets go of Ctrl+F while another app is in front, so Find works there', async () => {
+  test.skip(!!process.env.POE2PC_DESIGNER_FIXTURE, 'Not needed for screenshots.');
+  const ctrlF = () => app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('CommandOrControl+F'));
+  test.skip(!(await ctrlF()), 'Another running copy of the app holds the hotkeys.');
+  const setForeground = (fg: { pid: number; name: string; title: string }) =>
+    app.evaluate((_electron, f) => (globalThis as any).__poe2pc.setForeground(f), fg);
+
+  await setForeground({ pid: 1, name: 'chrome', title: 'Google - Chrome' });
+  await expect.poll(ctrlF).toBe(false);
+  await setForeground({ pid: 2, name: 'PathOfExileSteam', title: 'Path of Exile 2' });
+  await expect.poll(ctrlF).toBe(true);
+});
+
+test('Ctrl+F opens the designer, but a focused app window keeps it for its own search', async () => {
+  test.skip(!!process.env.POE2PC_DESIGNER_FIXTURE, 'Not needed for screenshots.');
+  const designerShown = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().some((w) => w.webContents.getURL().includes('/filter-designer/') && w.isVisible()),
+    );
+  const guidesWindow = app.waitForEvent('window');
+  await app.evaluate(() => (globalThis as any).__poe2pc.openMoneyGuides());
+  const guides = await guidesWindow;
+  await guides.waitForLoadState('domcontentloaded');
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('/money-guides/'))?.focus();
+  });
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.webContents.getURL() ?? '')).toContain('/money-guides/');
+
+  expect(await guides.evaluate(() => document.activeElement?.id)).not.toBe('search');
+  await app.evaluate(() => (globalThis as any).__poe2pc.pressDesignerKey());
+  await expect.poll(() => guides.evaluate(() => document.activeElement?.id)).toBe('search');
+  expect(await designerShown()).toBe(false);
+
+  // With the game in front (no app window focused) the key opens the designer.
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('/money-guides/'))?.close();
+  });
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() === null)).toBe(true);
+  await app.evaluate(() => (globalThis as any).__poe2pc.pressDesignerKey());
+  await expect.poll(designerShown).toBe(true);
 });
 
 test('falls back to stand-in chimes when the game is not found', async () => {

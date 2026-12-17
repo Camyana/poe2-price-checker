@@ -36,6 +36,13 @@ describe('saved configs', () => {
     expect(mergeConfig({ trade: { listingStatus: 'available' } }).trade.listingStatus).toBe('available');
   });
 
+  it('open the loot filter designer with Ctrl+F, reading the old Ctrl+Shift+F default as that', () => {
+    expect(DEFAULT_CONFIG.hotkeys.filterDesigner).toBe('CommandOrControl+F');
+    expect(mergeConfig({ hotkeys: { filterDesigner: 'CommandOrControl+Shift+F' } }).hotkeys.filterDesigner).toBe('CommandOrControl+F');
+    expect(mergeConfig({ hotkeys: { filterDesigner: 'CommandOrControl+Shift+L' } }).hotkeys.filterDesigner).toBe('CommandOrControl+Shift+L');
+    expect(mergeConfig({ hotkeys: { filterDesigner: '' } }).hotkeys.filterDesigner).toBe('');
+  });
+
   it('open the price overlay at full size, reading the old 85% zoom default as that', () => {
     expect(DEFAULT_CONFIG.overlay.scale).toBe(1);
     expect(mergeConfig({ overlay: { scale: 0.85 } }).overlay.scale).toBe(1);

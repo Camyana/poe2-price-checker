@@ -136,7 +136,7 @@ tray. Run the command again after moving the folder, and
 
 ### Loot filter designer
 
-Press **Ctrl+Shift+F** (or pick it from the tray menu) to open the loot filter
+Press **Ctrl+F** (or pick it from the tray menu) to open the loot filter
 designer. It loads the `.filter` files in `Documents\My Games\Path of Exile 2`,
 lets you search any item to see its tier, drag items between tiers and restyle
 a tier (colours, font size, beam, minimap icon, sounds). The first save keeps
@@ -546,7 +546,7 @@ The tray menu's **Open settings file** opens `config.json` in
 | `league` | `""` | League id, e.g. `"Standard"`. Empty picks the current softcore trade league. |
 | `hotkeys.priceCheck` | `CommandOrControl+E` | Any [Electron accelerator](https://www.electronjs.org/docs/latest/api/accelerator). |
 | `hotkeys.closeOverlay` | `Escape` | Only grabbed while the overlay is open. |
-| `hotkeys.filterDesigner` | `CommandOrControl+Shift+F` | Opens the loot filter designer (press again to minimise it). Empty string turns it off. |
+| `hotkeys.filterDesigner` | `CommandOrControl+F` | Opens the loot filter designer (press again to minimise it). Empty string turns it off. Plain Ctrl+F is only taken while the game or the app is in front, so Find still works in other apps, and the app's sales and money guides windows keep it for their own search box. A saved `CommandOrControl+Shift+F` (the old default) is read as Ctrl+F. |
 | `trade.poesessid` | `""` | Optional `POESESSID` cookie from pathofexile.com, if searches need you logged in. Keep it private. |
 | `trade.contact` | `""` | Email or URL appended to the User-Agent, as GGG asks of third-party tools. |
 | `trade.listingStatus` | `securable` | Which listings to search: `securable` (instant buyout), `available` (instant buyout, or in person with the seller online), `online` (in person, seller online) or `any`. A saved `online` (the old default) is read as `securable`. |

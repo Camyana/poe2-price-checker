@@ -9,7 +9,7 @@
  *
  * How the codebase fits together, and how to build and test it: AGENTS.md.
  */
-import { app, ipcMain, Menu, nativeImage, shell, Tray } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, shell, Tray } from 'electron';
 import { join } from 'node:path';
 import { PoeNinjaMarket } from '../core/pricing/currency-market';
 import { ExchangeHistory } from '../core/pricing/exchange-history';
@@ -19,7 +19,7 @@ import type { ExchangeDraft, HistoryRange, QueryDraft } from '../core/pricing/ty
 import { RateLimiter } from '../core/trade/rate-limiter';
 import { TradeApi } from '../core/trade/trade-api';
 import { IPC } from '../shared/ipc';
-import { acceleratorModifiers } from '../core/copy-keys';
+import { acceleratorModifiers, isFindKey } from '../core/copy-keys';
 import { CampaignGuideOverlay, label } from './campaign-guide';
 import { ConfigStore } from './config-store';
 import { FilterDesigner } from './filter-designer';
@@ -154,16 +154,57 @@ async function start(): Promise<void> {
   // app focused they hide and come back with the game (overlay-gate.ts). Off in
   // e2e runs, where whatever window happens to be in front is not the game.
   overlayGate.onChange(syncCloseKey);
+
+  // The loot filter designer's hotkey. Plain Ctrl+F is the find key almost
+  // everywhere, so as the designer's key it is only grabbed while the game or
+  // this app is in front (Find keeps working in a browser), and an app window
+  // with focus (sales, money guides) gets it back for its own search box.
+  // Inside the designer it hides the designer, like any other designer key.
+  let gameOrAppInFront = true;
+  const onDesignerKey = () => {
+    const focused = BrowserWindow.getFocusedWindow();
+    if (focused && !focused.isDestroyed() && !designer.owns(focused) && isFindKey(store.get().hotkeys.filterDesigner)) {
+      // Lower-case: an upper-case key code would add Shift.
+      focused.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'f', modifiers: ['control'] });
+      focused.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'f', modifiers: ['control'] });
+      return;
+    }
+    designer.toggle();
+  };
+  /** Registers the designer's key, or lets go of Ctrl+F while another app is in front. Returns false if it's taken. */
+  const syncDesignerKey = (): boolean => {
+    const key = store.get().hotkeys.filterDesigner;
+    if (isFindKey(key) && !gameOrAppInFront) {
+      hotkeys.clear('filterDesigner');
+      return true;
+    }
+    return hotkeys.set('filterDesigner', key, onDesignerKey);
+  };
+
   const onForeground = (fg: ForegroundWindow) => {
     const allowed = overlaysAllowed(fg, process.pid);
-    if (allowed !== undefined) overlayGate.update(allowed);
+    if (allowed === undefined) return;
+    overlayGate.update(allowed);
+    if (allowed !== gameOrAppInFront) {
+      gameOrAppInFront = allowed;
+      syncDesignerKey();
+    }
   };
   let foregroundOk = !e2e;
   const syncGate = () => {
-    const on = foregroundOk && store.get().overlay.hideWhenUnfocused;
-    overlayGate.setEnabled(on);
-    if (on) foreground.start();
-    else foreground.stop();
+    const config = store.get();
+    const gate = foregroundOk && config.overlay.hideWhenUnfocused;
+    overlayGate.setEnabled(gate);
+    // Ctrl+F as the designer's key needs the foreground too, gate or not.
+    if (gate || (foregroundOk && isFindKey(config.hotkeys.filterDesigner))) {
+      foreground.start();
+    } else {
+      foreground.stop();
+      if (!gameOrAppInFront) {
+        gameOrAppInFront = true;
+        syncDesignerKey();
+      }
+    }
   };
   const foreground = new ForegroundWatcher(onForeground, () => {
     foregroundOk = false;
@@ -195,7 +236,7 @@ async function start(): Promise<void> {
       tiers!.hide();
       service.checkItemUnderCursor(acceleratorModifiers(config.hotkeys.priceCheck)).catch((err) => log.error(err));
     });
-    const designerOk = hotkeys.set('filterDesigner', config.hotkeys.filterDesigner, () => designer.toggle());
+    const designerOk = syncDesignerKey();
     // Ctrl+O also opens the price overlay's trade search. A global hotkey
     // swallows the key before the overlay sees it, so the overlay gets first go.
     const sharesOverlayKey = /^(CommandOrControl|CmdOrCtrl|Control|Ctrl)\+O$/i.test(config.hotkeys.moneyGuides);
@@ -392,6 +433,8 @@ async function start(): Promise<void> {
     (globalThis as Record<string, unknown>).__poe2pc = {
       checkText: (text: string) => service.checkText(text),
       openFilterDesigner: () => void designer.open(),
+      /** Runs the designer's hotkey as if it was pressed (a global key can't be pressed from a test). */
+      pressDesignerKey: () => onDesignerKey(),
       /** Filters the designer's "Reload in game" asked for, in order. */
       filterReloads: () => [...filterReloads],
       openMoneyGuides: () => moneyGuides.open(),

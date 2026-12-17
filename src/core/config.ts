@@ -9,7 +9,11 @@ export interface AppConfig {
     /** Electron accelerator. https://www.electronjs.org/docs/latest/api/accelerator */
     priceCheck: string;
     closeOverlay: string;
-    /** Opens (or hides) the loot filter designer window. */
+    /**
+     * Opens (or hides) the loot filter designer window. Plain Ctrl+F is only
+     * grabbed while the game or this app is in front, so Find keeps working in
+     * other apps.
+     */
     filterDesigner: string;
     /** Shows or hides the campaign guide overlay. */
     guideToggle: string;
@@ -138,7 +142,8 @@ export const DEFAULT_CONFIG: AppConfig = {
     // key (Ctrl+D before then), so it is not a retired default.
     priceCheck: 'CommandOrControl+E',
     closeOverlay: 'Escape',
-    filterDesigner: 'CommandOrControl+Shift+F',
+    // Ctrl+F since 2026-12-17 (Ctrl+Shift+F before, retired below).
+    filterDesigner: 'CommandOrControl+F',
     guideToggle: 'CommandOrControl+Shift+G',
     guideNext: 'CommandOrControl+Shift+Right',
     guidePrev: 'CommandOrControl+Shift+Left',
@@ -199,6 +204,8 @@ const RETIRED_DEFAULTS: { path: [keyof AppConfig, string]; value: string | numbe
   // D and W move the character, so these hotkeys never reached the app.
   { path: ['hotkeys', 'tierCheck'], value: 'CommandOrControl+Alt+D' },
   { path: ['hotkeys', 'revealCheck'], value: 'CommandOrControl+Alt+W' },
+  // The designer moved to Ctrl+F on 2026-12-17, saved settings included.
+  { path: ['hotkeys', 'filterDesigner'], value: 'CommandOrControl+Shift+F' },
   // Mins started 10% under; 5% since 2026-12-13. Saved configs
   // hold the old default because the app writes every key out.
   { path: ['pricing', 'statMinPercent'], value: 90 },
