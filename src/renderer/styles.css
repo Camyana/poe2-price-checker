@@ -1088,6 +1088,35 @@ kbd {
 .warning { color: var(--warning); font-size: 14px; }
 .error { color: var(--danger); white-space: pre-wrap; padding: 12px; }
 
+/* A failed check: amber when it's the trade site's problem (try again), red when it's the app's. */
+.check-error {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 12px 10px;
+  border-left: 3px solid var(--warning);
+}
+.check-error.side-app { border-left-color: var(--danger); }
+.check-error-title {
+  font-family: var(--serif);
+  font-variant: small-caps;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--warning);
+}
+.check-error.side-app .check-error-title { color: var(--danger); }
+.check-error-text { color: var(--text); line-height: 1.4; }
+.check-error-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 4px 6px 0; }
+.check-error-actions .button.search { flex: 1 1 auto; }
+.check-error-actions .button.search:disabled { cursor: default; color: var(--label); border-color: var(--frame); background: linear-gradient(180deg, #1a1610, #100d0a); }
+.check-error-detail {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .loading { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--muted); padding: 22px 4px; }
 .spinner {
   width: 16px;

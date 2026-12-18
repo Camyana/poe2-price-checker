@@ -326,3 +326,66 @@ test('prices an Exceptional base by its plain base and extra socket', async () =
   expect(first.query.filters.type_filters.filters.rarity.option).toBe('nonunique');
   expect(first.query.filters.equipment_filters.filters.total_augment_sockets).toEqual({ min: 3 });
 });
+
+test('says the trade site is having trouble and tries again', async () => {
+  // The listings fetch answers 502 once, as it did for the player on 2026-12-18.
+  server.failures.push({ path: '/api/trade2/fetch/', status: 502, body: '<html>502 Bad Gateway</html>' });
+  const page = await priceCheck(item('rare-ring.txt'));
+  const card = page.locator('.check-error');
+  await expect(card).toHaveClass(/side-site/);
+  await expect(card.locator('.check-error-title')).toHaveText('The trade site is having trouble');
+  await expect(card.locator('.check-error-text')).toContainText('502 Bad Gateway) while loading the listings');
+  await expect(card.locator('.check-error-text')).toContainText('GGG’s side');
+  await expect(card.locator('.check-error-detail')).toHaveText('Trade site listings fetch · HTTP 502');
+  // No raw request path, and no Min and Max column beside an error.
+  await expect(card).not.toContainText('/api/trade2');
+  await expect(page.locator('#panel')).not.toHaveClass(/with-side/);
+  await snapshot(page, 'error-site');
+
+  // Enter is Try again; the second fetch works.
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.listing')).toHaveCount(5);
+  await expect(page.locator('.check-error')).toHaveCount(0);
+});
+
+test('counts down when the trade site says to wait', async () => {
+  server.failures.push({ path: '/api/trade2/search/', status: 429, headers: { 'Retry-After': '2' } });
+  const page = await priceCheck(item('rare-ring.txt'));
+  const card = page.locator('.check-error');
+  await expect(card).toHaveClass(/side-busy/);
+  await expect(card.locator('.check-error-title')).toHaveText('Too many searches for now');
+  const retry = card.locator('.retry');
+  await expect(retry).toBeDisabled();
+  await expect(retry).toContainText(/Try again in [12]s/);
+  await expect(card.locator('.check-error-text')).toContainText('asked to wait 2s');
+  await expect.poll(async () => { const f = await fit(page); return f.viewport >= f.panel; }).toBe(true);
+  await snapshot(page, 'error-busy');
+  await expect(retry).toBeEnabled({ timeout: 5000 });
+  await expect(retry).toHaveText(/^Try again/);
+  await retry.click();
+  await expect(page.locator('.listing')).toHaveCount(5);
+});
+
+test('says when the price checker built a search the trade site rejects, and goes back to the filters', async () => {
+  const page = await priceCheck(item('rare-ring.txt'));
+  await expect(page.locator('.listing')).toHaveCount(5);
+  // Turn a filter off, then the search from the overlay is rejected.
+  await line(page, /Total maximum Life/).click();
+  const rejected = JSON.stringify({ error: { code: 2, message: 'Unknown stat provided: pseudo.pseudo_total_life' } });
+  server.failures.push({ path: '/api/trade2/search/', status: 400, body: rejected });
+  await page.locator('.button.search').click();
+
+  const card = page.locator('.check-error');
+  await expect(card).toHaveClass(/side-app/);
+  await expect(card.locator('.check-error-title')).toHaveText('The trade site rejected the search');
+  await expect(card.locator('.check-error-text')).toContainText('It said: “Unknown stat provided: pseudo.pseudo_total_life”');
+  await expect(card.locator('.check-error-text')).toContainText('on our side, not GGG’s');
+  // Trying the same again won't help: no Try again, but Back to the edited filters.
+  await expect(card.locator('.retry')).toHaveCount(0);
+  await snapshot(page, 'error-app');
+  await card.locator('.back').click();
+  await expect(page.locator('.check-error')).toHaveCount(0);
+  await expect(line(page, /Total maximum Life/)).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('#league')).toHaveText('Mock League');
+});
+

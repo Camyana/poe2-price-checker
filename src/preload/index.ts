@@ -12,6 +12,7 @@ const bridge: OverlayBridge = {
     ipcRenderer.on(IPC.state, (_event, state: OverlayState) => listener(state));
   },
   rerun: (draft) => ipcRenderer.send(IPC.rerun, draft),
+  retry: () => ipcRenderer.send(IPC.retry),
   history: (draft, range, currency) => ipcRenderer.invoke(IPC.history, draft, range, currency),
   openExternal: (url) => ipcRenderer.send(IPC.openExternal, url),
   close: () => ipcRenderer.send(IPC.close),

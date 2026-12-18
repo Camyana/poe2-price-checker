@@ -30,11 +30,30 @@ export interface TradeApiOptions {
 /** How long the league list is trusted before it is fetched again. */
 export const LEAGUES_TTL_MS = 30 * 60 * 1000;
 
+/** What a failed request was and what the trade site said, for a clear message (see check-error.ts). */
+export interface TradeApiErrorInfo {
+  /** The rate limit bucket of the request that failed: "search", "fetch", "exchange" or "data". */
+  request?: string;
+  /** No answer came: it timed out, or the connection failed. Status is 0 then. */
+  failure?: 'timeout' | 'network';
+  /** The answer wasn't the JSON the site normally sends (an error page, or cut short). */
+  unreadable?: boolean;
+  /** The site's own error code from the answer body ({ error: { code, message } }). */
+  code?: number;
+  /** The site's own error message, or the connection error's text. */
+  detail?: string;
+  /** Seconds the site asked to wait before trying again (Retry-After on a 429). */
+  retryAfterSec?: number;
+  /** The league a search or exchange asked about. */
+  league?: string;
+}
+
 export class TradeApiError extends Error {
   override name = 'TradeApiError';
   constructor(
     message: string,
     readonly status: number,
+    readonly info: TradeApiErrorInfo = {},
   ) {
     super(message);
   }
@@ -158,6 +177,7 @@ export class TradeApi {
         'POST',
         `/api/trade2/search/${this.realm}/${encodeURIComponent(league)}`,
         query,
+        league,
       ),
     );
   }
@@ -208,6 +228,7 @@ export class TradeApi {
       'POST',
       `/api/trade2/exchange/${this.realm}/${encodeURIComponent(league)}`,
       query,
+      league,
     );
   }
 
@@ -222,7 +243,7 @@ export class TradeApi {
     return hit;
   }
 
-  private async request<T>(bucket: string, method: string, path: string, body?: unknown): Promise<T> {
+  private async request<T>(bucket: string, method: string, path: string, body?: unknown, league?: string): Promise<T> {
     const headers: Record<string, string> = {
       Accept: 'application/json',
       'User-Agent': this.options.userAgent,
@@ -232,6 +253,7 @@ export class TradeApi {
 
     const timeoutMs = this.options.timeoutMs ?? 15_000;
     const queuedAt = Date.now();
+    const info: TradeApiErrorInfo = { request: bucket, ...(league === undefined ? {} : { league }) };
     const response = await this.limiter.schedule(bucket, async () => {
       try {
         const init: RequestInit & { [WAITED_MS]?: number } = {
@@ -244,31 +266,74 @@ export class TradeApi {
         return await this.fetchImpl(this.baseUrl + path, init);
       } catch (err) {
         if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-          throw new TradeApiError(`The trade site didn't answer within ${timeoutMs / 1000}s. Try again.`, 0);
+          throw new TradeApiError(`The trade site didn't answer within ${timeoutMs / 1000}s. Try again.`, 0, {
+            ...info,
+            failure: 'timeout',
+            detail: `no answer in ${timeoutMs / 1000}s`,
+          });
         }
-        throw new TradeApiError(`Couldn't reach the trade site: ${err instanceof Error ? err.message : String(err)}`, 0);
+        const reason = connectionError(err);
+        throw new TradeApiError(`Couldn't reach the trade site: ${reason}`, 0, { ...info, failure: 'network', detail: reason });
       }
     });
 
     if (!response.ok) {
       let detail = '';
+      let code: number | undefined;
+      let unreadable = false;
       try {
-        const json = (await response.json()) as { error?: { message?: string } };
-        detail = json.error?.message ?? '';
+        const json = (await response.json()) as { error?: { code?: unknown; message?: unknown } };
+        detail = typeof json.error?.message === 'string' ? json.error.message : '';
+        if (typeof json.error?.code === 'number') code = json.error.code;
       } catch {
-        // Body was not JSON.
+        // Body was not JSON: an error page from the site or the network in front of it.
+        unreadable = true;
       }
+      const failed: TradeApiErrorInfo = { ...info, ...(code === undefined ? {} : { code }), ...(detail ? { detail } : {}), ...(unreadable ? { unreadable } : {}) };
       if (response.status === 429) {
+        const retryAfter = Number(response.headers.get('retry-after'));
         throw new TradeApiError(
           `Rate limited by the trade API. Try again in ${response.headers.get('retry-after') ?? 'a few'} seconds.`,
           429,
+          { ...failed, ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterSec: retryAfter } : {}) },
         );
       }
       throw new TradeApiError(
         `Trade API ${method} ${path.split('?')[0]} failed (${response.status})${detail ? `: ${detail}` : ''}`,
         response.status,
+        failed,
       );
     }
-    return (await response.json()) as T;
+    try {
+      return (await response.json()) as T;
+    } catch (err) {
+      if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+        throw new TradeApiError(`The trade site didn't finish answering within ${timeoutMs / 1000}s. Try again.`, 0, {
+          ...info,
+          failure: 'timeout',
+          detail: `answer cut off after ${timeoutMs / 1000}s`,
+        });
+      }
+      throw new TradeApiError(`Trade API ${method} ${path.split('?')[0]} sent an answer that isn't JSON`, response.status, {
+        ...info,
+        unreadable: true,
+      });
+    }
   }
+}
+
+/**
+ * The text of a failed connection. Node's fetch says only "fetch failed" and
+ * keeps the reason (ENOTFOUND, ECONNRESET...) in `cause`; Electron's says
+ * "net::ERR_INTERNET_DISCONNECTED" and the like itself.
+ */
+function connectionError(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  const cause = (err as Error & { cause?: unknown }).cause;
+  if (cause instanceof Error) {
+    const code = (cause as Error & { code?: unknown }).code;
+    const why = typeof code === 'string' && !cause.message.includes(code) ? `${code} ${cause.message}` : cause.message;
+    return `${err.message} (${why})`;
+  }
+  return err.message;
 }

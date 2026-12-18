@@ -7,6 +7,7 @@ import type {
   PriceHistory,
   PriceResult,
   PropertyFilterDraft,
+  QueryDraft,
   SearchDraft,
   StatFilterDraft,
   StatGroupDraft,
@@ -159,9 +160,74 @@ function renderLoading(message = 'Checking prices...'): void {
   content.replaceChildren(el('div', { class: 'loading' }, el('div', { class: 'spinner' }), message));
 }
 
-function renderError(message: string): void {
+/** Counts down the Try again button while the rate limit says to wait. */
+let retryTimer: number | undefined;
+/** The edited filters of the last search sent from the overlay, for the error card's Back. */
+let searchedDraft: QueryDraft | undefined;
+
+function stopRetryTimer(): void {
+  if (retryTimer !== undefined) window.clearInterval(retryTimer);
+  retryTimer = undefined;
+}
+
+/**
+ * A failed check: what happened and whose problem it is. When it's the
+ * trade site's (or the rate limit, or the connection), Try again (Enter)
+ * runs it again, after the wait the site asked for. When it's the app's,
+ * there's no Try again: the same request would fail the same way. After a
+ * search from the overlay, Back returns to its filters.
+ */
+function renderError(state: Extract<OverlayState, { status: 'error' }>): void {
   actions = {};
-  content.replaceChildren(el('div', { class: 'card error' }, message));
+  const error = state.error;
+  if (!error) {
+    content.replaceChildren(el('div', { class: 'card error' }, state.message));
+    return;
+  }
+  const buttons: HTMLElement[] = [];
+  if (error.retry) {
+    const retry = el('button', { class: 'button search retry', type: 'button' }, 'Try again', el('kbd', {}, 'Enter'));
+    const label = retry.firstChild as Text;
+    const run = () => {
+      if (retry.disabled) return;
+      retry.disabled = true;
+      api.retry();
+    };
+    retry.addEventListener('click', run);
+    actions.search = run;
+    if (error.waitSec) {
+      const readyAt = Date.now() + error.waitSec * 1000;
+      const tick = () => {
+        const left = Math.ceil((readyAt - Date.now()) / 1000);
+        retry.disabled = left > 0;
+        label.textContent = left > 0 ? `Try again in ${left}s` : 'Try again';
+        if (left <= 0) stopRetryTimer();
+      };
+      tick();
+      retryTimer = window.setInterval(tick, 250);
+    }
+    buttons.push(retry);
+  }
+  const result = shownResult;
+  const draft = searchedDraft;
+  if (state.afterSearch && result && draft) {
+    const back = el('button', { class: 'button search back', type: 'button' }, 'Back to the filters');
+    back.addEventListener('click', () => {
+      render({ status: 'result', item: shownItem, result: { ...result, draft } });
+      requestAnimationFrame(fitWindow);
+    });
+    buttons.push(back);
+  }
+  content.replaceChildren(
+    el(
+      'div',
+      { class: `card check-error side-${error.side}` },
+      el('div', { class: 'check-error-title' }, error.title),
+      el('div', { class: 'check-error-text' }, error.message),
+      buttons.length ? el('div', { class: 'check-error-actions' }, ...buttons) : null,
+      error.detail ? el('div', { class: 'check-error-detail', title: state.message }, error.detail) : null,
+    ),
+  );
 }
 /* ---------- Hero: cheapest, median, spread ---------- */
 
@@ -1586,7 +1652,10 @@ function renderResult(result: PriceResult, item?: ItemSummary): void {
   const nodes: Node[] = [];
   if (draft.kind === 'search') {
     const tooltip = renderTooltip(draft, item);
-    actions.search = () => api.rerun(draft);
+    actions.search = () => {
+      searchedDraft = draft;
+      api.rerun(draft);
+    };
     const search = el('button', { class: 'button search', type: 'button' }, 'Search', el('kbd', {}, 'Enter'));
     search.addEventListener('click', actions.search);
     nodes.push(tooltip, renderEstimate(result), ...warnings, search, renderResults(result, draft, tooltip));
@@ -1610,12 +1679,14 @@ function renderResult(result: PriceResult, item?: ItemSummary): void {
  */
 function hasSideColumn(state: OverlayState): boolean {
   if (state.status === 'result') return state.result.draft.kind === 'search';
-  if (state.status === 'idle') return false;
+  // An error card has no item lines to put a column beside.
+  if (state.status === 'idle' || state.status === 'error') return false;
   return ['Magic', 'Rare', 'Unique'].includes(state.item?.rarity ?? '');
 }
 
 function render(state: OverlayState): void {
   hideItemCard();
+  stopRetryTimer();
   // A new check, a search or closing the overlay stops weighing: keep what it found.
   const report = weighing.report;
   if (report && !report.done && (state.status === 'idle' || state.status === 'loading')) {
@@ -1632,7 +1703,7 @@ function render(state: OverlayState): void {
     actions = {};
     content.replaceChildren();
   } else if (state.status === 'loading') renderLoading(state.message);
-  else if (state.status === 'error') renderError(state.message);
+  else if (state.status === 'error') renderError(state);
   else renderResult(state.result, state.item);
 }
 

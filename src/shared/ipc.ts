@@ -5,12 +5,15 @@
  */
 import type { ExchangeDraft, HistoryRange, PriceHistory, PriceResult, QueryDraft, SearchDraft } from '../core/pricing/types';
 import type { WeighReport } from '../core/pricing/stat-weights';
+import type { CheckError } from '../core/trade/check-error';
 import type { Rarity } from '../core/item/types';
 
 /** IPC channel names shared by main, preload and renderer. */
 export const IPC = {
   state: 'overlay:state',
   rerun: 'overlay:rerun',
+  /** The error card's Try again: run the last check or search again. */
+  retry: 'overlay:retry',
   history: 'overlay:history',
   openExternal: 'overlay:open-external',
   close: 'overlay:close',
@@ -47,12 +50,19 @@ export type OverlayState =
   | { status: 'idle'; item?: undefined }
   | { status: 'loading'; item?: ItemSummary; message?: string }
   | { status: 'result'; item?: ItemSummary; result: PriceResult }
-  | { status: 'error'; item?: ItemSummary; message: string };
+  /**
+   * A check or search that failed. `message` is the raw error; `error` says
+   * whose problem it is and whether to try again (core/trade/check-error.ts).
+   * `afterSearch`: it was a search from the overlay, so its filters can be gone back to.
+   */
+  | { status: 'error'; item?: ItemSummary; message: string; error?: CheckError; afterSearch?: boolean };
 
 /** What the preload script exposes to the overlay as `window.overlay`. */
 export interface OverlayBridge {
   onState(listener: (state: OverlayState) => void): void;
   rerun(draft: QueryDraft): void;
+  /** Runs the last check or search again, after an error. */
+  retry(): void;
   /** Currency Exchange price history for the chart (null when there is none). */
   history(draft: ExchangeDraft, range: HistoryRange, currency: string): Promise<PriceHistory | null>;
   openExternal(url: string): void;

@@ -22,6 +22,7 @@
  */
 import { expectedOf } from './estimate';
 import type { Listing, Price, PriceResult, PropertyFilterDraft, SearchDraft, StatFilterDraft } from './types';
+import { describeCheckError } from '../trade/check-error';
 
 /** How much a line raises the price: drives it, some, none, or no other copy listed has a value this good. */
 export type WeightVerdict = 'drives' | 'some' | 'none' | 'unlisted';
@@ -298,7 +299,7 @@ export async function weighStats(
     baseResult = await run(base);
   } catch (err) {
     report.baseState = 'failed';
-    return finish(`Couldn't price any copy: ${message(err)}`);
+    return finish(`Couldn't price any copy. ${message(err)}`);
   }
   report.baseState = 'done';
   report.base = priceOf(baseResult);
@@ -325,7 +326,7 @@ export async function weighStats(
       weight.state = 'failed';
       // A rate limit or a site error stops the rest too: each would fail the same way.
       for (const w of report.stats) if (w.state === 'waiting') w.state = 'failed';
-      return finish(`The trade site stopped answering: ${message(err)}`);
+      return finish(`Stopped. ${message(err)}`);
     }
     tell();
   }
@@ -337,6 +338,7 @@ export function linesThatMatter(report: WeighReport): StatWeight[] {
   return report.stats.filter((w) => w.verdict === 'drives' || w.verdict === 'some');
 }
 
+/** The failure in one line: whose problem it is and whether to try again (see check-error.ts). */
 function message(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return describeCheckError(err).summary;
 }

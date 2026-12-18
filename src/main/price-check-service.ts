@@ -6,6 +6,7 @@ import { weighKey } from '../core/pricing/stat-weights';
 import type { ItemSummary } from '../shared/ipc';
 import type { ModifierKey } from '../core/copy-keys';
 import { userActivity } from '../core/trade/activity';
+import { describeCheckError } from '../core/trade/check-error';
 import { captureItemText } from './item-capture';
 import { logItemText, logResult } from './check-log';
 import { log } from './logger';
@@ -20,6 +21,8 @@ export class PriceCheckService {
   private generation = 0;
   /** Increments per weighing, so pressing Weigh again stops the one before. */
   private weighing = 0;
+  /** The last check or search, for the error card's Try again. */
+  private last?: { text: string } | { draft: QueryDraft };
 
   /**
    * `advancedCopy`: whether the hotkey may copy with Ctrl+Alt+C. It's off
@@ -67,6 +70,7 @@ export class PriceCheckService {
   /** `startedAt`: when the hotkey was pressed, for the check log's timing. */
   async checkText(text: string, startedAt = Date.now()): Promise<void> {
     const gen = ++this.generation;
+    this.last = { text };
     logItemText(text);
     let item: ParsedItem;
     try {
@@ -94,7 +98,7 @@ export class PriceCheckService {
     } catch (err) {
       log.error('Price check failed', err);
       if (gen === this.generation) {
-        await this.overlay.send({ status: 'error', item: summary, message: errorMessage(err) });
+        await this.overlay.send({ status: 'error', item: summary, message: errorMessage(err), error: describeCheckError(err) });
       }
     } finally {
       done();
@@ -151,16 +155,29 @@ export class PriceCheckService {
     } catch (err) {
       log.error('Weighing stats failed', err);
       if (!stopped()) {
-        void this.overlay.sendWeights({ key: weighKey(draft), baseState: 'failed', stats: [], same: [], done: true, error: errorMessage(err) });
+        void this.overlay.sendWeights({ key: weighKey(draft), baseState: 'failed', stats: [], same: [], done: true, error: describeCheckError(err).summary });
       }
     } finally {
       done();
     }
   }
 
+  /**
+   * The error card's Try again: runs the last check or search again. A
+   * failed request isn't remembered (see TradeApi.remembered), so it is
+   * asked again; a search that worked is reused for a minute.
+   */
+  async retry(): Promise<void> {
+    const last = this.last;
+    if (!last) return;
+    if ('draft' in last) await this.rerun(last.draft);
+    else await this.checkText(last.text);
+  }
+
   async rerun(draft: QueryDraft): Promise<void> {
     const startedAt = Date.now();
     const gen = ++this.generation;
+    this.last = { draft };
     const item = this.overlay.state?.item;
     await this.overlay.send({ status: 'loading', item });
     const done = userActivity.begin();
@@ -174,7 +191,9 @@ export class PriceCheckService {
       }
     } catch (err) {
       log.error('Re-search failed', err);
-      if (gen === this.generation) await this.overlay.send({ status: 'error', item, message: errorMessage(err) });
+      if (gen === this.generation) {
+        await this.overlay.send({ status: 'error', item, message: errorMessage(err), error: describeCheckError(err), afterSearch: true });
+      }
     } finally {
       done();
     }

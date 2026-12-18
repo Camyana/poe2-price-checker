@@ -281,6 +281,9 @@ async function start(): Promise<void> {
   ipcMain.on(IPC.rerun, (_e, draft: QueryDraft) => {
     service.rerun(draft).catch((err) => log.error(err));
   });
+  ipcMain.on(IPC.retry, () => {
+    service.retry().catch((err) => log.error(err));
+  });
   ipcMain.on(IPC.weigh, (_e, draft: QueryDraft) => {
     service.weigh(draft).catch((err) => log.error(err));
   });

@@ -16,7 +16,19 @@ export interface MockTradeServer {
   ninja: string[];
   /** Hours (unix seconds) of every Currency Exchange history request. */
   history: number[];
+  /**
+   * Answers to fail with, each used once, by the first request whose path
+   * contains `path` (like the trade site's 502s, 429s or a rejected search).
+   */
+  failures: MockFailure[];
   close(): Promise<void>;
+}
+
+export interface MockFailure {
+  path: string;
+  status: number;
+  body?: string;
+  headers?: Record<string, string>;
 }
 
 const stats = JSON.parse(readFileSync(join(__dirname, '../test/fixtures/stats.json'), 'utf8'));
@@ -93,6 +105,7 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
   const exchanges: unknown[] = [];
   const ninja: string[] = [];
   const history: number[] = [];
+  const failures: MockFailure[] = [];
   const now = Date.now();
 
   const server: Server = createServer(async (req, res) => {
@@ -106,6 +119,14 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
       res.writeHead(status, { 'Content-Type': 'application/json', ...(limited ? RATE_HEADERS : {}) });
       res.end(JSON.stringify(body));
     };
+
+    const failure = failures.findIndex((f) => path.includes(f.path));
+    if (failure >= 0) {
+      const f = failures.splice(failure, 1)[0]!;
+      res.writeHead(f.status, { 'Content-Type': 'text/html', ...(limited ? RATE_HEADERS : {}), ...f.headers });
+      res.end(f.body ?? '');
+      return;
+    }
 
     if (path === '/api/trade2/data/leagues') {
       return send({ result: [{ id: 'Standard', realm: 'poe2' }, { id: 'Mock League', realm: 'poe2' }] });
@@ -329,6 +350,7 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
     exchanges,
     ninja,
     history,
+    failures,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }
