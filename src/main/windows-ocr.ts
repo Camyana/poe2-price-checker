@@ -2,7 +2,7 @@ import { app } from 'electron';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import type { OcrLine } from '../core/mods/reveal';
+import type { OcrLine, OcrWord } from '../core/mods/reveal';
 import { log } from './logger';
 
 type Pending = { resolve: (lines: OcrLine[]) => void; reject: (err: Error) => void };
@@ -58,7 +58,7 @@ export class WindowsOcr {
         const next = this.queue.shift();
         if (!next) return;
         if (msg.error) next.reject(new Error(`Windows OCR: ${msg.error}`));
-        else next.resolve((msg.lines ?? []).map((l) => ({ ...l, text: String(l.text) })));
+        else next.resolve((msg.lines ?? []).map(cleanLine));
       });
       proc.stderr.on('data', (d) => log.warn(`OCR helper: ${String(d).trim()}`));
       proc.on('exit', (code) => {
@@ -85,4 +85,11 @@ export class WindowsOcr {
     this.proc = null;
     this.ready = null;
   }
+}
+
+/** Text as a string, and the words as a list even if PowerShell sent a lone one as an object. */
+function cleanLine(line: OcrLine): OcrLine {
+  const raw = line.words as OcrWord[] | OcrWord | undefined;
+  const words = raw === undefined ? undefined : Array.isArray(raw) ? raw : [raw];
+  return { ...line, text: String(line.text), ...(words ? { words: words.map((w) => ({ ...w, text: String(w.text) })) } : {}) };
 }

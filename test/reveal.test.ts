@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bundledModDatabase } from '../src/core/mods/load';
-import { cleanOcr, groupRevealOptions, matchRevealOptions, type OcrLine } from '../src/core/mods/reveal';
+import { cleanOcr, groupRevealOptions, matchRevealOptions, splitLinesByRects, type OcrLine } from '../src/core/mods/reveal';
 
 const L = (text: string, y: number, x = 400, width = 600): OcrLine => ({ text, x, y, width, height: 24 });
 
@@ -68,5 +68,26 @@ describe('matchRevealOptions', () => {
   it('marks text it cannot place', () => {
     const r = matchRevealOptions(db, [{ text: 'Grants a shiny pony', box: { x: 0, y: 0, width: 1, height: 1 } }]);
     expect(r.options[0]!.status).toBe('unknown');
+  });
+});
+
+describe('splitLinesByRects', () => {
+  // The price overlay over the right of the screen, as the screen check sees the app's own windows.
+  const overlay = { x: 1000, y: 0, width: 600, height: 1000 };
+
+  it('leaves out lines whose centre is inside one of the windows', () => {
+    const inside = L('Exalted Orb', 300, 1100, 160);
+    const outside = L('2x Exalted Orb', 300, 495, 160);
+    // Reaches into the window, but its centre is outside: the game's text.
+    const edge = L('1x Greater Orb of Transmutation', 400, 700, 366);
+    const { kept, covered } = splitLinesByRects([inside, outside, edge], [overlay]);
+    expect(kept).toEqual([outside, edge]);
+    expect(covered).toEqual([inside]);
+  });
+
+  it('keeps every line with no windows on screen', () => {
+    const lines = SCEPTRE;
+    expect(splitLinesByRects(lines, []).kept).toEqual(lines);
+    expect(splitLinesByRects(lines, [{ x: 0, y: 2000, width: 100, height: 100 }]).covered).toEqual([]);
   });
 });

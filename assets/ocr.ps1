@@ -1,7 +1,8 @@
 # Windows' built-in OCR (Windows.Media.Ocr), used to read the Well of Souls
 # reveal options. Runs as a long-lived helper: send one image path per line
 # on stdin, get one JSON line back per image on stdout:
-#   {"lines":[{"text":"...","x":0,"y":0,"width":0,"height":0}, ...]}
+#   {"lines":[{"text":"...","x":0,"y":0,"width":0,"height":0,"words":[...]}, ...]}
+# (each of a line's words has its own text, x, y, width and height)
 # or {"error":"..."}. Needs Windows PowerShell 5.1 (powershell.exe), which
 # ships with Windows 10/11 and still has the WinRT projection.
 $ErrorActionPreference = 'Stop'
@@ -52,9 +53,15 @@ while ($null -ne ($path = [Console]::In.ReadLine())) {
       $y = ($words | ForEach-Object { $_.BoundingRect.Y } | Measure-Object -Minimum).Minimum
       $r = ($words | ForEach-Object { $_.BoundingRect.X + $_.BoundingRect.Width } | Measure-Object -Maximum).Maximum
       $b = ($words | ForEach-Object { $_.BoundingRect.Y + $_.BoundingRect.Height } | Measure-Object -Maximum).Maximum
-      [pscustomobject]@{ text = $line.Text; x = $x; y = $y; width = $r - $x; height = $b - $y }
+      # Each word too, so a row read together with more text along the same
+      # line can be boxed by its item name alone.
+      $boxes = @(foreach ($word in $words) {
+        $wr = $word.BoundingRect
+        [pscustomobject]@{ text = $word.Text; x = $wr.X; y = $wr.Y; width = $wr.Width; height = $wr.Height }
+      })
+      [pscustomobject]@{ text = $line.Text; x = $x; y = $y; width = $r - $x; height = $b - $y; words = $boxes }
     })
-    $json = ConvertTo-Json -Compress -Depth 4 @{ lines = $lines }
+    $json = ConvertTo-Json -Compress -Depth 6 @{ lines = $lines }
     [Console]::Out.WriteLine($json)
   } catch {
     [Console]::Out.WriteLine((ConvertTo-Json -Compress @{ error = $_.Exception.Message }))

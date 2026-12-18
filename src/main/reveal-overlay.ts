@@ -1,9 +1,18 @@
 import { app, BrowserWindow, desktopCapturer, screen, type Display } from 'electron';
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bundledModDatabase } from '../core/mods/load';
-import { groupRevealOptions, matchRevealOptions, type OcrLine } from '../core/mods/reveal';
-import { findRewardRows, fuzzyNameLookup, isKnownRow, priceRewardRows, type RewardPrices, type RewardRow } from '../core/pricing/reward-rows';
+import { groupRevealOptions, matchRevealOptions, splitLinesByRects, type OcrLine, type OcrWord } from '../core/mods/reveal';
+import {
+  findRewardList,
+  fuzzyNameLookup,
+  isKnownRow,
+  priceRewardRows,
+  type RewardList,
+  type RewardPrices,
+  type RewardRow,
+} from '../core/pricing/reward-rows';
 import { RewardTradePrices } from '../core/pricing/reward-trade';
 import type { PricingContext } from '../core/pricing/types';
 import { REVEAL_IPC, type RevealState } from '../shared/reveal-ipc';
@@ -24,6 +33,45 @@ const MIN_SCAN_HEIGHT = 1100;
 const AUTO_HIDE_MS = 60_000;
 /** Room the in-progress pill needs (CSS px), to keep it on the display. */
 const BUSY_PILL = { width: 220, height: 40 };
+
+type Area = typeof SCAN;
+type Rect = { x: number; y: number; width: number; height: number };
+
+/** One OCR read of a screen check, as saved in screen-check-last.json. */
+interface ReadRecord {
+  /** 'full': the whole display; 'list': a reward list read again, larger; 'well of souls': the middle. */
+  read: 'full' | 'list' | 'well of souls';
+  /** Fractions of the display. */
+  area: Area;
+  /** Screenshot pixels. */
+  crop: Rect;
+  zoom: number;
+  /** Lines in screen DIPs, the app's own windows left out. */
+  lines: OcrLine[];
+  /** Lines inside the app's own windows, left out. */
+  covered: OcrLine[];
+  /** The reward list found in this read, with the matches left out of it. */
+  list?: RewardList;
+}
+
+/** What the last screen check saw and did, saved for diagnosis (screen-check-last.json). */
+interface CheckRecord {
+  note: string;
+  time: string;
+  display: { id: number; bounds: Rect; scaleFactor: number };
+  cursor: { x: number; y: number };
+  screenshot?: { width: number; height: number };
+  /** The app's own windows over the game when the screen was captured. */
+  appWindows: { title: string; bounds: Rect }[];
+  reads: ReadRecord[];
+  /** What was shown: reward prices, Well of Souls badges, or a message. */
+  shown?: 'rewards' | 'well of souls' | 'message';
+  message?: string;
+  /** Where the price tags start (screen DIPs), for a reward list. */
+  columnX?: number;
+  /** Closed (hotkey again or Esc) before it finished: nothing was shown. */
+  cancelled?: boolean;
+}
 
 /**
  * Tier badges for the Well of Souls reveal screen. The three options there
@@ -80,32 +128,62 @@ export class RevealOverlay {
     this.stopRewardRun();
     const cursor = screen.getCursorScreenPoint();
     const display = screen.getDisplayNearestPoint(cursor);
+    const record: CheckRecord = {
+      note: 'Boxes, lines and columnX are in screen DIPs; crops are in screenshot pixels. Overwritten by every screen check.',
+      time: new Date().toISOString(),
+      display: { id: display.id, bounds: display.bounds, scaleFactor: display.scaleFactor },
+      cursor,
+      appWindows: [],
+      reads: [],
+    };
+    let shot: Electron.NativeImage | undefined;
     // Loads the overlay page (first use only) while the screen is captured.
     this.ensure();
     try {
-      const shot = await this.capture(display);
+      shot = await this.capture(display);
+      record.screenshot = shot.getSize();
+      // The app's own windows on screen with it: text read inside them is left out.
+      record.appWindows = this.windowsOverGame();
+      const covers = record.appWindows.map((w) => w.bounds);
+      const read = async (name: ReadRecord['read'], area: Area, scale?: number): Promise<ReadRecord> => {
+        const { lines, crop, zoom } = await this.readShot(display, shot!, area, scale);
+        const { kept, covered } = splitLinesByRects(lines, covers);
+        const result: ReadRecord = { read: name, area, crop, zoom, lines: kept, covered };
+        record.reads.push(result);
+        return result;
+      };
       // Only once the screenshot is taken, so the indicator can't be read as part of the page.
       await this.showBusy(display, cursor);
       // First the whole screen: a reward list (Runes of Aldur...) can be anywhere.
-      let found = await this.rewardRows(await this.readShot(display, shot, FULL));
-      if (found) {
+      const full = await read('full', FULL);
+      let found = await this.findList(full.lines);
+      if (found) full.list = found.list;
+      if (found && isList(found.list)) {
         // Read the list again, larger, so short rows and small text aren't missed.
-        const close = await this.rewardRows(await this.readShot(display, shot, listArea(found.rows, display), 2));
-        if (close && known(close.rows) >= known(found.rows)) found = close;
-        await this.showRewardRows(found.rows, found.ctx, display);
+        const near = await read('list', listArea(found.list.rows, display), 2);
+        const again = await this.findList(near.lines);
+        if (again) near.list = again.list;
+        if (again && known(again.list.rows) >= known(found.list.rows)) found = again;
+        record.shown = 'rewards';
+        record.columnX = found.list.columnX;
+        await this.showRewardRows(found.list, found.ctx, display);
         return;
       }
       // Otherwise the Well of Souls reveal, read again from the middle at a
       // larger size so its small text reads cleanly.
-      const lines = await this.readShot(display, shot, SCAN);
-      await this.showLines(lines, display);
+      const middle = await read('well of souls', SCAN);
+      record.shown = await this.showLines(middle.lines, display);
     } catch (err) {
       log.error('Reveal tiers failed', err);
-      await this.showMessage(display, err instanceof Error ? err.message : String(err));
+      record.shown = 'message';
+      record.message = err instanceof Error ? err.message : String(err);
+      await this.showMessage(display, record.message);
     } finally {
+      record.cancelled = this.cancelled;
       this.busy = false;
       // Nothing replaced the indicator: don't leave it spinning.
       if (this.lastState?.status === 'busy') this.hide();
+      if (shot) void saveCheck(shot, record);
     }
   }
 
@@ -115,14 +193,26 @@ export class RevealOverlay {
    * Test hook too (lines in screen DIPs).
    */
   async showRewards(lines: OcrLine[], display: Display = screen.getPrimaryDisplay()): Promise<boolean> {
-    const found = await this.rewardRows(lines);
-    if (!found) return false;
-    await this.showRewardRows(found.rows, found.ctx, display);
+    const found = await this.findList(lines);
+    if (!found || !isList(found.list)) return false;
+    await this.showRewardRows(found.list, found.ctx, display);
     return true;
   }
 
-  /** The reward list in these lines, or undefined when there isn't one. */
-  private async rewardRows(lines: OcrLine[]): Promise<{ rows: RewardRow[]; ctx: PricingContext } | undefined> {
+  /**
+   * The app's own windows that sit over the game: the always-on-top overlays
+   * (price overlay, campaign guide, tier checker), and any other window only
+   * while it is in front. A window behind the game isn't in the screenshot,
+   * and leaving out the text where it sits would leave out the game's own.
+   */
+  private windowsOverGame(): { title: string; bounds: Rect }[] {
+    return BrowserWindow.getAllWindows()
+      .filter((w) => w !== this.win && !w.isDestroyed() && w.isVisible() && !w.isMinimized() && (w.isAlwaysOnTop() || w.isFocused()))
+      .map((w) => ({ title: w.getTitle(), bounds: w.getBounds() }));
+  }
+
+  /** The reward list in these lines (it may have no rows); undefined when trade data won't load. */
+  private async findList(lines: OcrLine[]): Promise<{ list: RewardList; ctx: PricingContext } | undefined> {
     if (!this.pricing) return undefined;
     let ctx: PricingContext;
     let index;
@@ -137,8 +227,8 @@ export class RevealOverlay {
       const idFor = (n: string) => index.idFor(n);
       this.lookup = { index, idFor: fuzzyNameLookup(idFor, index.names()) };
     }
-    const rows = findRewardRows(lines, this.lookup.idFor, (id) => index.groupFor(id), await this.gemNames(ctx));
-    return known(rows) >= 2 ? { rows, ctx } : undefined;
+    const list = findRewardList(lines, this.lookup.idFor, (id) => index.groupFor(id), await this.gemNames(ctx));
+    return { list, ctx };
   }
 
   /** Gem names for "Skill Level 20: ..." rows, from the trade site's item list. Undefined if it won't load. */
@@ -159,27 +249,30 @@ export class RevealOverlay {
    * Shows the list with its Currency Exchange prices at once, then prices
    * its gems on the trade site and fills each in as it comes.
    */
-  private async showRewardRows(rows: RewardRow[], ctx: PricingContext, display: Display): Promise<void> {
+  private async showRewardRows(list: RewardList, ctx: PricingContext, display: Display): Promise<void> {
     this.stopRewardRun();
-    const priced = await priceRewardRows(rows, ctx);
-    await this.show(display, this.rewardState(priced, display));
+    const priced = await priceRewardRows(list.rows, ctx);
+    const state = () => this.rewardState(priced, display, list.columnX);
+    await this.show(display, state());
     if (!priced.rows.some((r) => r.pending) || !this.win || !overlayGate.isOpen(this.win)) return;
     const run = { stopped: false };
     this.rewardRun = run;
     const win = this.win;
     void this.tradePrices
-      .priceGems(priced, ctx, () => this.update(this.rewardState(priced, display)), () => run.stopped || !overlayGate.isOpen(win))
+      .priceGems(priced, ctx, () => this.update(state()), () => run.stopped || !overlayGate.isOpen(win))
       .catch((err) => log.warn('Reward gem prices failed', err))
       .finally(() => {
         if (this.rewardRun === run) this.rewardRun = null;
       });
   }
 
-  private rewardState(priced: RewardPrices, display: Display): RevealState {
+  /** `columnX` is in screen DIPs, like the rows; both move to window coordinates. */
+  private rewardState(priced: RewardPrices, display: Display, columnX: number | undefined): RevealState {
     const { x: ox, y: oy } = display.bounds;
     return {
       status: 'rewards',
       rows: priced.rows.map((r) => ({ ...r, box: { ...r.box, x: r.box.x - ox, y: r.box.y - oy } })),
+      ...(columnX !== undefined ? { columnX: columnX - ox } : {}),
       currency: priced.currency,
       source: priced.source,
       best: priced.best,
@@ -204,8 +297,8 @@ export class RevealOverlay {
     this.hideTimer = setTimeout(() => this.hide(), AUTO_HIDE_MS);
   }
 
-  /** Matches OCR lines (in screen DIPs) and shows the badges. Test hook too. */
-  async showLines(lines: OcrLine[], display: Display = screen.getPrimaryDisplay()): Promise<void> {
+  /** Matches OCR lines (in screen DIPs) and shows the badges, or a message when none match. Test hook too. */
+  async showLines(lines: OcrLine[], display: Display = screen.getPrimaryDisplay()): Promise<'well of souls' | 'message'> {
     const options = groupRevealOptions(lines);
     const result = options.length ? matchRevealOptions(bundledModDatabase(), options, this.lastItem()) : undefined;
     // Stray HUD text or a list it can't price matches nothing: a "Not recognised"
@@ -213,12 +306,13 @@ export class RevealOverlay {
     const known = result?.options.filter((o) => o.status !== 'unknown') ?? [];
     if (!result || !known.length) {
       await this.showMessage(display, 'No reveal options found. Open the Well of Souls reveal or a reward list, then press the hotkey.');
-      return;
+      return 'message';
     }
     // Badges are drawn in window coordinates.
     const { x: ox, y: oy } = display.bounds;
     const shifted = known.map((o) => ({ ...o, box: { ...o.box, x: o.box.x - ox, y: o.box.y - oy } }));
     await this.show(display, { status: 'result', ...result, options: shifted, hotkey: this.hotkeyLabel() });
+    return 'well of souls';
   }
 
   hide(): void {
@@ -250,8 +344,17 @@ export class RevealOverlay {
     return source.thumbnail;
   }
 
-  /** OCRs part of a screenshot (`area` in fractions of the display); lines come back in screen DIPs. */
-  private async readShot(display: Display, shot: Electron.NativeImage, area: typeof SCAN, scale?: number): Promise<OcrLine[]> {
+  /**
+   * OCRs part of a screenshot (`area` in fractions of the display); lines and
+   * their words come back in screen DIPs, with the crop (screenshot pixels)
+   * and zoom they were read at.
+   */
+  private async readShot(
+    display: Display,
+    shot: Electron.NativeImage,
+    area: Area,
+    scale?: number,
+  ): Promise<{ lines: OcrLine[]; crop: Rect; zoom: number }> {
     const real = shot.getSize();
     const crop = {
       x: Math.round(real.width * area.left),
@@ -284,13 +387,15 @@ export class RevealOverlay {
     const scaleX = display.bounds.width / real.width / zoom;
     const scaleY = display.bounds.height / real.height / zoom;
     log.info(`Reveal OCR: ${lines.map((l) => l.text).join(' | ')}`);
-    return lines.map((l) => ({
-      text: l.text,
-      x: toScreenX(l.x),
-      y: toScreenY(l.y),
-      width: l.width * scaleX,
-      height: l.height * scaleY,
-    }));
+    const toScreen = (b: OcrWord): OcrWord => ({
+      text: b.text,
+      x: toScreenX(b.x),
+      y: toScreenY(b.y),
+      width: b.width * scaleX,
+      height: b.height * scaleY,
+    });
+    const mapped = lines.map((l): OcrLine => (l.words ? { ...toScreen(l), words: l.words.map(toScreen) } : toScreen(l)));
+    return { lines: mapped, crop, zoom };
   }
 
   private async showMessage(display: Display, message: string): Promise<void> {
@@ -362,12 +467,33 @@ function known(rows: RewardRow[]): number {
   return rows.filter(isKnownRow).length;
 }
 
+/** Two known rows make a reward list worth showing. */
+function isList(list: RewardList): boolean {
+  return known(list.rows) >= 2;
+}
+
+/**
+ * Keeps the last screen check for diagnosis, overwriting the one before:
+ * screen-check-last.jpg (the screenshot) and screen-check-last.json (every
+ * read's lines, the rows kept and left out and why, the tag column, what was
+ * shown) in the settings folder. Best effort: a failure is only logged.
+ */
+async function saveCheck(shot: Electron.NativeImage, record: CheckRecord): Promise<void> {
+  try {
+    const dir = app.getPath('userData');
+    await writeFile(join(dir, 'screen-check-last.jpg'), shot.toJPEG(80));
+    await writeFile(join(dir, 'screen-check-last.json'), JSON.stringify(record, null, 1));
+  } catch (err) {
+    log.warn('Could not save the last screen check', err);
+  }
+}
+
 /**
  * The part of the screen around a reward list, as fractions of the display:
  * rows are right-aligned, so longer rows reach further left, and the list may
  * run a couple of rows past the ones found.
  */
-function listArea(rows: RewardRow[], display: Display): typeof SCAN {
+function listArea(rows: RewardRow[], display: Display): Area {
   const b = display.bounds;
   const right = Math.max(...rows.map((r) => r.box.x + r.box.width));
   const left = Math.min(...rows.map((r) => r.box.x));

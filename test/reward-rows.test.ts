@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG } from '../src/core/config';
 import type { OcrLine } from '../src/core/mods/reveal';
 import type { MarketSource } from '../src/core/pricing/currency-market';
-import { findRewardRows, fuzzyNameLookup, isKnownRow, parseGemReward, priceRewardRows, splitCount } from '../src/core/pricing/reward-rows';
+import {
+  findRewardList,
+  findRewardRows,
+  fuzzyNameLookup,
+  isKnownRow,
+  parseGemReward,
+  priceRewardRows,
+  rewardColumnX,
+  splitCount,
+} from '../src/core/pricing/reward-rows';
 import { BaseTypeIndex, StaticIndex } from '../src/core/trade/static-index';
 import type { TradeItemGroup, TradeStaticGroup } from '../src/core/trade/types';
 import { readFileSync } from 'node:fs';
@@ -60,6 +69,88 @@ describe('findRewardRows', () => {
 
   it('ignores screens without a list', () => {
     expect(findRewardRows([right('Allies in your Presence deal 51% increased Damage', 10, 500)], idFor)).toEqual([]);
+  });
+});
+
+describe('findRewardList: only the list counts', () => {
+  const names = (lines: OcrLine[]) => findRewardList(lines, idFor).rows.map((r) => `${r.count}x ${r.name}`);
+  const baseline = findRewardList(ALDUR, idFor);
+
+  it('puts the tag column at the list\'s right edge', () => {
+    expect(baseline.side).toBe('right');
+    expect(baseline.columnX).toBe(655);
+    expect(baseline.dropped).toEqual([]);
+  });
+
+  it('leaves out item names elsewhere on screen: a tooltip, chat, a label far below', () => {
+    const tooltip: OcrLine = { text: 'Exalted Orb', x: 1500, y: 300, width: 160, height: 22 };
+    const chat: OcrLine = { text: '1x Chaos Orb', x: 30, y: 1200, width: 150, height: 22 };
+    const farBelow = right('Regal Orb', 1300, 120);
+    const r = findRewardList([...ALDUR, tooltip, chat, farBelow], idFor);
+    expect(r.rows.map((row) => row.name)).toEqual(baseline.rows.map((row) => row.name));
+    expect(r.columnX).toBe(655);
+    expect(r.dropped.map((d) => [d.row.box.y, d.reason])).toEqual([
+      [300, 'not lined up with the list'],
+      [1200, 'not lined up with the list'],
+      [1300, 'too far from the list'],
+    ]);
+  });
+
+  it('boxes a row read together with a number by its name alone', () => {
+    // "1x Chaos Orb" read with a number further along the line, as Windows OCR can.
+    const joined: OcrLine = {
+      text: '1x Chaos Orb 1,234',
+      x: 510,
+      y: 284,
+      width: 245,
+      height: 22,
+      words: [
+        { text: '1x', x: 510, y: 288, width: 20, height: 17 },
+        { text: 'Chaos', x: 538, y: 284, width: 66, height: 22 },
+        { text: 'Orb', x: 614, y: 284, width: 41, height: 22 },
+        { text: '1,234', x: 700, y: 286, width: 55, height: 19 },
+      ],
+    };
+    const lines = ALDUR.map((l) => (l.text === '1x Chaos Orb' ? joined : l));
+    const r = findRewardList(lines, idFor);
+    const chaos = r.rows.find((row) => row.id === 'chaos')!;
+    expect(chaos.count).toBe(1);
+    expect(chaos.box).toEqual({ x: 510, y: 284, width: 145, height: 22 });
+    expect(r.columnX).toBe(655);
+    expect(names(lines)).toEqual(names(ALDUR));
+  });
+
+  it('leaves out such a row when the OCR gave no words, and the column stays put', () => {
+    const joined: OcrLine = { text: '1x Chaos Orb 1,234', x: 510, y: 284, width: 245, height: 22 };
+    const r = findRewardList(ALDUR.map((l) => (l.text === '1x Chaos Orb' ? joined : l)), idFor);
+    expect(r.rows.some((row) => row.id === 'chaos')).toBe(false);
+    expect(r.dropped.map((d) => d.reason)).toEqual(['not lined up with the list']);
+    expect(r.columnX).toBe(655);
+  });
+
+  it('puts the column of a left-aligned list past its longest row', () => {
+    const left = (text: string, y: number, width: number): OcrLine => ({ text, x: 100, y, width, height: 22 });
+    const r = findRewardList(
+      [left('2x Exalted Orb', 40, 160), left('1x Chaos Orb', 103, 145), left('1x Greater Orb of Transmutation', 166, 366), left('1x Regal Orb', 229, 137)],
+      idFor,
+    );
+    expect(r.side).toBe('left');
+    expect(r.rows).toHaveLength(4);
+    expect(r.columnX).toBe(466);
+  });
+
+  it('finds no list when no two matches line up', () => {
+    const r = findRewardList([right('2x Exalted Orb', 40, 160), { text: '1x Chaos Orb', x: 1200, y: 700, width: 145, height: 22 }], idFor);
+    expect(r.rows).toEqual([]);
+    expect(r.columnX).toBeUndefined();
+    expect(r.dropped).toHaveLength(2);
+  });
+
+  it('rewardColumnX: the middle right edge of a right-aligned list, so one long row moves nothing', () => {
+    const box = (x: number, width: number) => ({ count: 1, name: 'x', box: { x, y: 0, width, height: 22 } });
+    expect(rewardColumnX([box(500, 155), box(480, 175), box(470, 199)], 'right')).toBe(655);
+    expect(rewardColumnX([box(100, 155), box(100, 300)], 'left')).toBe(400);
+    expect(rewardColumnX([])).toBeUndefined();
   });
 });
 
@@ -173,6 +264,15 @@ describe('A live Runes of Aldur page (Windows OCR of test/fixtures/reveal/aldur-
     ]);
   });
 
+  it('keeps its column at 2x with a stray Exalted Orb tooltip on screen', () => {
+    const clean = findRewardList(TWO_X, lookup, (id) => index.groupFor(id));
+    const stray = findRewardList([...TWO_X, line(2000, 600, 330, 50, 'Exalted Orb')], lookup, (id) => index.groupFor(id));
+    expect(clean.columnX).toBe(1344);
+    expect(stray.columnX).toBe(1344);
+    expect(stray.rows).toHaveLength(9);
+    expect(stray.dropped.map((d) => d.reason)).toEqual(['not lined up with the list']);
+  });
+
   it('finds all nine rows read at 2x', () => {
     expect(summary(TWO_X)).toEqual([
       '1x alch',
@@ -258,6 +358,29 @@ describe('A live Runeshape Combinations list (Windows OCR of test/fixtures/revea
       'skill Repulsion',
       'skill Frostflame Nova',
     ]);
+  });
+
+  it('boxes a gem row read together with a number by the gem name alone', () => {
+    const joined: OcrLine = {
+      text: 'Skill Level 20: Repulsion 12',
+      x: 813,
+      y: 545,
+      width: 647,
+      height: 51,
+      words: [
+        { text: 'Skill', x: 813, y: 545, width: 80, height: 41 },
+        { text: 'Level', x: 905, y: 545, width: 95, height: 41 },
+        { text: '20:', x: 1012, y: 545, width: 50, height: 41 },
+        { text: 'Repulsion', x: 1080, y: 545, width: 266, height: 51 },
+        { text: '12', x: 1420, y: 547, width: 40, height: 39 },
+      ],
+    };
+    const r = findRewardList(TWO_X.map((l) => (l.y === 545 ? joined : l)), idFor, (id) => index.groupFor(id), gemFor);
+    const repulsion = r.rows.find((row) => row.box.y === 545)!;
+    expect(repulsion.gem).toEqual({ name: 'Repulsion', level: 20, support: false });
+    expect(repulsion.box.x + repulsion.box.width).toBe(1346);
+    expect(r.rows).toHaveLength(11);
+    expect(r.columnX).toBe(findRewardList(TWO_X, idFor, (id) => index.groupFor(id), gemFor).columnX);
   });
 
   it('without the gem list, only the pile is known: too little to call it a reward list', () => {

@@ -1,4 +1,4 @@
-import type { OcrLine } from '../mods/reveal';
+import type { OcrLine, OcrWord } from '../mods/reveal';
 import { convert, type MarketPrice } from './currency-market';
 import type { PricingContext } from './types';
 
@@ -94,15 +94,22 @@ const GEM_REWARD = /^(sk[il1|]{3}|supp?ort|spirit|meta)(?:\s+gem)?(?:\s+level\s*
 
 /** "Skill Level 20: Conductive Runes" -> a level 20 Conductive Runes; undefined unless the rest names a gem. */
 export function parseGemReward(name: string, gemFor: (name: string) => string | undefined): GemReward | undefined {
-  const m = GEM_REWARD.exec(name.replace(/\s+/g, ' ').trim());
+  return matchGem(name, gemFor)?.reward;
+}
+
+/** The gem a row names, and the part of `name` that named it (trailing junk left off). */
+function matchGem(name: string, gemFor: (name: string) => string | undefined): { reward: GemReward; used: string } | undefined {
+  const clean = name.replace(/\s+/g, ' ').trim();
+  const m = GEM_REWARD.exec(clean);
   if (!m) return undefined;
   const rest = m[3]!.trim();
-  const gem = gemFor(rest) ?? gemFor(trimJunk(rest));
+  const direct = gemFor(rest);
+  const gem = direct ?? gemFor(trimJunk(rest));
   if (!gem) return undefined;
   const level = m[2] ? Number(m[2].replace(/[Oo]/g, '0').replace(/[Il|]/g, '1')) : 0;
   const reward: GemReward = { name: gem, support: /^su/i.test(m[1]!) };
   if (level > 0) reward.level = level;
-  return reward;
+  return { reward, used: direct ? clean : trimJunk(clean) };
 }
 
 /** "Verisium Pile": some Verisium, how much the list doesn't say. */
@@ -122,15 +129,48 @@ function matchRow(
 ): RewardRow | undefined {
   const { count, name } = splitCount(line.text);
   if (name.length < 3) return undefined;
-  const box = boxOf(line);
-  const id = idFor(name) ?? idFor(trimJunk(name));
-  if (id) return { count, name, id, group: groupFor(id), box };
-  const gem = gemFor && parseGemReward(name, gemFor);
-  if (gem) return { count, name, gem, box };
-  const pile = PILE.exec(trimJunk(name));
+  // `name` of the row is the part that named it: trailing junk the OCR read along with it is left off.
+  const trimmed = trimJunk(name);
+  const direct = idFor(name);
+  const id = direct ?? idFor(trimmed);
+  if (id) {
+    const used = direct ? name : trimmed;
+    return { count, name: used, id, group: groupFor(id), box: nameBox(line, name, used) };
+  }
+  const gem = gemFor && matchGem(name, gemFor);
+  if (gem) return { count, name: gem.used, gem: gem.reward, box: nameBox(line, name, gem.used) };
+  const pile = PILE.exec(trimmed);
   const of = pile ? idFor(pile[1]!) : undefined;
-  if (of) return { count: 1, name, id: of, group: groupFor(of), pile: true, box };
+  if (of) return { count: 1, name: trimmed, id: of, group: groupFor(of), pile: true, box: nameBox(line, name, trimmed) };
   return undefined;
+}
+
+/**
+ * The box of a row's count and item name only. OCR can read a row together
+ * with more text further along the same line (a number, another column), so
+ * the line's box reaches past the name and a tag lined up with it would sit
+ * too far over. `used` is the start of `name` that named the item; the words
+ * that spell the count and it make the box. Lines without word boxes (older
+ * fixtures), or where the whole name was used, keep the line's box.
+ */
+function nameBox(line: OcrLine, name: string, used: string): RewardRow['box'] {
+  const words = line.words;
+  const extra = squash(name).length - squash(used).length;
+  if (!words?.length || extra <= 0) return boxOf(line);
+  const want = squash(line.text).length - extra;
+  const taken: OcrWord[] = [];
+  let have = 0;
+  for (const word of words) {
+    if (have >= want) break;
+    taken.push(word);
+    have += squash(word.text).length;
+  }
+  if (!taken.length || taken.length === words.length) return boxOf(line);
+  const x = Math.min(...taken.map((w) => w.x));
+  const y = Math.min(...taken.map((w) => w.y));
+  const right = Math.max(...taken.map((w) => w.x + w.width));
+  const bottom = Math.max(...taken.map((w) => w.y + w.height));
+  return { x, y, width: right - x, height: bottom - y };
 }
 
 /** Lowercase letters and digits only: OCR splits and joins words ("Au mentation"). */
@@ -188,6 +228,18 @@ export function fuzzyNameLookup(
   };
 }
 
+/** The reward list found on screen, and what was left out of it. */
+export interface RewardList {
+  /** The list's rows, top to bottom. */
+  rows: RewardRow[];
+  /** Lines that named a reward but aren't part of the list (a tooltip, a ground label, chat), and why. */
+  dropped: { row: RewardRow; reason: string }[];
+  /** The edge the list's rows line up on; undefined when there is no list. */
+  side?: 'left' | 'right';
+  /** Where the price tags start (see rewardColumnX); undefined when there is no list. */
+  columnX?: number;
+}
+
 /**
  * Finds the OCR lines that name a reward: an exchange item, a pile of one,
  * or with `gemFor` a gem ("Skill Level 20: Conductive Runes"). `idFor` maps
@@ -201,50 +253,132 @@ export function findRewardRows(
   groupFor: (id: string) => string | undefined = () => undefined,
   gemFor?: (name: string) => string | undefined,
 ): RewardRow[] {
-  const rows: RewardRow[] = [];
+  return findRewardList(lines, idFor, groupFor, gemFor).rows;
+}
+
+/**
+ * Rows of a list are evenly spaced. One row the OCR missed leaves a gap of
+ * two pitches; a list still counts as one piece across such a gap.
+ */
+const MAX_ROW_GAP = 2.6;
+
+/**
+ * findRewardRows, with the rows it left out. The whole screen is read, so an
+ * item name can turn up anywhere: in a tooltip, a ground label, chat or the
+ * stash. Only the list counts: the largest group of matched rows that line
+ * up on one edge (right on a tie) and follow each other down the screen.
+ * From there the list grows up and down to lines lined up with it (items the
+ * exchange lacks). With no two rows lined up there is no list, and every
+ * match is dropped.
+ */
+export function findRewardList(
+  lines: OcrLine[],
+  idFor: (name: string) => string | undefined,
+  groupFor: (id: string) => string | undefined = () => undefined,
+  gemFor?: (name: string) => string | undefined,
+): RewardList {
+  const matched: RewardRow[] = [];
   const rest: OcrLine[] = [];
   for (const line of lines) {
     const row = matchRow(line, idFor, groupFor, gemFor);
-    if (row) rows.push(row);
+    if (row) matched.push(row);
     else rest.push(line);
   }
-  // Lists are right- or left-aligned. Lines lined up with two or more known
-  // rows and inside the list are rows too (items with no price).
-  if (rows.length >= 2) {
-    const height = median(rows.map((r) => r.box.height));
-    const rights = rows.map((r) => r.box.x + r.box.width);
-    const lefts = rows.map((r) => r.box.x);
-    const aligned = (values: number[]) => Math.max(...values) - Math.min(...values) < height;
-    const edge = aligned(rights) ? { side: 'right', at: median(rights) } : aligned(lefts) ? { side: 'left', at: median(lefts) } : null;
-    if (edge) {
-      // Rows of the list are evenly spaced; grow the list up and down one row at a time.
-      const ys = rows.map((r) => r.box.y).sort((a, b) => a - b);
-      const gaps = ys.slice(1).map((y, i) => y - ys[i]!).filter((g) => g > height);
-      const pitch = gaps.length ? Math.min(...gaps) : height * 3;
-      let top = ys[0]!;
-      let bottom = ys[ys.length - 1]!;
-      const candidates = rest.filter((line) => {
-        const at = edge.side === 'right' ? line.x + line.width : line.x;
-        // Same text size as the list: captions and tooltips are smaller.
-        if (line.height < height * 0.7 || line.height > height * 1.6) return false;
-        return Math.abs(at - edge.at) <= height && /[A-Za-z]{3}/.test(splitCount(line.text).name);
-      });
-      let added = true;
-      while (added) {
-        added = false;
-        for (const line of candidates.splice(0)) {
-          if (line.y >= top - pitch * 1.6 && line.y <= bottom + pitch * 1.6) {
-            const { count, name } = splitCount(line.text);
-            rows.push({ count, name, box: boxOf(line) });
-            top = Math.min(top, line.y);
-            bottom = Math.max(bottom, line.y);
-            added = true;
-          } else candidates.push(line);
-        }
-      }
+  // A lone match is no list either way; it's kept so callers can tell what was read.
+  if (matched.length < 2) return { rows: matched, dropped: [] };
+
+  const height = median(matched.map((r) => r.box.height));
+  const rightOf = (b: RewardRow['box']) => b.x + b.width;
+  const byRight = largestAligned(matched, (r) => rightOf(r.box), height);
+  const byLeft = largestAligned(matched, (r) => r.box.x, height);
+  const side: 'left' | 'right' = byRight.length >= byLeft.length ? 'right' : 'left';
+  const core = longestRun(side === 'right' ? byRight : byLeft, height);
+  if (core.length < 2) return { rows: [], dropped: matched.map((row) => ({ row, reason: 'no two rows line up' })) };
+
+  const edgeOf = (b: RewardRow['box']) => (side === 'right' ? rightOf(b) : b.x);
+  const edge = median(core.map((r) => edgeOf(r.box)));
+  const lined = (b: RewardRow['box']) => Math.abs(edgeOf(b) - edge) <= height;
+  // Same text size as the list: captions and tooltips are smaller.
+  const sameSize = (b: RewardRow['box']) => b.height >= height * 0.7 && b.height <= height * 1.6;
+
+  const rows = [...core];
+  const ys = core.map((r) => r.box.y).sort((a, b) => a - b);
+  const pitch = rowPitch(ys, height);
+  let top = ys[0]!;
+  let bottom = ys[ys.length - 1]!;
+  // Grow the list up and down one row at a time: lines lined up with it (items
+  // with no price) and matches the run above left out across a wider gap.
+  const candidates: RewardRow[] = [
+    ...matched.filter((r) => !core.includes(r) && lined(r.box) && sameSize(r.box)),
+    ...rest
+      .filter((line) => lined(line) && sameSize(line) && /[A-Za-z]{3}/.test(splitCount(line.text).name))
+      .map((line) => ({ ...splitCount(line.text), box: boxOf(line) })),
+  ];
+  let added = true;
+  while (added) {
+    added = false;
+    for (const row of candidates.splice(0)) {
+      if (row.box.y >= top - pitch * 1.6 && row.box.y <= bottom + pitch * 1.6) {
+        rows.push(row);
+        top = Math.min(top, row.box.y);
+        bottom = Math.max(bottom, row.box.y);
+        added = true;
+      } else candidates.push(row);
     }
   }
-  return rows.sort((a, b) => a.box.y - b.box.y);
+  rows.sort((a, b) => a.box.y - b.box.y);
+  const dropped = matched
+    .filter((r) => !rows.includes(r))
+    .map((row) => ({ row, reason: lined(row.box) ? 'too far from the list' : 'not lined up with the list' }));
+  return { rows, dropped, side, columnX: rewardColumnX(rows, side) };
+}
+
+/**
+ * Where the price tags of a list start, in the rows' pixels: just right of
+ * the list. A right-aligned list ends at one edge, so the middle of its right
+ * edges is used, and one row read a little long can't push every tag over;
+ * a left-aligned list ends where its longest row does. The renderer adds a
+ * small gap.
+ */
+export function rewardColumnX(rows: readonly RewardRow[], side: 'left' | 'right' = 'right'): number | undefined {
+  if (!rows.length) return undefined;
+  const rights = rows.map((r) => r.box.x + r.box.width);
+  return side === 'right' ? median(rights) : Math.max(...rights);
+}
+
+/** The most rows whose `edge` values lie within `tolerance` of each other. */
+function largestAligned(rows: readonly RewardRow[], edge: (row: RewardRow) => number, tolerance: number): RewardRow[] {
+  const sorted = [...rows].sort((a, b) => edge(a) - edge(b));
+  let best: RewardRow[] = [];
+  let start = 0;
+  for (let end = 0; end < sorted.length; end++) {
+    while (start < end && edge(sorted[end]!) - edge(sorted[start]!) >= tolerance) start++;
+    if (end - start + 1 > best.length) best = sorted.slice(start, end + 1);
+  }
+  return best;
+}
+
+/** The longest stretch of rows that follow each other down the screen (see MAX_ROW_GAP). */
+function longestRun(rows: readonly RewardRow[], height: number): RewardRow[] {
+  const sorted = [...rows].sort((a, b) => a.box.y - b.box.y);
+  const pitch = rowPitch(sorted.map((r) => r.box.y), height);
+  let best: RewardRow[] = [];
+  let run: RewardRow[] = [];
+  for (const row of sorted) {
+    const last = run[run.length - 1];
+    if (last && row.box.y - last.box.y > pitch * MAX_ROW_GAP) {
+      if (run.length > best.length) best = run;
+      run = [];
+    }
+    run.push(row);
+  }
+  return run.length > best.length ? run : best;
+}
+
+/** The distance between rows: the smallest gap between rows (sorted `ys`) that aren't one line read twice. */
+function rowPitch(ys: readonly number[], height: number): number {
+  const gaps = ys.slice(1).map((y, i) => y - ys[i]!).filter((g) => g > height);
+  return gaps.length ? Math.min(...gaps) : height * 3;
 }
 
 function boxOf(line: OcrLine): RewardRow['box'] {

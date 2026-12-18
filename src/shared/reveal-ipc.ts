@@ -17,6 +17,11 @@ export type RevealState =
   | {
       status: 'rewards';
       rows: PricedRow[];
+      /**
+       * Where the column of price tags starts: the list's edge (rewardColumnX),
+       * not the widest row. The renderer falls back to the widest row without it.
+       */
+      columnX?: number;
       currency: string;
       source: string;
       best?: number;

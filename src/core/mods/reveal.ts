@@ -8,8 +8,8 @@ import type { AbyssLord, AffixType, ModEntry } from './types';
  * mod and tier here. Pure logic; OCR and drawing live in src/main.
  */
 
-/** One OCR'd line, in screen pixels. */
-export interface OcrLine {
+/** One OCR'd word, in screen pixels. */
+export interface OcrWord {
   text: string;
   x: number;
   y: number;
@@ -17,11 +17,40 @@ export interface OcrLine {
   height: number;
 }
 
+/** One OCR'd line, in screen pixels. */
+export interface OcrLine {
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Its words, left to right, when the OCR gave them (older fixtures have none). */
+  words?: OcrWord[];
+}
+
 export interface Box {
   x: number;
   y: number;
   width: number;
   height: number;
+}
+
+/**
+ * Splits OCR lines by whether their centre lies inside one of `rects`. The
+ * screen check passes the app's own windows that sit over the game (price
+ * overlay, campaign guide, tier checker): their text is never part of the
+ * game's page, and an item name in one would read as a reward row.
+ */
+export function splitLinesByRects(lines: OcrLine[], rects: readonly Box[]): { kept: OcrLine[]; covered: OcrLine[] } {
+  const kept: OcrLine[] = [];
+  const covered: OcrLine[] = [];
+  for (const line of lines) {
+    const cx = line.x + line.width / 2;
+    const cy = line.y + line.height / 2;
+    const inside = rects.some((r) => cx >= r.x && cx < r.x + r.width && cy >= r.y && cy < r.y + r.height);
+    (inside ? covered : kept).push(line);
+  }
+  return { kept, covered };
 }
 
 export interface RevealOption {

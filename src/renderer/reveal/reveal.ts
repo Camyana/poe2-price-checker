@@ -97,7 +97,8 @@ function rewardTag(row: RewardRow, unit: string, best: boolean): { main: HTMLEle
 
 function renderRewards(state: Extract<RevealState, { status: 'rewards' }>): void {
   const unit = CURRENCY_LABELS[state.currency] ?? state.currency;
-  const right = Math.max(...state.rows.map((r) => r.box.x + r.box.width));
+  // One column at the list's edge, worked out in core (rewardColumnX).
+  const right = state.columnX ?? Math.max(...state.rows.map((r) => r.box.x + r.box.width));
   state.rows.forEach((row, i) => {
     const best = i === state.best;
     const { main, info } = rewardTag(row, unit, best);
