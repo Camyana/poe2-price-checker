@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, ipcMain, shell } from 'electron';
+import { openAppWindow, type AppWindow, type PageHost } from './hosted-page';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseItem } from '../core/item/parser';
@@ -102,7 +103,9 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * limiter, and only while a share of every limit window is free.
  */
 export class SalesTracker {
-  private win: BrowserWindow | null = null;
+  private win: AppWindow | null = null;
+  /** The main window its page opens in (set at startup); without one it gets a window of its own. */
+  host?: PageHost;
   private readonly path = join(app.getPath('userData'), 'sales.json');
   private file: SalesFile = { version: 1, books: {} };
   private league?: string;
@@ -145,14 +148,14 @@ export class SalesTracker {
     return this.store.get().sales;
   }
 
-  open(): BrowserWindow {
+  open(): AppWindow {
     if (this.win && !this.win.isDestroyed()) {
       if (this.win.isMinimized()) this.win.restore();
       this.win.show();
       this.win.focus();
       return this.win;
     }
-    const win = new BrowserWindow({
+    const win = openAppWindow(this.host, 'sales', {
       width: 1280,
       height: 860,
       minWidth: 900,

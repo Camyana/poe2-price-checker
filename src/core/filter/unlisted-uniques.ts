@@ -1,0 +1,250 @@
+import type { TradeItemGroup } from '../trade/types';
+import { blocks, type FilterBlock, type FilterDocument } from './document';
+import { addBaseType, baseTypes, otherConditions, removeBaseType } from './tiers';
+
+/**
+ * Uniques a NeverSink filter has no tier for. NeverSink tiers every unique by
+ * its base type ("$type->uniques $tier->t1" down to "$tier->hideable"); a
+ * unique on any other base falls through to the list's last rule,
+ * "$tier->restex": his "unknown item" warning, a magenta box with cyan text,
+ * a pink beam and a pink pentagon, there so a player notices the filter is
+ * out of date. Each patch brings uniques the tiers don't name yet: PoE2 1.0
+ * added about 60 (Nightwalker on Frayed Shoes, Alpha's Howl on Plumed Cap…)
+ * and Runemastered and Runeforged copies of older ones, and NeverSink's
+ * 1.0.1a still missed them (checked Dec 18 2026).
+ *
+ * The designer gives those bases a tier when it opens a filter. With
+ * poe.ninja prices the price picks it (priceTier); without, a Runemastered
+ * or Runeforged base goes where its plain base is and any other to Tier 3,
+ * the regular unique look. The warning stays for whatever the trade site
+ * doesn't know either.
+ *
+ * Prices drift over a league, so planUniqueTiers / applyUniqueTiers re-tier
+ * the bases the filter already names too (the Prices page's Update uniques
+ * button), within NeverSink's value tiers only.
+ */
+
+/** A base type that has uniques, and their names. */
+export interface UniqueBase {
+  base: string;
+  uniques: string[];
+}
+
+/** A unique's price in a league, from poe.ninja (uncorrupted copies). */
+export interface UniquePrice {
+  /** Base type, e.g. "Frayed Shoes". */
+  base: string;
+  /** Unique name, e.g. "Nightwalker". */
+  name: string;
+  /** In divine orbs. */
+  value: number;
+  /** Copies listed for sale: a price from a handful of listings says little. */
+  listings: number;
+}
+
+export interface UniquePlacement extends UniqueBase {
+  /** The tier rule the base was added to. */
+  tier: FilterBlock;
+  /** The base's priciest unique, when poe.ninja priced it. */
+  top?: UniquePrice;
+}
+
+/**
+ * Lowest price (in divine orbs) for each of NeverSink's unique tiers; under
+ * the last floor a unique is "can be hidden". Set against poe.ninja on
+ * Dec 18 2026, when 1 div was 248 ex: Tier 1 from 1 div, Tier 2 from about
+ * 25 ex, Tier 3 from about 5 ex.
+ */
+export const UNIQUE_TIER_FLOORS: readonly { tier: string; min: number }[] = [
+  { tier: 't1', min: 1 },
+  { tier: 't2', min: 0.1 },
+  { tier: 't3', min: 0.02 },
+];
+const LOWEST_TIER = 'hideable';
+/**
+ * NeverSink's unique tiers that go by value, best first. His others
+ * (early league, boss drops, Sekhema rings…) are his own picks and stay.
+ */
+export const VALUE_TIERS: readonly string[] = ['t1', 't2', 'multispecialhigh', 'multispecial', 't3', LOWEST_TIER];
+/** With fewer listings than this a price can't lift a unique above Tier 2: one seller can ask anything. */
+export const FEW_LISTINGS = 5;
+
+/** The trade site's name for a unique it lists before the game has it. */
+const PLACEHOLDER = 'INCOMPLETE';
+const UNIQUES = 'uniques';
+const WARNING_TIER = 'restex';
+const DEFAULT_TIER = 't3';
+/** "Runemastered Plumed Cap" -> "Plumed Cap". */
+const VARIANT = /^(?:Runemastered|Runeforged) (.+)$/;
+
+/** Every base type with a unique, from the trade site's /data/items. */
+export function uniqueBasesFromTrade(groups: TradeItemGroup[]): UniqueBase[] {
+  const byBase = new Map<string, string[]>();
+  for (const group of groups) {
+    for (const entry of group.entries) {
+      if (!entry.flags?.unique || !entry.type || !entry.name || entry.name === PLACEHOLDER) continue;
+      const names = byBase.get(entry.type) ?? [];
+      if (!names.includes(entry.name)) names.push(entry.name);
+      byBase.set(entry.type, names);
+    }
+  }
+  return [...byBase].map(([base, uniques]) => ({ base, uniques }));
+}
+
+/** NeverSink's warning rule for uniques nothing above it catches, if the filter has one. */
+export function uniqueWarningRule(doc: FilterDocument): FilterBlock | undefined {
+  return blocks(doc).find((b) => b.type === UNIQUES && b.tier === WARNING_TIER);
+}
+
+/** Unique bases that no rule of the uniques list names, so the warning catches them. */
+export function unlistedUniques(doc: FilterDocument, known: UniqueBase[]): UniqueBase[] {
+  if (!uniqueWarningRule(doc)) return [];
+  const named = new Set(blocks(doc).filter((b) => b.type === UNIQUES).flatMap(baseTypes));
+  return known.filter((u) => !named.has(u.base));
+}
+
+const tierRank = (tier: string) => {
+  const i = UNIQUE_TIER_FLOORS.findIndex((f) => f.tier === tier);
+  return i === -1 ? UNIQUE_TIER_FLOORS.length : i;
+};
+
+function tierForValue(value: number): string {
+  return UNIQUE_TIER_FLOORS.find((f) => value >= f.min)?.tier ?? LOWEST_TIER;
+}
+
+/**
+ * The tier poe.ninja's prices put a base in, NeverSink's way: by price when
+ * all its uniques agree, else one of his tiers for bases with a cheap and a
+ * dear unique ("multispecialhigh" when one is Tier 1, "multispecial" when
+ * one is Tier 2). Undefined without prices.
+ */
+export function priceTier(prices: UniquePrice[]): string | undefined {
+  if (!prices.length) return undefined;
+  const capped = UNIQUE_TIER_FLOORS[1]!.tier;
+  const tiers = prices.map((p) => {
+    const tier = tierForValue(p.value);
+    return p.listings < FEW_LISTINGS && tierRank(tier) < tierRank(capped) ? capped : tier;
+  });
+  const best = tiers.reduce((a, b) => (tierRank(b) < tierRank(a) ? b : a));
+  const worst = tiers.reduce((a, b) => (tierRank(b) > tierRank(a) ? b : a));
+  if (best === worst) return best;
+  if (best === 't1') return 'multispecialhigh';
+  if (best === 't2') return 'multispecial';
+  return DEFAULT_TIER;
+}
+
+/**
+ * The unique tiers proper: rules that name bases with no condition but
+ * Rarity. A tier switched off for running out of bases (no BaseType line
+ * left) still counts, so it can fill up again.
+ */
+function tierRules(doc: FilterDocument): FilterBlock[] {
+  return blocks(doc).filter(
+    (b) => b.type === UNIQUES && b.tier !== WARNING_TIER &&
+      (b.enabled ? baseTypes(b).length > 0 : !b.lines.some((l) => l.keyword === 'BaseType')) &&
+      otherConditions(b).every((c) => /^Rarity\b/.test(c)),
+  );
+}
+
+/** Adds a base to a tier, switching on a tier that had run out of bases. */
+function addTo(tier: FilterBlock, base: string): void {
+  addBaseType(tier, base);
+  tier.enabled = true;
+}
+
+/**
+ * Adds every unlisted unique base to a tier: the one its poe.ninja prices
+ * pick (`prices`, any league's list), else for a Runemastered or Runeforged
+ * base the first tier naming its plain base, else Tier 3. Returns what went
+ * where; nothing changes in a filter without NeverSink's warning rule.
+ */
+export function placeUnlistedUniques(doc: FilterDocument, known: UniqueBase[], prices: UniquePrice[] = []): UniquePlacement[] {
+  const missing = unlistedUniques(doc, known);
+  if (!missing.length) return [];
+  const rules = tierRules(doc);
+  const byTag = (tag: string) => rules.find((b) => b.tier === tag);
+  const fallback = byTag(DEFAULT_TIER);
+  const tierOf = (base: string) => rules.find((b) => b.enabled && baseTypes(b).includes(base));
+  const priced = new Map<string, UniquePrice[]>();
+  for (const p of prices) priced.set(p.base, [...(priced.get(p.base) ?? []), p]);
+  // Pick every tier first, so a plain base placed here doesn't pull its variants along.
+  const plan = missing.map((u) => {
+    const own = priced.get(u.base) ?? [];
+    const byPrice = priceTier(own);
+    const plain = VARIANT.exec(u.base)?.[1];
+    const top = own.length ? own.reduce((a, b) => (b.value > a.value ? b : a)) : undefined;
+    return { ...u, top, tier: (byPrice && byTag(byPrice)) || (plain && tierOf(plain)) || fallback };
+  });
+  const placed: UniquePlacement[] = [];
+  for (const p of plan) {
+    if (!p.tier) continue;
+    addTo(p.tier, p.base);
+    placed.push({ base: p.base, uniques: p.uniques, tier: p.tier, ...(p.top ? { top: p.top } : {}) });
+  }
+  return placed;
+}
+
+/** A base the filter names whose price now says another of NeverSink's value tiers. */
+export interface UniqueTierMove extends UniqueBase {
+  from: FilterBlock;
+  to: FilterBlock;
+  /** Its priciest unique. */
+  top: UniquePrice;
+}
+
+/** Whether the filter has NeverSink's unique value tiers to re-tier. */
+export function hasUniqueTiers(doc: FilterDocument): boolean {
+  return tierRules(doc).some((b) => VALUE_TIERS.includes(b.tier ?? ''));
+}
+
+/** Whether a move lifts a base (Tier 3 -> Tier 1) rather than drops it. */
+export function isUniqueTierRise(move: UniqueTierMove): boolean {
+  return VALUE_TIERS.indexOf(move.to.tier ?? '') < VALUE_TIERS.indexOf(move.from.tier ?? '');
+}
+
+/**
+ * How `prices` would re-tier the unique bases the filter already names: each
+ * base in one of NeverSink's value tiers (VALUE_TIERS) whose priceTier is
+ * another of them. Bases without a price, those only in his other tiers, and
+ * those whose priced tier the filter lacks stay where they are.
+ */
+export function planUniqueTiers(doc: FilterDocument, prices: UniquePrice[]): UniqueTierMove[] {
+  const rules = tierRules(doc).filter((b) => VALUE_TIERS.includes(b.tier ?? ''));
+  const byTag = (tag: string) => rules.find((b) => b.tier === tag);
+  const priced = new Map<string, UniquePrice[]>();
+  for (const p of prices) priced.set(p.base, [...(priced.get(p.base) ?? []), p]);
+  const moves: UniqueTierMove[] = [];
+  const seen = new Set<string>();
+  for (const from of rules) {
+    if (!from.enabled) continue;
+    for (const base of baseTypes(from)) {
+      if (seen.has(base)) continue;
+      seen.add(base);
+      const own = priced.get(base);
+      const tag = own && priceTier(own);
+      const to = tag && byTag(tag);
+      if (!own || !to || to === from) continue;
+      const top = own.reduce((a, b) => (b.value > a.value ? b : a));
+      moves.push({ base, uniques: [...new Set(own.map((p) => p.name))], from, to, top });
+    }
+  }
+  return moves;
+}
+
+/**
+ * Applies planUniqueTiers' moves: each base leaves every value tier and joins
+ * its new one. A tier left with no bases is switched off (a BaseType line
+ * with no names would stop the game loading the filter).
+ */
+export function applyUniqueTiers(doc: FilterDocument, moves: UniqueTierMove[]): void {
+  const rules = tierRules(doc).filter((b) => VALUE_TIERS.includes(b.tier ?? ''));
+  for (const move of moves) {
+    for (const rule of rules) if (rule !== move.to) removeBaseType(rule, move.base);
+    addTo(move.to, move.base);
+  }
+  for (const rule of rules) {
+    if (!rule.enabled || baseTypes(rule).length) continue;
+    rule.lines = rule.lines.filter((l) => l.keyword !== 'BaseType');
+    rule.enabled = false;
+  }
+}

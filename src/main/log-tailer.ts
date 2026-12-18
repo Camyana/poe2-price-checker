@@ -19,12 +19,21 @@ export class LogTailer {
     private readonly intervalMs = 500,
   ) {}
 
-  /** Starts at the current end of the file, so old history is not replayed. */
-  async start(): Promise<void> {
-    try {
-      this.offset = (await stat(this.path)).size;
-    } catch {
-      this.offset = 0;
+  /**
+   * Starts at the current end of the file, so old history is not replayed.
+   * With `fromOffset`, the lines from that byte on are read first (the
+   * first one is likely cut) and start() resolves once they are all out.
+   */
+  async start(fromOffset?: number): Promise<void> {
+    if (fromOffset !== undefined) {
+      this.offset = Math.max(0, fromOffset);
+      await this.poll();
+    } else {
+      try {
+        this.offset = (await stat(this.path)).size;
+      } catch {
+        this.offset = 0;
+      }
     }
     this.timer = setInterval(() => void this.poll(), this.intervalMs);
   }

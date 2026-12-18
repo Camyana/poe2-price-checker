@@ -25,7 +25,7 @@ body.unlocked .titlebar { -webkit-app-region: drag; cursor: move; }
 /* Corner move button: the one spot that takes a click while locked. */
 .move { -webkit-app-region: no-drag; align-self: flex-start; opacity: 0.55; margin: -3px -4px 0 0; }
 .move:hover { opacity: 1; color: var(--gold-1); }
-body.unlocked .move { opacity: 1; color: var(--accent); background: rgba(245, 165, 36, 0.1); }
+body.unlocked .move { opacity: 1; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 
 /* The act's Roman numeral in a small gold frame. */
 .act-icon {
@@ -36,40 +36,28 @@ body.unlocked .move { opacity: 1; color: var(--accent); background: rgba(245, 16
   height: 40px;
   border: 1px solid var(--frame-hi);
   border-radius: 3px;
-  background: radial-gradient(circle at 50% 40%, rgba(245, 165, 36, 0.16), rgba(0, 0, 0, 0.4) 75%);
+  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--accent) 16%, transparent), rgba(0, 0, 0, 0.4) 75%);
   box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.6);
   font-family: var(--serif);
-  font-size: 17px;
+  font-size: calc(17px * var(--text-scale));
   line-height: 1;
   color: var(--gold-1);
   text-shadow: 0 1px 3px #000;
 }
 
 .item-heading { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.item-name { font-size: 19px; color: var(--text); }
-.act-line { margin-top: 2px; font-size: 12px; color: var(--label); }
+.item-name { font-size: calc(19px * var(--text-scale)); color: var(--text); }
+.act-line { margin-top: 2px; font-size: calc(12px * var(--text-scale)); color: var(--label); }
 .tags-line { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
 
-/* Small rounded tags (area and character level, step count, rewards). */
-.pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 7px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.03);
-  font-size: 11px;
-  line-height: 17px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.pill.accent { color: var(--accent); border-color: rgba(217, 167, 74, 0.45); background: rgba(217, 167, 74, 0.08); }
+/* Small rounded tags (area and character level, step count, rewards): .pill in ../styles.css. */
+.pill.accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 
 .content { gap: 8px; padding-top: 10px; padding-bottom: 12px; }
 
 .where {
   margin: -2px 2px 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   color: var(--warning);
 }
 
@@ -101,7 +89,7 @@ body.unlocked .move { opacity: 1; color: var(--accent); background: rgba(245, 16
   height: 6px;
   transform: rotate(45deg);
   background: var(--accent);
-  box-shadow: 0 0 6px rgba(245, 165, 36, 0.55);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 .objective.optional { color: var(--muted); }
 .objective.optional::before { background: transparent; border: 1px solid var(--muted); box-shadow: none; }
@@ -109,7 +97,7 @@ body.unlocked .move { opacity: 1; color: var(--accent); background: rgba(245, 16
 
 /* Lines with more detail: a dotted underline, gold while the mouse rests on it. */
 .has-info .text {
-  text-decoration: underline dotted rgba(243, 207, 122, 0.4);
+  text-decoration: underline dotted color-mix(in srgb, var(--gold-1) 40%, transparent);
   text-underline-offset: 3px;
 }
 .has-info:hover .text { text-decoration-color: var(--gold-1); }
@@ -118,9 +106,9 @@ body.unlocked .move { opacity: 1; color: var(--accent); background: rgba(245, 16
   margin: 5px 0 1px;
   padding: 6px 8px;
   border-left: 2px solid var(--gold-2);
-  background: rgba(245, 165, 36, 0.06);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
   color: var(--text);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   font-style: normal;
   line-height: 1.4;
 }
@@ -135,7 +123,7 @@ body.unlocked .move { opacity: 1; color: var(--accent); background: rgba(245, 16
   margin-bottom: 6px;
   font-family: var(--serif);
   font-weight: 700;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   color: var(--text);
 }
 .side-zone { color: var(--text); font-weight: 600; }
@@ -151,9 +139,9 @@ body.unlocked .move { opacity: 1; color: var(--accent); background: rgba(245, 16
 }
 .rewards[hidden] { display: none; }
 /* Rewards reuse the price checker's pill, in its gold. */
-.rewards .pill { color: var(--gold-1); border-color: rgba(243, 207, 122, 0.45); background: rgba(245, 165, 36, 0.07); text-transform: none; letter-spacing: 0.02em; font-size: 11px; }
+.rewards .pill { color: var(--gold-1); border-color: color-mix(in srgb, var(--gold-1) 45%, transparent); background: color-mix(in srgb, var(--accent) 7%, transparent); text-transform: none; letter-spacing: 0.02em; font-size: calc(11px * var(--text-scale)); }
 
-.tip { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
+.tip { margin: 8px 0 0; color: var(--muted); font-size: calc(12px * var(--text-scale)); line-height: 1.35; }
 .tip[hidden], .where[hidden], .log[hidden] { display: none; }
 
 /* ---------- Next zones and controls ---------- */
@@ -165,12 +153,12 @@ body.unlocked .move { opacity: 1; color: var(--accent); background: rgba(245, 16
   gap: 3px 6px;
   margin: 0 2px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
 }
 .upcoming .then {
   font-family: var(--serif);
   font-weight: 700;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   color: var(--text);
   margin-right: 2px;
 }
@@ -179,10 +167,10 @@ body.unlocked .move { opacity: 1; color: var(--accent); background: rgba(245, 16
 .next-zone.optional { font-style: italic; }
 
 .controls { display: flex; align-items: center; gap: 6px; }
-.keys { flex: 1; text-align: center; font-size: 11px; color: var(--muted); opacity: 0.75; }
+.keys { flex: 1; text-align: center; font-size: calc(11px * var(--text-scale)); color: var(--muted); opacity: 0.75; }
 .nav { -webkit-app-region: no-drag; visibility: hidden; align-self: center; }
 body.unlocked .nav { visibility: visible; }
-.lock { -webkit-app-region: no-drag; width: auto; padding: 5px 12px; font-size: 12px; }
+.lock { -webkit-app-region: no-drag; width: auto; padding: 5px 12px; font-size: calc(12px * var(--text-scale)); }
 .lock[hidden] { display: none; }
 
-.log { font-size: 11px; color: var(--warning); margin: 0 2px; }
+.log { font-size: calc(11px * var(--text-scale)); color: var(--warning); margin: 0 2px; }

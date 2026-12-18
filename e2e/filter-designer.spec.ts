@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
+import { appPage } from './app-page';
 
 const root = join(__dirname, '..');
 /** Set POE2PC_DESIGNER_FIXTURE to a real filter to screenshot the designer with it. */
@@ -50,9 +51,8 @@ test.afterEach(async () => {
 });
 
 async function openDesigner(expected = 'My filter.filter'): Promise<Page> {
-  const windowPromise = app.waitForEvent('window');
   await app.evaluate(() => (globalThis as any).__poe2pc.openFilterDesigner());
-  const page = await windowPromise;
+  const page = await appPage(app, '/filter-designer/');
   await page.setViewportSize({ width: 1360, height: 860 });
   // The designer opens the newest filter in the folder.
   await expect(page.locator('#file-select')).toHaveValue(new RegExp(`${expected.replace('.', '\\.')}$`));
@@ -122,6 +122,40 @@ test('loads a filter, moves an item between tiers, restyles a tier and saves', a
   expect(readFileSync(join(filterDir, 'My filter.filter.bak'), 'utf8')).toBe(readFileSync(fixture, 'utf8'));
 });
 
+// NeverSink's unique tiers, cut down: a unique on a base no tier names gets the magenta "unknown item" warning.
+const UNIQUES_FILTER = [
+  'Show # $type->uniques $tier->t1 !apex_stier',
+  '\tRarity Unique',
+  '\tBaseType == "Abyss Tablet"',
+  '\tSetFontSize 45',
+  '',
+  'Show # %H5 $type->uniques $tier->t3 !uniques_b',
+  '\tRarity Unique',
+  '\tBaseType == "Ancient Mail"',
+  '\tSetFontSize 42',
+  '',
+  'Show # $type->uniques $tier->restex !utility_unknownitem',
+  '\tRarity Unique',
+  '\tSetFontSize 45',
+  '\tSetBackgroundColor 255 0 255 255',
+  '',
+].join('\r\n');
+
+test('gives uniques the filter has no tier for a tier by their price', async () => {
+  // The mock trade site lists Redbeak and Bluefang on Shortsword, which the filter doesn't name;
+  // its poe.ninja prices both at Tier 1.
+  writeFileSync(join(filterDir, 'Uniques.filter'), UNIQUES_FILTER);
+  const page = await openDesigner('Uniques.filter');
+  await expect(page.locator('#status')).toContainText('New uniques got a tier from their poe.ninja price');
+  await expect(page.locator('#status')).toContainText('Redbeak, Bluefang');
+  await expect(page.locator('#dirty')).toHaveText('Unsaved changes');
+  await page.locator('#save').click();
+  await expect(page.locator('#dirty')).toHaveText('Saved');
+  expect(readFileSync(join(filterDir, 'Uniques.filter'), 'utf8')).toBe(
+    UNIQUES_FILTER.replace('BaseType == "Abyss Tablet"', 'BaseType == "Abyss Tablet" "Shortsword"'),
+  );
+});
+
 test('drags an item onto a disabled tier and switches it on', async () => {
   test.skip(!!process.env.POE2PC_DESIGNER_FIXTURE, 'Assertions target the bundled fixture.');
   const page = await openDesigner();
@@ -161,20 +195,19 @@ test('lets go of Ctrl+F while another app is in front, so Find works there', asy
   await expect.poll(ctrlF).toBe(true);
 });
 
-test('Ctrl+F opens the designer, but a focused app window keeps it for its own search', async () => {
+test('Ctrl+F opens the designer, but an app page in front keeps it for its own search', async () => {
   test.skip(!!process.env.POE2PC_DESIGNER_FIXTURE, 'Not needed for screenshots.');
+  // The apps open as pages in the main window, whose title names the page on show.
   const designerShown = () =>
     app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows().some((w) => w.webContents.getURL().includes('/filter-designer/') && w.isVisible()),
+      BrowserWindow.getAllWindows().some((w) => w.isVisible() && w.getTitle().startsWith('Loot Filter Designer')),
     );
-  const guidesWindow = app.waitForEvent('window');
   await app.evaluate(() => (globalThis as any).__poe2pc.openMoneyGuides());
-  const guides = await guidesWindow;
-  await guides.waitForLoadState('domcontentloaded');
+  const guides = await appPage(app, '/money-guides/');
   await app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('/money-guides/'))?.focus();
+    BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('/dashboard/'))?.focus();
   });
-  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.webContents.getURL() ?? '')).toContain('/money-guides/');
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.getTitle() ?? '')).toMatch(/^Money/);
 
   expect(await guides.evaluate(() => document.activeElement?.id)).not.toBe('search');
   await app.evaluate(() => (globalThis as any).__poe2pc.pressDesignerKey());
@@ -183,7 +216,7 @@ test('Ctrl+F opens the designer, but a focused app window keeps it for its own s
 
   // With the game in front (no app window focused) the key opens the designer.
   await app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('/money-guides/'))?.close();
+    BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('/dashboard/'))?.close();
   });
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() === null)).toBe(true);
   await app.evaluate(() => (globalThis as any).__poe2pc.pressDesignerKey());

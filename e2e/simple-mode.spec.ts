@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
 import { startNinja } from './mock-ninja';
+import { appPage } from './app-page';
 
 // The designer's simple mode: setup wizard, Home, Loot, Class, Items, Prices and Sounds.
 const root = join(__dirname, '..');
@@ -99,9 +100,8 @@ async function launch(fixture: string | null, voices?: string, clips?: string): 
   await app.evaluate(async () => {
     for (let i = 0; i < 100 && !(globalThis as any).__poe2pc; i++) await new Promise((r) => setTimeout(r, 50));
   });
-  const windowPromise = app.waitForEvent('window');
   await app.evaluate(() => (globalThis as any).__poe2pc.openFilterDesigner());
-  const page = await windowPromise;
+  const page = await appPage(app, '/filter-designer/');
   // Previews and alert sounds stay silent on the machine running the tests.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.setAudioMuted(true)));
   await page.setViewportSize({ width: 1360, height: 860 });
@@ -438,6 +438,67 @@ test('prices: re-tier currency by today\'s prices', async () => {
   await page.locator('.s-rail-btn[data-page="prices"]').click();
   await page.locator('#s-price-all').click();
   await expect(page.locator('.tiers-head h1')).toHaveText('Currency');
+});
+
+// NeverSink's unique tiers, cut down: Lamellar Mail (30 div) sits in Tier 3, Assassin Garb (4 ex) in Tier 1.
+const UNIQUE_TIERS_FILTER = [
+  'Show # $type->uniques $tier->t1 !apex_stier',
+  '\tRarity Unique',
+  '\tBaseType == "Assassin Garb" "Maji Platemail"',
+  '\tSetFontSize 45',
+  '\tSetTextColor 255 0 0 255',
+  '\tSetBackgroundColor 255 255 255 255',
+  '',
+  'Show # %H8 $type->uniques $tier->t2 !uniques_a',
+  '\tRarity Unique',
+  '\tBaseType == "Plumed Cap"',
+  '\tSetFontSize 45',
+  '\tSetBackgroundColor 188 96 37 255',
+  '',
+  'Show # %H5 $type->uniques $tier->t3 !uniques_b',
+  '\tRarity Unique',
+  '\tBaseType == "Ancient Mail" "Lamellar Mail" "Shortsword"',
+  '\tSetFontSize 42',
+  '\tSetTextColor 188 96 37 255',
+  '',
+  'Show # %H4 $type->uniques $tier->hideable !uniques_c',
+  '\tRarity Unique',
+  '\tBaseType == "Torn Gloves"',
+  '\tSetFontSize 40',
+  '',
+  'Show # $type->uniques $tier->restex !utility_unknownitem',
+  '\tRarity Unique',
+  '\tSetBackgroundColor 255 0 255 255',
+  '',
+].join('\r\n');
+
+test('prices: update unique tiers by poe.ninja prices', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const fixture = join(mkdtempSync(join(tmpdir(), 'poe2pc-uniques-')), 'uniques.filter');
+  writeFileSync(fixture, UNIQUE_TIERS_FILTER);
+  const page = await openSimple(fixture);
+  await page.locator('.s-rail-btn[data-page="prices"]').click();
+  await expect(page.locator('#s-unique-count')).toHaveText('2');
+  const rows = page.locator('#s-unique-list .s-unique-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('The Fallen Formation');
+  await expect(rows.first()).toContainText('Tier 1');
+  await expect(rows.first().locator('.s-unique-arrow.up')).toHaveCount(1);
+  await expect(rows.nth(1)).toContainText("Cospri's Will");
+  await expect(rows.nth(1)).toContainText('Can be hidden');
+  await shot(page, 'simple-unique-tiers');
+  await page.locator('#s-unique-update').click();
+  await expect(page.locator('#s-unique-update')).toHaveText('Done');
+  await expect(page.locator('#status')).toContainText('2 unique bases re-tiered by price: 1 up, 1 down.');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  const text = saved();
+  expect(text).toContain('\tBaseType == "Lamellar Mail" "Maji Platemail"\r\n');
+  expect(text).toContain('\tBaseType == "Ancient Mail" "Shortsword"\r\n');
+  expect(text).toContain('\tBaseType == "Assassin Garb" "Torn Gloves"\r\n');
+  // Undo puts them back in one step.
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('#s-unique-count')).toHaveText('2');
 });
 
 test('prices: tier prices S to D and a Hide tier, in ex, chaos or div, shared with the Currency tab', async () => {

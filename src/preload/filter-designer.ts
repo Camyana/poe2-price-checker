@@ -14,6 +14,7 @@ const bridge: FilterDesignerBridge = {
   saveAs: (text, name) => ipcRenderer.invoke(FD_IPC.saveAs, text, name),
   renameFilter: (path, name) => ipcRenderer.invoke(FD_IPC.renameFilter, path, name),
   catalog: () => ipcRenderer.invoke(FD_IPC.catalog),
+  uniques: () => ipcRenderer.invoke(FD_IPC.uniques),
   openFolder: () => ipcRenderer.invoke(FD_IPC.openFolder),
   alertSounds: () => ipcRenderer.invoke(FD_IPC.alertSounds),
   locateGame: () => ipcRenderer.invoke(FD_IPC.locateGame),

@@ -150,6 +150,17 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
         ],
       });
     }
+    // poe.ninja's unique prices: both Shortsword uniques are Tier 1 (2 and 1.5 div).
+    if (path === '/poe2/api/economy/stash/current/item/overview') {
+      if (url.searchParams.get('type') !== 'UniqueWeapons') return send({ lines: [] });
+      return send({
+        lines: [
+          { name: 'Redbeak', baseType: 'Shortsword', primaryValue: 2, listingCount: 40 },
+          { name: 'Bluefang', baseType: 'Shortsword', primaryValue: 1.5, listingCount: 25 },
+          { name: 'Bluefang', baseType: 'Shortsword', primaryValue: 9, listingCount: 2, corrupted: true },
+        ],
+      });
+    }
     // poe.ninja's daily history: chaos went 5 -> 5.5 -> 6 ex over three days.
     if (path === '/poe2/api/economy/exchange/current/details') {
       const day = (ago: number) => new Date(Math.floor(now / 86_400_000) * 86_400_000 - ago * 86_400_000).toISOString();

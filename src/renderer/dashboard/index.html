@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://web.poecdn.com https://www.pathofexile.com https://raw.githubusercontent.com https://cdn.poe2db.tw" />
+    <title>PoE2 Price Checker</title>
+    <link rel="stylesheet" href="dashboard.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div class="brand">
+        <h1>PoE2 Price Checker</h1>
+        <p id="page-name">Dashboard</p>
+      </div>
+      <span id="game" class="game-pill" aria-live="polite"></span>
+      <span id="version" class="version"></span>
+    </header>
+    <div class="layout">
+      <aside class="features" aria-label="Features">
+        <div id="tiles" class="tile-groups"></div>
+      </aside>
+      <main class="main" id="page-area">
+        <section class="card" id="session-card">
+          <div class="card-head">
+            <h2 id="session-title">This session</h2>
+            <span id="session-note" class="note"></span>
+            <button id="new-session" class="btn small" type="button"></button>
+          </div>
+          <div class="session-top">
+            <div class="clock-block">
+              <div id="clock" class="clock">0:00</div>
+              <div id="clock-label" class="clock-label"></div>
+            </div>
+            <div id="zone" class="zone"></div>
+          </div>
+          <div id="stats" class="stats"></div>
+          <div id="zone-bar" class="zone-bar" aria-hidden="true"></div>
+          <div id="zone-legend" class="zone-legend"></div>
+          <div id="today" class="today"></div>
+        </section>
+        <section class="card" id="character-card">
+          <div id="char-backdrop" class="char-backdrop" aria-hidden="true"></div>
+          <div class="card-head">
+            <h2>Character</h2>
+            <select id="character" aria-label="Character to follow"></select>
+          </div>
+          <div id="character-body"></div>
+        </section>
+        <section class="card" id="maps-card">
+          <div class="card-head">
+            <h2>Maps this session</h2>
+            <span id="maps-note" class="note"></span>
+          </div>
+          <div id="maps"></div>
+        </section>
+      </main>
+    </div>
+    <footer class="footer">
+      <span id="log-path" class="log-path"></span>
+      <button id="choose-log" class="link" type="button">Choose Client.txt...</button>
+      <span class="xp-note">The game logs no experience numbers, so experience is measured between level-ups.</span>
+    </footer>
+    <script src="dashboard.js"></script>
+  </body>
+</html>

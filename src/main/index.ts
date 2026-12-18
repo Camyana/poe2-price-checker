@@ -9,7 +9,7 @@
  *
  * How the codebase fits together, and how to build and test it: AGENTS.md.
  */
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, shell, Tray } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, shell, Tray, type MenuItemConstructorOptions } from 'electron';
 import { join } from 'node:path';
 import { PoeNinjaMarket } from '../core/pricing/currency-market';
 import { ExchangeHistory } from '../core/pricing/exchange-history';
@@ -23,7 +23,7 @@ import { acceleratorModifiers, isFindKey } from '../core/copy-keys';
 import { CampaignGuideOverlay, label } from './campaign-guide';
 import { ConfigStore } from './config-store';
 import { FilterDesigner } from './filter-designer';
-import { designerMarket } from './designer-market';
+import { designerMarket, designerUniquePrices } from './designer-market';
 import { overlaysAllowed, type ForegroundWindow } from '../core/game-focus';
 import { ForegroundWatcher } from './foreground-watcher';
 import { GameKeyBindings } from './game-keys';
@@ -33,6 +33,10 @@ import { overlayGate } from './overlay-gate';
 import { HotkeyManager } from './hotkeys';
 import { log } from './logger';
 import { MoneyGuides } from './money-guides';
+import { DashboardWindow, type Launchers } from './dashboard';
+import { SessionTracker } from './session-tracker';
+import { featureTiles } from '../core/dashboard';
+import { CurrencyExchangeWindow } from './currency-exchange';
 import { OverlayWindow } from './overlay-window';
 import { PriceCheckService } from './price-check-service';
 import { isSignedIn, openSignIn, poeFetch, signOut } from './poe-account';
@@ -43,6 +47,8 @@ import { SalesTracker } from './sales-tracker';
 import { TierChecker } from './tier-checker';
 import { uniqueArtFile } from './unique-art-store';
 import { Updater } from './updater';
+import { AppearanceWindow, OverlayAppearance } from './appearance';
+import { hotkeyMenuLines, withKey, type HotkeyProblems } from '../core/hotkey-menu';
 
 const isDev = process.argv.includes('--dev');
 
@@ -110,6 +116,8 @@ function createChecker(store: ConfigStore): PriceChecker {
 async function start(): Promise<void> {
   const store = new ConfigStore();
   store.load();
+  // Before any window is made: it styles each overlay page as it loads.
+  const overlayAppearance = new OverlayAppearance(() => store.get().appearance);
 
   const hotkeys = new HotkeyManager();
   // Escape is only grabbed while a popup (price overlay or tier panel) is open, so the game keeps it otherwise.
@@ -144,11 +152,68 @@ async function start(): Promise<void> {
     ? async (file: string): Promise<ReloadInGameResult> => (filterReloads.push(file), { outcome: 'sent' })
     : (file: string) => reloadFilterInGame(file, gameKeys);
   // The Currency tab prices items through the overlay's checker (same league and poe.ninja cache).
-  const designer = new FilterDesigner(() => createApi(store).static(), designerMarket(() => service.context()), reloadInGame);
+  const designer = new FilterDesigner(
+    () => createApi(store).static(),
+    designerMarket(() => service.context()),
+    reloadInGame,
+    () => createApi(store).items(),
+    designerUniquePrices(() => service.context()),
+  );
   const guide = new CampaignGuideOverlay(store);
   const moneyGuides = new MoneyGuides(() => service.context(), () => void designer.open());
+  // Looks up any Currency Exchange item through the overlay's checker (same league and poe.ninja cache).
+  // e2e runs note the trade pages it would open instead of opening a browser.
+  const tradeLinks: string[] = [];
+  const currencyExchange = new CurrencyExchangeWindow(
+    () => service.context(),
+    e2e ? async (url: string) => void tradeLinks.push(url) : undefined,
+  );
   // Prices the player's own listings through the overlay's checker, so both share one rate limiter.
   const sales = new SalesTracker(store, () => service.currentChecker(), !e2e);
+  // Theme, font, text size and opacity for every overlay; open overlays follow each change.
+  const appearanceWindow = new AppearanceWindow(store, () => {
+    overlayAppearance.apply();
+    overlay.setSize(store.get().overlay);
+  });
+  // The dashboard: every feature in one window, and this play session's stats
+  // from Client.txt (the same log the campaign guide follows). e2e runs say
+  // whether the game is running through a test hook.
+  let e2eGameRunning = false;
+  const sessionTracker = new SessionTracker(() => store.get().guide.clientLog, e2e ? async () => e2eGameRunning : undefined);
+  // What the dashboard's tiles open. A tile without a launcher here is greyed out.
+  const launchers: Launchers = {
+    currencyExchange: () => currencyExchange.open(),
+    filterDesigner: () => void designer.open(),
+    moneyGuides: () => moneyGuides.open(),
+    sales: () => sales.open(),
+    guide: () => {
+      guide.toggle();
+      rebuildTrayMenu();
+    },
+    appearance: () => appearanceWindow.open(),
+  };
+  const dashboard: DashboardWindow = new DashboardWindow(
+    sessionTracker,
+    () => featureTiles(store.get().hotkeys, { guideVisible: guide.visible, launchable: dashboard.launchable }),
+    launchers,
+    () => guide.chooseLogFile().then(() => rebuildTrayMenu()),
+    // Tile and waystone art from the trade site's item list (cached with the
+    // price check's). e2e runs get theirs from a test hook instead.
+    e2e
+      ? undefined
+      : async (ids) => {
+          const ctx = await service.context();
+          const index = await ctx.data.static();
+          const art: Record<string, string> = {};
+          for (const id of ids) {
+            const image = index.imageFor(id);
+            if (image) art[id] = /^(https?|data):/.test(image) ? image : ctx.api.baseUrl + image;
+          }
+          return art;
+        },
+  );
+  // The apps open as pages inside the dashboard's window, not as windows of their own.
+  for (const appPage of [currencyExchange, designer, moneyGuides, sales, appearanceWindow]) appPage.host = dashboard;
 
   // Overlays stay on top only while PoE2 or this app is in front; with another
   // app focused they hide and come back with the game (overlay-gate.ts). Off in
@@ -164,9 +229,11 @@ async function start(): Promise<void> {
   const onDesignerKey = () => {
     const focused = BrowserWindow.getFocusedWindow();
     if (focused && !focused.isDestroyed() && !designer.owns(focused) && isFindKey(store.get().hotkeys.filterDesigner)) {
+      // To the page on show in the dashboard's window (an app's search box), or the focused window.
+      const target = dashboard.activeContents(focused);
       // Lower-case: an upper-case key code would add Shift.
-      focused.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'f', modifiers: ['control'] });
-      focused.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'f', modifiers: ['control'] });
+      target.sendInputEvent({ type: 'keyDown', keyCode: 'f', modifiers: ['control'] });
+      target.sendInputEvent({ type: 'keyUp', keyCode: 'f', modifiers: ['control'] });
       return;
     }
     designer.toggle();
@@ -212,8 +279,11 @@ async function start(): Promise<void> {
   });
   app.on('browser-window-focus', () => overlayGate.update(true));
 
-  let designerMenuItem = 'Loot filter designer';
-  let moneyMenuItem = 'Money making guides';
+  let priceKeyOk = true;
+  let designerKeyOk = true;
+  let moneyKeyOk = true;
+  let currencyKeyOk = true;
+  let dashboardKeyOk = true;
   let tierKeyOk = true;
   let revealKeyOk = true;
   let guideKeysOk = true;
@@ -228,6 +298,7 @@ async function start(): Promise<void> {
   const applyConfig = () => {
     const config = store.get();
     overlay.setSize(config.overlay);
+    overlayAppearance.apply();
     syncGate();
     service.setChecker(createChecker(store));
     // The copy leaves the hotkey's own modifiers (Ctrl for Ctrl+E) held, so
@@ -246,6 +317,8 @@ async function start(): Promise<void> {
         if (!opened) moneyGuides.toggle();
       });
     });
+    currencyKeyOk = hotkeys.set('currencyExchange', config.hotkeys.currencyExchange, () => currencyExchange.toggle());
+    dashboardKeyOk = hotkeys.set('dashboard', config.hotkeys.dashboard, () => dashboard.toggle());
     tierKeyOk = hotkeys.set('tierCheck', config.hotkeys.tierCheck, () => {
       overlay.hide();
       tiers!.checkItemUnderCursor(acceleratorModifiers(config.hotkeys.tierCheck)).catch((err) => log.error(err));
@@ -268,9 +341,11 @@ async function start(): Promise<void> {
       hotkeys.set('guidePrev', config.hotkeys.guidePrev, () => guide.step(-1)),
     ].every(Boolean);
     guide.applyConfig();
-    designerMenuItem = `Loot filter designer${designerOk && config.hotkeys.filterDesigner ? ` (${config.hotkeys.filterDesigner.replace('CommandOrControl', 'Ctrl')})` : ''}`;
-    moneyMenuItem = `Money making guides${moneyOk && config.hotkeys.moneyGuides ? ` (${label(config.hotkeys.moneyGuides)})` : ''}`;
+    priceKeyOk = ok;
+    designerKeyOk = designerOk;
+    moneyKeyOk = moneyOk;
     rebuildTrayMenu();
+    dashboard.refresh();
     tray?.setToolTip(
       ok
         ? `PoE2 Price Checker: ${config.hotkeys.priceCheck} to check an item`
@@ -310,79 +385,91 @@ async function start(): Promise<void> {
   };
 
   tray = new Tray(nativeImage.createFromPath(join(__dirname, '../../assets/icon.png')));
-  rebuildTrayMenu = () => tray?.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: 'PoE2 Price Checker', enabled: false },
+  // A left click on the tray icon opens the dashboard; the right click keeps the menu.
+  tray.on('click', () => dashboard.open());
+
+  /** The campaign guide's submenu. */
+  const guideMenu = (): MenuItemConstructorOptions[] => [
+    {
+      label: `Show guide${config().hotkeys.guideToggle ? ` (${label(config().hotkeys.guideToggle)})` : ''}`,
+      type: 'checkbox',
+      checked: guide.visible,
+      click: () => {
+        guide.toggle();
+        rebuildTrayMenu();
+      },
+    },
+    {
+      label: 'Move guide (unlock)',
+      type: 'checkbox',
+      checked: !guide.isLocked,
+      click: () => {
+        guide.setLocked(!guide.isLocked);
+        rebuildTrayMenu();
+      },
+    },
+    {
+      label: 'Jump to act',
+      submenu: guide.acts.map((name, i) => ({
+        label: name,
+        type: 'radio' as const,
+        checked: guide.currentAct === i,
+        click: () => guide.goToAct(i),
+      })),
+    },
+    { label: 'Put guide back beside the minimap', click: () => guide.resetPosition() },
+    { label: 'Restart from Act 1', click: () => guide.resetProgress() },
+    { type: 'separator' },
+    {
+      label: guide.followedLog ? `Following ${guide.followedLog}` : 'Client.txt not found',
+      enabled: false,
+    },
+    { label: 'Choose Client.txt...', click: () => void guide.chooseLogFile().then(rebuildTrayMenu) },
+    { label: 'Edit guide steps (JSON)', click: () => void guide.editGuide() },
+    {
+      label: 'Reload guide steps',
+      click: () => {
+        guide.reloadGuide();
+        rebuildTrayMenu();
+      },
+    },
+    ...(guideKeysOk ? [] : [{ label: 'Some guide hotkeys are taken by another app', enabled: false }]),
+  ];
+
+  /** Keys another app owns, for the Hotkeys submenu. */
+  const takenKeys = (): HotkeyProblems => ({
+    priceCheck: !priceKeyOk,
+    filterDesigner: !designerKeyOk,
+    moneyGuides: !moneyKeyOk,
+    currencyExchange: !currencyKeyOk,
+    dashboard: !dashboardKeyOk,
+    tierCheck: !tierKeyOk,
+    screenCheck: !revealKeyOk,
+    guide: !guideKeysOk,
+  });
+
+  /**
+   * The tray menu: the windows first, then a Hotkeys list, then settings.
+   * Dev tools only appear when started with --dev (npm run dev).
+   */
+  const trayTemplate = (): MenuItemConstructorOptions[] => {
+    const keys = config().hotkeys;
+    const taken = Object.values(takenKeys()).filter(Boolean).length;
+    return [
+      { label: `PoE2 Price Checker v${app.getVersion()}${updater.enabled ? '' : ' (dev copy)'}`, enabled: false },
       { type: 'separator' },
-      { label: designerMenuItem, click: () => designer.open() },
-      { label: moneyMenuItem, click: () => moneyGuides.open() },
+      { label: withKey('Dashboard', keys.dashboard, dashboardKeyOk), click: () => dashboard.open() },
+      { label: withKey('Loot filter designer', keys.filterDesigner, designerKeyOk), click: () => void designer.open() },
+      { label: withKey('Money making guides', keys.moneyGuides, moneyKeyOk), click: () => moneyGuides.open() },
+      { label: withKey('Currency exchange', keys.currencyExchange, currencyKeyOk), click: () => currencyExchange.open() },
       { label: 'My sales', click: () => sales.open() },
+      { label: 'Campaign guide', submenu: guideMenu() },
       {
-        label: config().hotkeys.tierCheck
-          ? tierKeyOk
-            ? `Mod tiers: hover an item, press ${label(config().hotkeys.tierCheck)}`
-            : `Mod tiers: hotkey ${label(config().hotkeys.tierCheck)} is taken by another app`
-          : 'Mod tiers: set hotkeys.tierCheck in settings',
-        enabled: false,
-      },
-      {
-        label: config().hotkeys.revealCheck
-          ? revealKeyOk
-            ? `Screen check (reveal tiers, Aldur prices): ${[config().hotkeys.screenCheck, config().hotkeys.revealCheck].filter(Boolean).map(label).join(' or ')}`
-            : `Screen check: hotkey ${[config().hotkeys.screenCheck, config().hotkeys.revealCheck].filter(Boolean).map(label).join(' / ')} is taken by another app`
-          : 'Reveal tiers: set hotkeys.revealCheck in settings',
-        enabled: false,
-      },
-      {
-        label: 'Campaign guide',
-        submenu: [
-          {
-            label: `Show guide${config().hotkeys.guideToggle ? ` (${label(config().hotkeys.guideToggle)})` : ''}`,
-            type: 'checkbox',
-            checked: guide.visible,
-            click: () => {
-              guide.toggle();
-              rebuildTrayMenu();
-            },
-          },
-          {
-            label: 'Move guide (unlock)',
-            type: 'checkbox',
-            checked: !guide.isLocked,
-            click: () => {
-              guide.setLocked(!guide.isLocked);
-              rebuildTrayMenu();
-            },
-          },
-          {
-            label: 'Jump to act',
-            submenu: guide.acts.map((name, i) => ({
-              label: name,
-              type: 'radio' as const,
-              checked: guide.currentAct === i,
-              click: () => guide.goToAct(i),
-            })),
-          },
-          { label: 'Put guide back beside the minimap', click: () => guide.resetPosition() },
-          { label: 'Restart from Act 1', click: () => guide.resetProgress() },
-          { type: 'separator' },
-          {
-            label: guide.followedLog ? `Following ${guide.followedLog}` : 'Client.txt not found',
-            enabled: false,
-          },
-          { label: 'Choose Client.txt...', click: () => void guide.chooseLogFile().then(rebuildTrayMenu) },
-          { label: 'Edit guide steps (JSON)', click: () => void guide.editGuide() },
-          {
-            label: 'Reload guide steps',
-            click: () => {
-              guide.reloadGuide();
-              rebuildTrayMenu();
-            },
-          },
-          ...(guideKeysOk ? [] : [{ label: 'Some guide hotkeys are taken by another app', enabled: false }]),
-        ],
+        label: taken ? `Hotkeys (${taken} taken by another app)` : 'Hotkeys',
+        submenu: hotkeyMenuLines(keys, takenKeys()).map((label) => ({ label, enabled: false })),
       },
       { type: 'separator' },
+      { label: 'Overlay appearance...', click: () => appearanceWindow.open() },
       {
         label: signedIn ? 'Signed in to pathofexile.com (click to sign out)' : 'Sign in to pathofexile.com...',
         click: () => {
@@ -395,30 +482,50 @@ async function start(): Promise<void> {
           else void openSignIn().then(done);
         },
       },
-      updateMenuItem(),
-      { label: 'Open settings file', click: () => shell.openPath(store.path) },
       {
-        label: 'Reload settings',
-        click: () => {
-          store.load();
-          applyConfig();
-          void guide.startLog().then(rebuildTrayMenu);
-        },
+        label: 'Advanced settings',
+        submenu: [
+          { label: 'Edit settings file (config.json)', click: () => void shell.openPath(store.path) },
+          {
+            label: 'Reload settings file',
+            click: () => {
+              store.load();
+              applyConfig();
+              void guide.startLog().then(rebuildTrayMenu);
+            },
+          },
+        ],
       },
-      { label: 'Open overlay dev tools', click: () => overlay.openDevTools() },
-      { label: 'Open guide dev tools', click: () => guide.openDevTools() },
-      { label: 'Open mod tiers dev tools', click: () => tiers!.openDevTools() },
-      { label: 'Open reveal tiers dev tools', click: () => reveal!.openDevTools() },
-      { label: 'Open money guides dev tools', click: () => moneyGuides.openDevTools() },
-      { label: 'Open sales dev tools', click: () => sales.openDevTools() },
+      ...(updater.enabled ? [updateMenuItem()] : []),
+      ...(isDev
+        ? [
+            {
+              label: 'Developer tools',
+              submenu: [
+                { label: 'Dashboard', click: () => dashboard.openDevTools() },
+                { label: 'Price check', click: () => overlay.openDevTools() },
+                { label: 'Mod tiers', click: () => tiers!.openDevTools() },
+                { label: 'Screen check', click: () => reveal!.openDevTools() },
+                { label: 'Campaign guide', click: () => guide.openDevTools() },
+                { label: 'Money making guides', click: () => moneyGuides.openDevTools() },
+                { label: 'Currency exchange', click: () => currencyExchange.openDevTools() },
+                { label: 'My sales', click: () => sales.openDevTools() },
+              ],
+            },
+          ]
+        : []),
       { type: 'separator' },
       { label: 'Quit', click: () => app.quit() },
-    ]),
-  );
+    ];
+  };
+  rebuildTrayMenu = () => tray?.setContextMenu(Menu.buildFromTemplate(trayTemplate()));
 
   applyConfig();
   await guide.startLog();
-  guide.onVisibilityChange = () => rebuildTrayMenu();
+  guide.onVisibilityChange = () => {
+    rebuildTrayMenu();
+    dashboard.refresh();
+  };
   // The guide shows itself in the zones it covers. In e2e runs only the guide
   // spec (which sets POE2PC_CLIENT_LOG) wants it on screen.
   if (!e2e || process.env.POE2PC_CLIENT_LOG) guide.startAutoShow();
@@ -430,6 +537,8 @@ async function start(): Promise<void> {
   if (isDev) overlay.openDevTools();
   if (process.argv.includes('--filter-designer')) designer.open();
   if (process.argv.includes('--money-guides')) moneyGuides.open();
+  if (process.argv.includes('--currency-exchange')) currencyExchange.open();
+  if (process.argv.includes('--dashboard')) dashboard.open();
   if (process.argv.includes('--sales')) sales.open();
 
   if (e2e) {
@@ -441,7 +550,28 @@ async function start(): Promise<void> {
       /** Filters the designer's "Reload in game" asked for, in order. */
       filterReloads: () => [...filterReloads],
       openMoneyGuides: () => moneyGuides.open(),
+      openDashboard: () => dashboard.open(),
+      setDashboardArt: (art: Record<string, string>) => dashboard.setArt(art),
+      /** Pretends the game is running (or not) for the dashboard. */
+      setGameRunning: (on: boolean) => {
+        e2eGameRunning = on;
+        sessionTracker.refreshRunning();
+        dashboard.refresh();
+      },
+      /** Opens the currency exchange window, with an item shown if named. */
+      openCurrencyExchange: (name?: string) => void currencyExchange.open(name),
+      /** Trade pages the currency exchange window opened, in order. */
+      tradeLinks: () => [...tradeLinks],
       openSales: () => sales.open(),
+      openAppearance: () => appearanceWindow.open(),
+      /** The style sheet every overlay has now (theme, font, text size, opacity). */
+      appearanceSheet: () => overlayAppearance.sheet,
+      /** The tray menu as labels, submenus nested. */
+      trayMenu: () => {
+        const labels = (items: MenuItemConstructorOptions[]): unknown[] =>
+          items.map((i) => (i.type === 'separator' ? '---' : Array.isArray(i.submenu) ? { label: i.label, submenu: labels(i.submenu) } : i.label));
+        return labels(trayTemplate());
+      },
       checkTiers: (text: string) => tiers!.checkText(text),
       tierState: () => tiers!.state,
       revealLines: (lines: OcrLine[]) => reveal!.showLines(lines),
@@ -458,6 +588,7 @@ async function start(): Promise<void> {
   }
 
   app.on('will-quit', () => {
+    appearanceWindow.flush();
     hotkeys.clearAll();
     foreground.stop();
     overlay.destroy();
@@ -465,5 +596,6 @@ async function start(): Promise<void> {
     tiers!.destroy();
     reveal!.destroy();
     sales.destroy();
+    sessionTracker.stop();
   });
 }

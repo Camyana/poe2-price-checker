@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:" />
+    <title>Overlay appearance</title>
+    <!-- The overlays' own style sheets draw the preview; appearance.css lays out the window around it. -->
+    <link rel="stylesheet" href="../styles.css" />
+    <link rel="stylesheet" href="../tiers/tiers.css" />
+    <link rel="stylesheet" href="../reveal/reveal.css" />
+    <link rel="stylesheet" href="appearance.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div class="brand">
+        <h1>Overlay appearance</h1>
+        <p>Price check, mod tiers, screen check tags and the campaign guide. Changes show at once and are saved.</p>
+      </div>
+      <span id="saved" class="saved" aria-live="polite"></span>
+      <button id="reset" class="btn" type="button">Reset to defaults</button>
+    </header>
+    <div class="layout">
+      <aside class="controls">
+        <section class="group">
+          <h2>Theme</h2>
+          <div id="themes" class="themes" role="radiogroup" aria-label="Theme"></div>
+        </section>
+        <section class="group">
+          <h2>Item text font</h2>
+          <div id="fonts" class="fonts" role="radiogroup" aria-label="Item text font"></div>
+        </section>
+        <section class="group">
+          <h2>Size and opacity</h2>
+          <div id="sliders" class="sliders"></div>
+        </section>
+      </aside>
+      <main class="stage">
+        <div class="stage-head">
+          <span>Preview</span>
+          <span class="stage-note">Sample item. Press your price check key in game to see the real overlay.</span>
+        </div>
+        <div id="preview" class="preview"></div>
+      </main>
+    </div>
+    <script src="appearance.js"></script>
+  </body>
+</html>

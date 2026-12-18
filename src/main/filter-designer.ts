@@ -1,12 +1,14 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { openAppWindow, type AppWindow, type PageHost, windowOf } from './hosted-page';
 import { copyFile, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { catalogFromTradeStatic, type CatalogItem } from '../core/filter/catalog';
 import { filterDisplayName, filterFileName } from '../core/filter/file-names';
 import { clampVolume, isTtsClipFile } from '../core/filter/tts';
+import { uniqueBasesFromTrade, type UniqueBase } from '../core/filter/unlisted-uniques';
 import { isVoiceId, isVoiceScale, scaledFiles, voiceClipPath, type VoicePackInfo, type VoiceScale } from '../core/filter/voices';
-import type { TradeStaticGroup } from '../core/trade/types';
+import type { TradeItemGroup, TradeStaticGroup } from '../core/trade/types';
 import {
   FD_IPC,
   type AlertSoundsResult,
@@ -18,6 +20,7 @@ import {
   type SaveResult,
   type TtsClipListing,
   type TtsSettings,
+  type UniqueData,
   type VoicePackListing,
 } from '../shared/filter-designer-ipc';
 import { findGameFolder, loadAlertSounds, rememberGameFolder } from './game-sounds';
@@ -79,9 +82,13 @@ const STARTER_URL =
  * and editing happens in the renderer with src/core/filter.
  */
 export class FilterDesigner {
-  private win: BrowserWindow | null = null;
+  private win: AppWindow | null = null;
+  /** The main window its page opens in (set at startup); without one it gets a window of its own. */
+  host?: PageHost;
   /** Files already backed up this session, so a backup always holds the pre-edit file. */
   private readonly backedUp = new Set<string>();
+  /** The trade site's unique list, fetched once a session (a failed fetch is retried next time). */
+  private uniques?: Promise<UniqueBase[]>;
 
   constructor(
     private readonly loadStatic: () => Promise<TradeStaticGroup[]>,
@@ -89,6 +96,10 @@ export class FilterDesigner {
     private readonly loadMarket?: (refresh: boolean) => Promise<MarketData>,
     /** Types /reloaditemfilter in the game's chat (reloadFilterInGame in game-chat.ts). */
     private readonly reloadInGame?: (fileName: string) => Promise<ReloadInGameResult>,
+    /** The trade site's /data/items: every base type and unique, for uniques the filter has no tier for. */
+    private readonly loadItems?: () => Promise<TradeItemGroup[]>,
+    /** poe.ninja's unique prices in the trade league (designerUniquePrices in designer-market.ts). */
+    private readonly loadUniquePrices?: () => Promise<Pick<UniqueData, 'prices' | 'league'>>,
   ) {
     ipcMain.handle(FD_IPC.listFilters, () => this.list());
     ipcMain.handle(FD_IPC.readFilter, (_e, path: string) => this.read(path));
@@ -97,6 +108,7 @@ export class FilterDesigner {
     ipcMain.handle(FD_IPC.saveAs, (_e, text: string, name: string) => this.saveAs(text, name));
     ipcMain.handle(FD_IPC.renameFilter, (_e, path: string, name: string) => this.rename(path, name));
     ipcMain.handle(FD_IPC.catalog, () => this.catalog());
+    ipcMain.handle(FD_IPC.uniques, () => this.uniqueData());
     ipcMain.handle(FD_IPC.alertSounds, () => loadAlertSounds());
     ipcMain.handle(FD_IPC.locateGame, () => this.locateGame());
     ipcMain.handle(FD_IPC.ttsClips, () => this.ttsClips());
@@ -119,14 +131,14 @@ export class FilterDesigner {
     });
   }
 
-  open(): BrowserWindow {
+  open(): AppWindow {
     if (this.win && !this.win.isDestroyed()) {
       if (this.win.isMinimized()) this.win.restore();
       this.win.show();
       this.win.focus();
       return this.win;
     }
-    const win = new BrowserWindow({
+    const win = openAppWindow(this.host, 'filterDesigner', {
       width: 1360,
       height: 860,
       minWidth: 1000,
@@ -158,9 +170,9 @@ export class FilterDesigner {
     this.open();
   }
 
-  /** Whether this is the designer's window. */
+  /** Whether the designer is what this window shows (its own window, or its page in the main window). */
   owns(win: BrowserWindow): boolean {
-    return win === this.win;
+    return !!this.win && !this.win.isDestroyed() && windowOf(this.win) === win && (this.win === win || this.win.isVisible());
   }
 
   openDevTools(): void {
@@ -204,7 +216,7 @@ export class FilterDesigner {
   }
 
   private async openDialog(): Promise<LoadedFilter | null> {
-    const result = await dialog.showOpenDialog(this.win ?? undefined!, {
+    const result = await dialog.showOpenDialog(windowOf(this.win) ?? undefined!, {
       title: 'Open loot filter',
       defaultPath: gameFilterFolder(),
       filters: [{ name: 'Loot filters', extensions: ['filter'] }],
@@ -228,7 +240,7 @@ export class FilterDesigner {
   }
 
   private async saveAs(text: string, suggestedName: string): Promise<SaveResult | null> {
-    const result = await dialog.showSaveDialog(this.win ?? undefined!, {
+    const result = await dialog.showSaveDialog(windowOf(this.win) ?? undefined!, {
       title: 'Save loot filter as',
       defaultPath: join(gameFilterFolder(), suggestedName),
       filters: [{ name: 'Loot filters', extensions: ['filter'] }],
@@ -265,7 +277,7 @@ export class FilterDesigner {
   }
 
   private async locateGame(): Promise<AlertSoundsResult | null> {
-    const result = await dialog.showOpenDialog(this.win ?? undefined!, {
+    const result = await dialog.showOpenDialog(windowOf(this.win) ?? undefined!, {
       title: 'Find your Path of Exile 2 install folder',
       defaultPath: (await findGameFolder()) ?? undefined,
       properties: ['openDirectory'],
@@ -445,6 +457,23 @@ export class FilterDesigner {
       log.warn('Could not load the item list from the trade site', err);
       return [];
     }
+  }
+
+  /** Bases with uniques (unlisted-uniques.ts); empty when the trade site can't be reached. */
+  private uniqueBases(): Promise<UniqueBase[]> {
+    if (!this.loadItems) return Promise.resolve([]);
+    this.uniques ??= this.loadItems().then(uniqueBasesFromTrade);
+    return this.uniques.catch((err: unknown) => {
+      log.warn('Could not load the unique list from the trade site', err);
+      this.uniques = undefined;
+      return [];
+    });
+  }
+
+  /** Unique bases and their prices, fetched side by side; each is empty when its site can't be reached. */
+  private async uniqueData(): Promise<UniqueData> {
+    const [bases, priced] = await Promise.all([this.uniqueBases(), this.loadUniquePrices?.() ?? { prices: [] }]);
+    return { bases, ...priced };
   }
 }
 

@@ -222,9 +222,75 @@ describe('PoeNinjaMarket.catalog', () => {
     });
   });
 
+  it('keeps each item\'s 7 day trend and the currency it trades against most', async () => {
+    // Shape of a live line (Dec 18 2026): 9.77 Orbs of Alchemy per Chaos Orb.
+    const { source } = market({
+      Currency: {
+        ...CURRENCY,
+        lines: [
+          {
+            id: 'alch',
+            primaryValue: 0.005595,
+            volumePrimaryValue: 388.1,
+            maxVolumeCurrency: 'chaos',
+            maxVolumeRate: 9.77,
+            sparkline: { totalChange: -51.44, data: [0, -7.24, null, -6.22, -22.25, -30.75, -51.44] },
+          },
+          { id: 'chaos', primaryValue: 0.06125, sparkline: { data: [0] } },
+        ],
+      },
+    });
+    const catalog = await source.catalog('L');
+    expect(catalog.items.find((i) => i.id === 'alch')).toMatchObject({
+      change: -51.44,
+      trend: [0, -7.24, null, -6.22, -22.25, -30.75, -51.44],
+      pair: { currency: 'chaos', rate: 9.77 },
+    });
+    // One point is no trend.
+    expect(catalog.items.find((i) => i.id === 'chaos')?.trend).toBeUndefined();
+  });
+
   it('fails when poe.ninja is unreachable', async () => {
     const { source, setDown } = market({ Currency: CURRENCY });
     setDown(true);
     await expect(source.catalog('L')).rejects.toThrow(/poe\.ninja/);
+  });
+});
+
+describe('PoeNinjaMarket.uniquePrices', () => {
+  it('lists uncorrupted unique prices from every unique item overview', async () => {
+    const paths: string[] = [];
+    const lists: Record<string, unknown> = {
+      UniqueArmours: {
+        lines: [
+          { name: 'Nightwalker', baseType: 'Frayed Shoes', primaryValue: 0.004, listingCount: 527 },
+          { name: 'Nightwalker', baseType: 'Frayed Shoes', primaryValue: 0.5, listingCount: 3, corrupted: true },
+          { name: "Alpha's Howl", baseType: 'Runemastered Plumed Cap', primaryValue: 4, listingCount: 34 },
+          { name: 'Unpriced', baseType: 'Plumed Cap', primaryValue: 0, listingCount: 0 },
+        ],
+      },
+      UniqueWeapons: { lines: [{ name: 'Pragmatism', baseType: 'Maji Platemail', primaryValue: 49, listingCount: 12 }] },
+    };
+    const fetchImpl = (async (url: string) => {
+      const u = new URL(url);
+      paths.push(`${u.pathname} ${u.searchParams.get('type')}`);
+      const type = u.searchParams.get('type')!;
+      // poe.ninja has no list for some types (UniqueRelics answers 404).
+      if (!lists[type]) return new Response('missing', { status: 404 });
+      return new Response(JSON.stringify(lists[type]), { headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+    const source = new PoeNinjaMarket({ userAgent: 'test', fetchImpl });
+    expect(await source.uniquePrices('L')).toEqual([
+      { base: 'Maji Platemail', name: 'Pragmatism', value: 49, listings: 12 },
+      { base: 'Frayed Shoes', name: 'Nightwalker', value: 0.004, listings: 527 },
+      { base: 'Runemastered Plumed Cap', name: "Alpha's Howl", value: 4, listings: 34 },
+    ]);
+    expect(paths).toContain('/poe2/api/economy/stash/current/item/overview UniqueArmours');
+    expect(paths).toHaveLength(7);
+  });
+
+  it('fails when no unique list can be reached', async () => {
+    const fetchImpl = (async () => new Response('down', { status: 503 })) as typeof fetch;
+    await expect(new PoeNinjaMarket({ userAgent: 'test', fetchImpl }).uniquePrices('L')).rejects.toThrow(/poe.ninja/);
   });
 });

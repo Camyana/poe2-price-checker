@@ -2,6 +2,8 @@
  * App settings. Pure data + merging so it can be unit tested; reading and
  * writing the file lives in src/main/config-store.ts.
  */
+import { DEFAULT_APPEARANCE, type AppearanceSettings } from './appearance';
+
 export interface AppConfig {
   /** League id, e.g. "Standard". Empty = pick the current challenge league. */
   league: string;
@@ -34,6 +36,10 @@ export interface AppConfig {
      * on screen, Ctrl+O still opens its trade search instead.
      */
     moneyGuides: string;
+    /** Opens (or minimises) the currency exchange lookup window. */
+    currencyExchange: string;
+    /** Opens (or minimises) the dashboard: every feature, and this play session's stats. */
+    dashboard: string;
   };
   trade: {
     /** Optional. Paste your POESESSID cookie for logged-in rate limits. */
@@ -105,6 +111,14 @@ export interface AppConfig {
      */
     hideWhenUnfocused: boolean;
   };
+  /**
+   * How every overlay looks (price check, mod tiers, screen check tags,
+   * campaign guide): set in the Appearance window (tray menu). theme: a
+   * colour theme id, font: the item text font id (both listed in
+   * src/core/appearance.ts), textScale: text size (0.8 to 1.4), opacity: how
+   * solid the panels are (0.6 to 1).
+   */
+  appearance: AppearanceSettings;
   /** The sale tracker window (src/main/sales-tracker.ts). */
   sales: {
     /** The player's trade account as the trade site shows it ("Name#1234"). Empty = not set up. */
@@ -154,6 +168,10 @@ export const DEFAULT_CONFIG: AppConfig = {
     // Since 2026-12-14. Ctrl+O on the price overlay keeps opening the
     // trade search: main hands the key to the overlay while one is shown.
     moneyGuides: 'CommandOrControl+O',
+    // Since 2026-12-18. The game binds F1 (performance overlay) and F8 (screenshot) by default; F9 is free.
+    currencyExchange: 'F9',
+    // Since 2026-12-18, also free in the game's default keys.
+    dashboard: 'F10',
   },
   trade: {
     poesessid: '',
@@ -177,6 +195,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     inventoryWidthRatio: 0.6163,
     hideWhenUnfocused: true,
   },
+  appearance: { ...DEFAULT_APPEARANCE },
   sales: {
     account: '',
     overnight: true,

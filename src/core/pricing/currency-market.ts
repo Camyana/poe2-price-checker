@@ -8,6 +8,7 @@
  * The hour-by-hour chart comes from GGG's history instead (exchange-history.ts),
  * since poe.ninja only keeps one point a day.
  */
+import type { UniquePrice } from '../filter/unlisted-uniques';
 import type { ExchangeHistory } from './exchange-history';
 import type { HistoryRange, PriceHistory } from './types';
 
@@ -65,6 +66,11 @@ export interface MarketSource {
    * pages that show many items at once (the money making guides).
    */
   catalog?(league: string): Promise<MarketCatalog>;
+  /**
+   * Every unique's price (uncorrupted copies), for the loot filter
+   * designer's tiers. Rejects when no list could be fetched.
+   */
+  uniquePrices?(league: string): Promise<UniquePrice[]>;
 }
 
 /** One Currency Exchange item, as catalog() lists it. */
@@ -82,6 +88,10 @@ export interface CatalogEntry {
   volume?: number;
   /** Price change over the last week, in percent. */
   change?: number;
+  /** The last 7 days as percent change from the first day, oldest first (null: no trades). */
+  trend?: (number | null)[];
+  /** The currency it trades against most, and how many of the item one of it buys. */
+  pair?: { currency: string; rate: number };
 }
 
 export interface MarketCatalog extends MarketRates {
@@ -146,9 +156,19 @@ interface Overview {
     id: string;
     primaryValue: number;
     volumePrimaryValue?: number;
-    sparkline?: { totalChange?: number };
+    sparkline?: { totalChange?: number; data?: (number | null)[] };
+    /** The currency it trades against most, e.g. "chaos", and how many of the item one of that buys. */
+    maxVolumeCurrency?: string;
+    maxVolumeRate?: number;
   }[];
   items?: { id: string; name?: string; detailsId?: string; image?: string }[];
+}
+
+/** poe.ninja's unique item lists (an item overview, not the exchange's). */
+const UNIQUE_TYPES = ['UniqueWeapons', 'UniqueArmours', 'UniqueAccessories', 'UniqueFlasks', 'UniqueCharms', 'UniqueJewels', 'UniqueTablets'];
+
+interface ItemOverview {
+  lines: { name?: string; baseType?: string; primaryValue?: number; listingCount?: number; corrupted?: boolean }[];
 }
 
 /** One item's daily history against each currency it trades for. */
@@ -306,6 +326,9 @@ export class PoeNinjaMarket implements MarketSource {
         if (item?.image) entry.image = item.image;
         if (line.volumePrimaryValue) entry.volume = line.volumePrimaryValue;
         if (line.sparkline?.totalChange !== undefined) entry.change = line.sparkline.totalChange;
+        const trend = line.sparkline?.data;
+        if (Array.isArray(trend) && trend.length > 1) entry.trend = trend.map((p) => (typeof p === 'number' ? p : null));
+        if (line.maxVolumeCurrency && (line.maxVolumeRate ?? 0) > 0) entry.pair = { currency: line.maxVolumeCurrency, rate: line.maxVolumeRate! };
         items.push(entry);
       }
     }
@@ -316,6 +339,17 @@ export class PoeNinjaMarket implements MarketSource {
       items.push({ id: core.primary, name: item?.name ?? core.primary, type: 'Currency', value: 1, image: item?.image });
     }
     return { primary: core.primary, rates: core.rates, items };
+  }
+
+  async uniquePrices(league: string): Promise<UniquePrice[]> {
+    const lists = await Promise.all(UNIQUE_TYPES.map((type) => this.itemOverview(league, type).catch(() => undefined)));
+    if (lists.every((l) => !l)) throw new Error(`Couldn't reach ${this.name}`);
+    const prices: UniquePrice[] = [];
+    for (const line of lists.flatMap((l) => l?.lines ?? [])) {
+      if (line.corrupted || !line.name || !line.baseType || !((line.primaryValue ?? 0) > 0)) continue;
+      prices.push({ base: line.baseType, name: line.name, value: line.primaryValue!, listings: line.listingCount ?? 0 });
+    }
+    return prices;
   }
 
   /** The overview (and its type) that has the item, if any. */
@@ -346,6 +380,15 @@ export class PoeNinjaMarket implements MarketSource {
       `overview|${params}`,
       `/poe2/api/economy/exchange/current/overview?${params}`,
       (d) => !!(d as Overview)?.core && Array.isArray((d as Overview).lines),
+    );
+  }
+
+  private itemOverview(league: string, type: string): Promise<ItemOverview> {
+    const params = new URLSearchParams({ league, type });
+    return this.cached<ItemOverview>(
+      `items|${params}`,
+      `/poe2/api/economy/stash/current/item/overview?${params}`,
+      (d) => Array.isArray((d as ItemOverview)?.lines),
     );
   }
 

@@ -3,6 +3,7 @@ import { copyFileSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } fr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
+import { appPage } from './app-page';
 
 // The full editor in the simple look: the filter menu and the tier eyes.
 const root = join(__dirname, '..');
@@ -47,9 +48,8 @@ async function launch(files: [string, string][]): Promise<Page> {
   await app.evaluate(async () => {
     for (let i = 0; i < 100 && !(globalThis as any).__poe2pc; i++) await new Promise((r) => setTimeout(r, 50));
   });
-  const windowPromise = app.waitForEvent('window');
   await app.evaluate(() => (globalThis as any).__poe2pc.openFilterDesigner());
-  const page = await windowPromise;
+  const page = await appPage(app, '/filter-designer/');
   await page.setViewportSize({ width: 1360, height: 860 });
   const newest = files.at(-1)![1];
   await expect(page.locator('#file-select')).toHaveValue(new RegExp(`${newest.replace(/[.()]/g, '\\$&')}$`));

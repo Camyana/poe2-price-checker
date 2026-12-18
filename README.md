@@ -36,7 +36,7 @@ npm install
 npm start
 ```
 
-A tray icon appears. Hover an item in game and press **Ctrl+E**. (Settings saved
+A tray icon appears (click it for the dashboard). Hover an item in game and press **Ctrl+E**. (Settings saved
 before 2026-12-15 keep their own key, Ctrl+D then: change `hotkeys.priceCheck`
 to switch.) In game, Ctrl+E is also the second skill bar's E slot by default, so
 leave that slot empty or pick another key.
@@ -96,9 +96,12 @@ leave that slot empty or pick another key.
   is higher or lower than the same stat on your item (hover the arrow for
   yours); equal stats, and stats your item lacks, get no arrow.
 - **Esc** or the × button closes it.
-- Right-click the tray icon for settings, reload, dev tools, and quit.
+- Right-click the tray icon for the app's windows, a list of its hotkeys,
+  **Overlay appearance...** (theme, font, text size, opacity), sign-in and
+  quit.
 
-`npm run dev` does the same but opens the overlay's dev tools.
+`npm run dev` does the same but opens the overlay's dev tools, and adds a
+**Developer tools** submenu to the tray menu for every window.
 
 Task Manager lists it as **PoE2 Price Checker**, not Electron: the first
 `npm start` makes a renamed copy of Electron with the app's icon in
@@ -133,6 +136,56 @@ source changed since the last build. If the build fails you get an error box.
 If the app is already running, launching it again does nothing; it's in the
 tray. Run the command again after moving the folder, and
 `npm run uninstall-shortcut` removes it.
+
+### Dashboard
+
+Click the tray icon, press **F10** or pick **Dashboard** from the tray menu
+(`npm run dashboard` starts the app with it open). On the left is every
+feature in two groups. **Overlays** work over the game: price check and
+screen check (click one to see its key) and the campaign guide (click to show
+or hide it). **Apps** open inside the same window, so there is only ever one
+window up: currency exchange, loot filter designer, money making guides, My
+sales and overlay appearance. While one is open the list on the left shrinks
+to its icons; **Dashboard** at the top goes back to your session. Their
+hotkeys and tray items open them there too, and each keeps its place when you
+switch between them. Each
+tile shows game art that fits it (a Scroll of Wisdom for the price check, a
+treasure chest for the loot filter designer, a map for the campaign guide), maps
+show their waystone, and the character card shows your class or ascendancy's
+painting from the passive tree. The app ships none of this art: item pictures
+come from the trade site's item list, Atlas paintings from poe2db and class
+paintings from Path of Building's tree data on GitHub, and the drawn icons
+stand in while offline.
+
+On the right is your play session, read from the game's `Client.txt` (the
+same log the campaign guide follows):
+
+- **This session**: time since you launched the game, the zone you are in,
+  active play (time in zones, AFK left out), AFK time, maps run, average map
+  time, deaths, and how the time split between maps, hideout, towns and the
+  campaign, plus today's totals. **New session** restarts the counters without
+  restarting the game; press it again to count from the launch. With the game
+  closed it shows your last session.
+- **Character**: your level, levels gained this session and each level-up
+  with how long it took. The game writes no experience numbers to its log and
+  the website has no PoE2 experience data, so experience per hour is measured
+  between level-ups (at a level-up you have exactly the experience that level
+  starts at), over the last three levels of active play. It shows once the log
+  has two level-ups in a row for the character. From that rate the bar
+  estimates how far into the level you are and when the next one comes. Party
+  members' level-ups are in the log too: the dashboard follows the character
+  that levelled most this session. The log doesn't name the character you
+  log in with, so before your first level-up it guesses from the area levels
+  you play and says so; pick another from the list. Time on another
+  character between two level-ups counts towards that level, so when far
+  more play has passed than a level takes, the estimate waits for the next
+  level-up.
+- **Maps this session**: each map with its area level, the time inside
+  (portal trips out not counted) and deaths.
+
+In campaign zones it also says how much experience your level gets there
+(the campaign's level penalty). The dashboard reads the last 48 MB of the log
+the first time it opens, several days of play, and follows it from then on.
 
 ### Loot filter designer
 
@@ -356,6 +409,30 @@ via the RePoE export (`node scripts/build-atlas-data.mjs` rebuilds
 `src/core/farming/atlas-tree.json` after a patch); node art loads from
 poe2db's CDN.
 
+### Currency exchange
+
+Press **F9** or pick **Currency exchange** from the tray menu (`npm run
+exchange` starts the app with it open) to look up what any Currency Exchange
+item is worth: currency, omens, fragments, essences, runes, soul cores, idols,
+lineage gems and the rest of what poe.ninja lists. The search box has focus,
+so just type: shorthand works (`div`, `ex`, `c`, `gcp`), as do the start of any
+word (`alch`, `annul`, `light`), several words (`perf jew`) and initials
+(`pjo`). The best match shows at once; arrow keys move through the list,
+Escape clears the search and, with nothing to clear, minimises the window.
+
+Each item shows its price in exalted, chaos or divine orbs (**Auto** shows
+divine from 1 div up and exalted below; the orbs themselves show in another
+orb, so the Divine Orb reads in exalts), its 7-day change and sparkline, how
+much traded, how many one exalt or divine buys, and the ratio on its busiest
+market. The chart shows 7 days (poe.ninja) or 24 hours (the game's own
+hourly exchange history). **Convert** turns any amount of one item into
+another (10 Chaos Orbs in Exalted Orbs, 3 Omens of Light in divines). **Open
+on trade site** opens its bulk offers in your browser through the price
+checker's trade client, and **Copy price** copies "Name: price" for chat.
+Press the star to pin an item; **Pinned** lists them. The top bar shows the
+league and today's divine, chaos and exalt rates. Prices come from poe.ninja
+(refreshed about hourly) in the price checker's league.
+
 ### My sales
 
 Pick **My sales** from the tray menu (`npm run sales` starts the app with it
@@ -479,6 +556,16 @@ The whole screen is read first to look for a reward list; if there isn't
 one, the middle of the screen is read again for reveal options. When neither
 is found, a short message says so.
 
+Only the list itself is priced: the rows that line up on one edge and follow
+each other down the screen. The same item name somewhere else (a tooltip,
+chat, a label on the ground) is left out, and so is text inside the app's own
+windows over the game, such as the price overlay. The tags line up in one
+column at the list's edge. Each check leaves `screen-check-last.jpg` (the
+screenshot) and `screen-check-last.json` (what was read, which rows were kept
+or left out and why, where the tags went) in the settings folder, replaced by
+the next check. They stay on your PC; if tags land in the wrong place, these
+two files show why.
+
 Mod data comes from [Path of Building's PoE2 fork](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
 (MIT; item data (c) Grinding Gear Games) and is bundled as
 `src/core/mods/mod-data.json`. After a game patch, run `npm run mod-data` to
@@ -536,8 +623,17 @@ names** page) unless you add `--with-clips`.
 
 ## Settings
 
-The tray menu's **Open settings file** opens `config.json` in
-`%APPDATA%\poe2-price-checker\`. Edit it, then choose **Reload settings**.
+**Overlay appearance.** Tray menu > **Overlay appearance...** opens a window
+with a preview where you pick how every overlay looks (price check, mod
+tiers, screen check tags, campaign guide): a colour theme (Game tooltip,
+Obsidian, Midnight, Ember, Verdant, Amethyst or High contrast), the item
+text font (game-style small capitals, a book serif or a clean sans), text
+size (80% to 140%), panel opacity and the price check's size. Changes show
+on the open overlays at once and are saved.
+
+Everything else is in `config.json` in `%APPDATA%\poe2-price-checker\`:
+tray menu > **Advanced settings** > **Edit settings file** opens it; save it,
+then choose **Reload settings file**.
 
 **Signing in (optional).** Right-click the tray icon and choose **Sign in to pathofexile.com...**. GGG's own login page opens in an app window; sign in there as you would in a browser. The window closes by itself once you're in, and trade searches then go through that logged-in session, which can ease logged-out rate limits. The app never sees your password and doesn't store a token in config.json; the session lives in the app's own browser storage. Choose the same menu item again to sign out. `trade.poesessid` still works if you prefer to paste a cookie, but you don't need both.
 
@@ -561,12 +657,18 @@ The tray menu's **Open settings file** opens `config.json` in
 | `overlay.width` / `height` | `500` / `760` | Size before scaling (height only used in `cursor` mode). The Min and Max column beside a trade search's tooltip is added to this width. |
 | `overlay.scale` | `1` | Zoom for the whole overlay. Settings still on the old default, `0.85`, move to `1` (Dec 15 2026); pick another value, such as `0.9`, to keep it smaller. |
 | `overlay.inventoryWidthRatio` | `0.6163` | Inventory panel width ÷ screen height. Nudge it if the overlay overlaps the panel or leaves a gap. |
+| `appearance.theme` | `tooltip` | Colour theme for every overlay: `tooltip`, `obsidian`, `midnight`, `ember`, `verdant`, `amethyst` or `contrast`. Set it in **Overlay appearance...**. |
+| `appearance.font` | `game` | Item text font: `game` (Fontin SmallCaps if installed, else Marcellus SC), `classic` (Constantia) or `clean` (Segoe UI). |
+| `appearance.textScale` | `1` | Text size for every overlay, `0.8` to `1.4`. The price check keeps its width (use `overlay.scale` to zoom all of it). |
+| `appearance.opacity` | `0.97` | How solid the overlay panels are, `0.6` to `1`. Screen check tags stay solid. |
 | `hotkeys.guideToggle` | `CommandOrControl+Shift+G` | Shows or hides the campaign guide. |
 | `hotkeys.guideNext` / `guidePrev` | `CommandOrControl+Shift+Right` / `Left` | Steps the guide by hand. |
 | `hotkeys.tierCheck` | `F6` | Mod tier checker (copies with Ctrl+Alt+C). Avoid letter keys: the game reads them as movement or skills even with Ctrl/Alt held. Empty string turns it off. |
 | `hotkeys.revealCheck` | `F7` | Tier badges on the Well of Souls reveal screen (screen OCR). Empty string turns it off. |
 | `hotkeys.screenCheck` | `CommandOrControl+Q` | Screen check: reveal tiers or reward list prices, whichever is on screen. |
 | `hotkeys.moneyGuides` | `CommandOrControl+O` | Opens the money making guides (press again to minimise). While a price check is on screen, Ctrl+O still opens its trade search. Empty string turns it off. |
+| `hotkeys.currencyExchange` | `F9` | Opens the currency exchange lookup (press again to minimise). Empty string turns it off. |
+| `hotkeys.dashboard` | `F10` | Opens the dashboard (press again to minimise). Clicking the tray icon opens it too. Empty string turns the key off. |
 | `guide.showOnStart` | `true` | Remembers whether the guide was open last time. |
 | `guide.clientLog` | `""` | Full path to `Client.txt`. Empty looks in the usual install folders. |
 | `guide.x` / `y` | `-1` / `-1` | Guide position; `-1` is just left of the minimap. Set by moving it. |
@@ -642,6 +744,7 @@ src/
     trade/           Trade API client, rate limiter, stat/base lookups
     pricing/         Providers, query builder, summaries, PriceChecker
     guide/           Campaign route data, Client.txt line parser, step engine
+    session/         Dashboard session stats from Client.txt, experience table
     mods/            Mod table (generated), tier matching, abyss + reveal matching
     farming/         Money making guides, their trade queries and item pricing
     filter/          Loot filter parsing, editing, tiers, strictness, styles, voices

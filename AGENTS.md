@@ -31,7 +31,7 @@ Windows 10/11 and Node.js 20 or newer. Run everything from the repo root.
 | `npm install` | Installs dependencies. If Electron then fails to start, `npm rebuild electron uiohook-napi`. |
 | `npm start` | Builds to `dist/` and starts the app (tray icon). Main-process logs print to this terminal. |
 | `npm run dev` | Same, and opens the price overlay's dev tools. |
-| `npm run designer` / `guides` / `sales` | Same, with the loot filter designer, money guides or My sales window open. |
+| `npm run designer` / `guides` / `sales` / `exchange` | Same, with the loot filter designer, money guides, My sales or currency exchange window open. |
 | `npm run typecheck` | `tsc --noEmit` over `src`, `test` and `scripts`. The build does not type check. |
 | `npm test` | Vitest unit tests in `test/` (about 480 tests, under 10 seconds, offline). |
 | `npm run test:e2e` | Builds, then Playwright starts the real Electron app against a mock trade server (`e2e/`). |
@@ -57,8 +57,10 @@ must pass; there is no linter or formatter, so match the style around you.
   against fixtures and the mock server. If you must hit the live API, keep it
   to a handful of requests.
 - **Seeing a change**: quit the app (tray > Quit) and run `npm start` again;
-  it rebuilds first. Tray > **Reload settings** re-reads `config.json`
-  without a restart, and the tray menu opens dev tools for most windows.
+  it rebuilds first. Tray > **Advanced settings** > **Reload settings
+  file** re-reads `config.json` without a restart. For dev tools, start it
+  with `npm run dev`: the tray menu then has a **Developer tools** submenu
+  for each window (players never see it).
 
 ## Architecture
 
@@ -124,20 +126,30 @@ one shared `RateLimiter` (`core/trade/rate-limiter.ts`), created once in
 | Reload in game (designer button: types `/reloaditemfilter` in chat) | `game-chat.ts` (+ `assets/focus-game.ps1`), `game-keys.ts` | `game-chat.ts`, `game-keys.ts` (chat key, picked filter) | `renderer/filter-designer/` | `test/game-chat.test.ts`, `game-keys.test.ts` |
 | Campaign guide (Ctrl+Shift+G) | `campaign-guide.ts`, `client-log.ts`, `log-tailer.ts` | `guide/campaign.ts` (route), `guide/engine.ts`, `guide/log-parser.ts` | `renderer/guide/` | `test/guide.test.ts`, `e2e/guide.spec.ts` |
 | Money making guides (Ctrl+O) | `money-guides.ts` | `farming/` (`guides.ts` is the content) | `renderer/money-guides/` | `test/farming.test.ts` |
+| Currency exchange lookup (F9) | `currency-exchange.ts` | `pricing/exchange-lookup.ts` (search, units, converter), `pricing/currency-market.ts` (`catalog`, `history`) | `renderer/currency-exchange/` (`chart.ts` draws the chart) | `test/exchange-lookup.test.ts`, `e2e/currency-exchange.spec.ts` |
+| Dashboard: the main window, feature tiles and play session stats (F10, tray icon click); the apps open as pages in it | `dashboard.ts`, `hosted-page.ts`, `session-tracker.ts` (reads `Client.txt` via `log-tailer.ts`) | `dashboard.ts` (tiles), `session/` (log lines, sessions, experience table) | `renderer/dashboard/` | `test/session.test.ts`, `e2e/dashboard.spec.ts` |
 | My sales (tray menu) | `sales-tracker.ts` | `sales/` | `renderer/sales/` | `test/sales.test.ts` |
 | Settings | `config-store.ts` | `config.ts` | (none: `config.json`) | `mergeConfig` in `test/query-builder.test.ts`, `bounds.test.ts` |
 | Tray menu, hotkey wiring, sign-in | `index.ts`, `hotkeys.ts`, `poe-account.ts` | `copy-keys.ts` | | `test/copy-keys.test.ts` |
 | Overlays hide when the game is not in front | `overlay-gate.ts`, `foreground-watcher.ts` (+ `assets/foreground.ps1`) | `game-focus.ts` | | `test/game-focus.test.ts`, `e2e/overlay-focus.spec.ts` |
 | Game key bindings (Alt pins tooltips?) | `game-keys.ts` | `game-keys.ts` | | `test/game-keys.test.ts` |
 | Auto-update | `updater.ts` | `update-status.ts` | | `test/update-status.test.ts` |
+| Overlay appearance: theme, font, text size, opacity (tray menu) | `appearance.ts` (`OverlayAppearance` styles the overlays, `AppearanceWindow`) | `appearance.ts` (themes, fonts, CSS variables), `hotkey-menu.ts` (tray Hotkeys list) | `renderer/appearance/` | `test/appearance.test.ts`, `e2e/appearance.spec.ts` |
 
 Main-process paths are under `src/main/`, core paths under `src/core/`.
 
-The screen check reads a reward list in two steps. `findRewardRows` keeps
+The screen check reads a reward list in two steps. `findRewardList` matches
 OCR lines that name a Currency Exchange item, a pile of one ("Verisium
 Pile") or, with the trade site's gem list (`BaseTypeIndex.gemFor`), a
-Runeshape gem row ("Skill Level 20: Conductive Runes"); lines lined up with
-two or more of those are rows too. `priceRewardRows` prices the exchange rows
+Runeshape gem row ("Skill Level 20: Conductive Runes"). The whole screen is
+read, so only the largest group of matches lined up on one edge and
+following each other down the screen is the list; the other matches
+(tooltips, chat, ground labels) come back in `dropped` with the reason, and
+lines lined up with the list are rows too. A row's box covers only its count
+and item name (OCR word boxes, `nameBox`), and the tags start at
+`rewardColumnX`, the list's edge, not its widest row. `reveal-overlay.ts`
+leaves out text inside the app's own windows over the game
+(`splitLinesByRects`) before matching. `priceRewardRows` prices the exchange rows
 at once and marks gem rows pending; `RewardTradePrices.priceGems` then runs
 one trade search per gem (cached 30 minutes), waiting for rate limit room
 so price checks never queue behind it, and `reveal-overlay.ts` redraws the
@@ -204,10 +216,16 @@ Validate everything that comes from a renderer in main (see how
 `IPC.openExternal` in `main/index.ts` only opens pathofexile.com URLs).
 
 **Add a window.** Copy the smallest existing one: `main/money-guides.ts` for
-an ordinary desktop window, `main/tier-checker.ts` for an overlay. Add its
-`shared/`, `preload/` and `renderer/<name>/` files, then its two esbuild
-entries and the `index.html`/CSS copies in `scripts/build.mjs`. Create it in
-`start()` in `main/index.ts` and give it a tray menu entry. Keep
+an app, `main/tier-checker.ts` for an overlay. Apps are pages inside the main
+(dashboard) window, not windows of their own: open one with
+`openAppWindow(this.host, '<pageId>', options)` (`main/hosted-page.ts`), add
+its id to `PageId` in `core/dashboard.ts`, and set its `host` to the dashboard
+in `main/index.ts`. Add its `shared/`, `preload/` and `renderer/<name>/`
+files, then its two esbuild entries and the `index.html`/CSS copies in
+`scripts/build.mjs`. Create it in `start()` in `main/index.ts` and give it a
+tray menu entry and a dashboard tile (`featureTiles` in `core/dashboard.ts`,
+opened through `launchers` in `main/index.ts`). e2e tests find an app's page
+with `appPage(app, '/<name>/')` (`e2e/app-page.ts`). Keep
 `contextIsolation: true`, `sandbox: true` and `nodeIntegration: false`, and a
 Content-Security-Policy meta tag in its `index.html` (list any image hosts
 you load from there).
@@ -221,7 +239,15 @@ you load from there).
   inactive, and click-through ones are created with `focusable: false`
   (`overlay-window.ts` lends the price overlay the keyboard only while a
   number field is in use);
-- take Escape only while open (see `syncCloseKey` in `main/index.ts`).
+- take Escape only while open (see `syncCloseKey` in `main/index.ts`);
+- take colours and sizes from the CSS variables in `renderer/styles.css`:
+  `var(--edge)`, `var(--accent)` and the like rather than a hex colour, and
+  `calc(13px * var(--text-scale))` rather than `13px`, so the Appearance
+  window's themes and text size reach them. Main adds the chosen theme to
+  each overlay page as an `html:root` block (`OverlayAppearance` in
+  `main/appearance.ts`); a new overlay page must match `isOverlayPage` in
+  `core/appearance.ts`, and a new variable a theme sets must be declared in
+  `styles.css` (`test/appearance.test.ts` checks that).
 
 **Change the campaign route.** Edit `src/core/guide/campaign.ts`. Zone names
 must match the game's spelling, because the guide follows `Client.txt`; give
@@ -282,6 +308,11 @@ edit them by hand, re-run the script:
 - When a price check finds nothing, `check-log.json` in the settings folder
   holds the copied item text and every trade request and answer of the last
   40 checks (`src/main/check-log.ts`). Read it before guessing.
+- When screen check tags land in the wrong place, `screen-check-last.jpg`
+  and `screen-check-last.json` in the settings folder hold the last check's
+  screenshot and every OCR read, the rows kept and left out (with the
+  reason), the tag column and what was shown (`saveCheck` in
+  `src/main/reveal-overlay.ts`). Each check overwrites them.
 
 ## Environment variables
 

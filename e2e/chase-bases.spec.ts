@@ -3,6 +3,7 @@ import { copyFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
+import { appPage } from './app-page';
 
 // "Chase bases": pick gear bases to stand out, on the Build page and on Simple mode's Class page.
 const root = join(__dirname, '..');
@@ -32,9 +33,8 @@ async function launch(mode: 'simple' | 'advanced'): Promise<Page> {
   await app.evaluate(async () => {
     for (let i = 0; i < 100 && !(globalThis as any).__poe2pc; i++) await new Promise((r) => setTimeout(r, 50));
   });
-  const windowPromise = app.waitForEvent('window');
   await app.evaluate(() => (globalThis as any).__poe2pc.openFilterDesigner());
-  const page = await windowPromise;
+  const page = await appPage(app, '/filter-designer/');
   await page.setViewportSize({ width: 1360, height: 980 });
   return page;
 }

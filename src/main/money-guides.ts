@@ -1,4 +1,5 @@
-import { BrowserWindow, ipcMain, shell } from 'electron';
+import { ipcMain, shell } from 'electron';
+import { openAppWindow, type AppWindow, type PageHost } from './hosted-page';
 import { join } from 'node:path';
 import {
   exchangeQuery,
@@ -27,7 +28,9 @@ const SOURCE_URLS = new Set(GUIDES.flatMap((g) => g.sources.map((s) => s.url)));
  * share its rate limiter.
  */
 export class MoneyGuides {
-  private win: BrowserWindow | null = null;
+  private win: AppWindow | null = null;
+  /** The main window its page opens in (set at startup); without one it gets a window of its own. */
+  host?: PageHost;
   private data?: MoneyGuidesData;
 
   constructor(
@@ -43,14 +46,14 @@ export class MoneyGuides {
     ipcMain.handle(MONEY_IPC.openFilterDesigner, () => this.openFilterDesigner());
   }
 
-  open(): BrowserWindow {
+  open(): AppWindow {
     if (this.win && !this.win.isDestroyed()) {
       if (this.win.isMinimized()) this.win.restore();
       this.win.show();
       this.win.focus();
       return this.win;
     }
-    const win = new BrowserWindow({
+    const win = openAppWindow(this.host, 'moneyGuides', {
       width: 1320,
       height: 900,
       minWidth: 980,

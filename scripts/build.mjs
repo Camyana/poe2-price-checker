@@ -10,7 +10,10 @@ await mkdir('dist/renderer/guide', { recursive: true });
 await mkdir('dist/renderer/tiers', { recursive: true });
 await mkdir('dist/renderer/reveal', { recursive: true });
 await mkdir('dist/renderer/money-guides', { recursive: true });
+await mkdir('dist/renderer/currency-exchange', { recursive: true });
 await mkdir('dist/renderer/sales', { recursive: true });
+await mkdir('dist/renderer/appearance', { recursive: true });
+await mkdir('dist/renderer/dashboard', { recursive: true });
 
 await Promise.all([
   build({
@@ -107,6 +110,21 @@ await Promise.all([
   }),
   build({
     ...common,
+    entryPoints: ['src/preload/currency-exchange.ts'],
+    outfile: 'dist/preload/currency-exchange.js',
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron'],
+  }),
+  build({
+    ...common,
+    entryPoints: ['src/renderer/currency-exchange/exchange.ts'],
+    outfile: 'dist/renderer/currency-exchange/exchange.js',
+    platform: 'browser',
+    format: 'iife',
+  }),
+  build({
+    ...common,
     entryPoints: ['src/preload/sales.ts'],
     outfile: 'dist/preload/sales.js',
     platform: 'node',
@@ -117,6 +135,36 @@ await Promise.all([
     ...common,
     entryPoints: ['src/renderer/sales/sales.ts'],
     outfile: 'dist/renderer/sales/sales.js',
+    platform: 'browser',
+    format: 'iife',
+  }),
+  build({
+    ...common,
+    entryPoints: ['src/preload/appearance.ts'],
+    outfile: 'dist/preload/appearance.js',
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron'],
+  }),
+  build({
+    ...common,
+    entryPoints: ['src/renderer/appearance/appearance.ts'],
+    outfile: 'dist/renderer/appearance/appearance.js',
+    platform: 'browser',
+    format: 'iife',
+  }),
+  build({
+    ...common,
+    entryPoints: ['src/preload/dashboard.ts'],
+    outfile: 'dist/preload/dashboard.js',
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron'],
+  }),
+  build({
+    ...common,
+    entryPoints: ['src/renderer/dashboard/dashboard.ts'],
+    outfile: 'dist/renderer/dashboard/dashboard.js',
     platform: 'browser',
     format: 'iife',
   }),
@@ -145,5 +193,11 @@ await cp('src/renderer/reveal/index.html', 'dist/renderer/reveal/index.html');
 await cp('src/renderer/reveal/reveal.css', 'dist/renderer/reveal/reveal.css');
 await cp('src/renderer/money-guides/index.html', 'dist/renderer/money-guides/index.html');
 await cp('src/renderer/money-guides/guides.css', 'dist/renderer/money-guides/guides.css');
+await cp('src/renderer/currency-exchange/index.html', 'dist/renderer/currency-exchange/index.html');
+await cp('src/renderer/currency-exchange/exchange.css', 'dist/renderer/currency-exchange/exchange.css');
 await cp('src/renderer/sales/index.html', 'dist/renderer/sales/index.html');
 await cp('src/renderer/sales/sales.css', 'dist/renderer/sales/sales.css');
+await cp('src/renderer/appearance/index.html', 'dist/renderer/appearance/index.html');
+await cp('src/renderer/appearance/appearance.css', 'dist/renderer/appearance/appearance.css');
+await cp('src/renderer/dashboard/index.html', 'dist/renderer/dashboard/index.html');
+await cp('src/renderer/dashboard/dashboard.css', 'dist/renderer/dashboard/dashboard.css');

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
 import { startNinja } from './mock-ninja';
+import { appPage } from './app-page';
 
 const root = join(__dirname, '..');
 /** Set POE2PC_DESIGNER_FIXTURE to a real filter to screenshot the Currency tab with it. */
@@ -46,9 +47,8 @@ test.afterEach(async () => {
 });
 
 async function openCurrencyTab(): Promise<Page> {
-  const windowPromise = app.waitForEvent('window');
   await app.evaluate(() => (globalThis as any).__poe2pc.openFilterDesigner());
-  const page = await windowPromise;
+  const page = await appPage(app, '/filter-designer/');
   await page.setViewportSize({ width: 1360, height: 860 });
   await expect(page.locator('#file-select')).toHaveValue(/My filter\.filter$/);
   await page.locator('#currency-view').click();

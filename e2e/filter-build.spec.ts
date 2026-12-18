@@ -3,6 +3,7 @@ import { copyFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
+import { appPage } from './app-page';
 
 // The designer's "Build & strictness" page: class, gear and the strictness slider.
 const root = join(__dirname, '..');
@@ -41,9 +42,8 @@ test.afterEach(async () => {
 });
 
 async function openBuildPage(): Promise<Page> {
-  const windowPromise = app.waitForEvent('window');
   await app.evaluate(() => (globalThis as any).__poe2pc.openFilterDesigner());
-  const page = await windowPromise;
+  const page = await appPage(app, '/filter-designer/');
   await page.setViewportSize({ width: 1360, height: 980 });
   await expect(page.locator('#file-select')).toHaveValue(/My filter\.filter$/);
   await page.locator('#build-view').click();

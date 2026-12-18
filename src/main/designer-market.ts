@@ -1,6 +1,6 @@
 import { convert } from '../core/pricing/currency-market';
 import type { PricingContext } from '../core/pricing/types';
-import type { MarketData } from '../shared/filter-designer-ipc';
+import type { MarketData, UniqueData } from '../shared/filter-designer-ipc';
 import { log } from './logger';
 
 /** How long a price list is reused before poe.ninja is asked again. */
@@ -51,6 +51,26 @@ export function designerMarket(context: () => Promise<PricingContext>): (refresh
       log.warn('Currency tab: prices unavailable', err);
       const why = `Couldn't load prices from ${market.name} (${message(err)}).`;
       return last ? { ...last, warning: `${why} Showing the last prices.` } : { items: [], source: market.name, league: ctx.league, warning: why };
+    }
+  };
+}
+
+/**
+ * poe.ninja's unique prices in the price checker's league, for tiering
+ * uniques a filter has no tier for. Never rejects: without prices the
+ * designer still places them (unlisted-uniques.ts).
+ */
+export function designerUniquePrices(context: () => Promise<PricingContext>): () => Promise<Pick<UniqueData, 'prices' | 'league'>> {
+  return async () => {
+    let league: string | undefined;
+    try {
+      const ctx = await context();
+      league = ctx.league;
+      if (!ctx.market?.uniquePrices) return { prices: [], league };
+      return { prices: await ctx.market.uniquePrices(league), league };
+    } catch (err) {
+      log.warn('Loot filter designer: no unique prices', err);
+      return { prices: [], ...(league ? { league } : {}) };
     }
   };
 }

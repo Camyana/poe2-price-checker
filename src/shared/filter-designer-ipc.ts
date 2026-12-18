@@ -4,6 +4,7 @@
  * A new call touches all four files ("Add an IPC call" in AGENTS.md).
  */
 import type { CatalogItem } from '../core/filter/catalog';
+import type { UniqueBase, UniquePrice } from '../core/filter/unlisted-uniques';
 import type { VoicePackInfo, VoiceScale } from '../core/filter/voices';
 
 /** IPC channels of the loot filter designer window (all invoke/handle). */
@@ -15,6 +16,7 @@ export const FD_IPC = {
   saveAs: 'filter-designer:save-as',
   renameFilter: 'filter-designer:rename',
   catalog: 'filter-designer:catalog',
+  uniques: 'filter-designer:uniques',
   openFolder: 'filter-designer:open-folder',
   alertSounds: 'filter-designer:alert-sounds',
   locateGame: 'filter-designer:locate-game',
@@ -148,6 +150,15 @@ export interface MarketItem {
 }
 
 /** Currency Exchange prices for the Currency tab. */
+/** What the designer needs to tier uniques a filter doesn't name (unlisted-uniques.ts). */
+export interface UniqueData {
+  /** Every base type with a unique, from the trade site (empty when it can't be reached). */
+  bases: UniqueBase[];
+  /** poe.ninja's unique prices in the trade league (empty when it can't be reached). */
+  prices: UniquePrice[];
+  league?: string;
+}
+
 export interface MarketData {
   items: MarketItem[];
   /** Where the prices come from, e.g. "poe.ninja". */
@@ -170,6 +181,8 @@ export interface FilterDesignerBridge {
   /** Renames a filter file in its folder (its .bak goes along); `name` is what the player typed. */
   renameFilter(path: string, name: string): Promise<{ name: string; path: string }>;
   catalog(): Promise<CatalogItem[]>;
+  /** Unique bases and prices, for uniques the filter has no tier for. */
+  uniques(): Promise<UniqueData>;
   openFolder(): Promise<void>;
   /** Loads the 16 alert sounds from the PoE2 install (cached after the first time). */
   alertSounds(): Promise<AlertSoundsResult>;

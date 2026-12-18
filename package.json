@@ -13,6 +13,8 @@
     "designer": "npm run build && node scripts/electron-dev.mjs . --filter-designer",
     "guides": "npm run build && node scripts/electron-dev.mjs . --money-guides",
     "sales": "npm run build && node scripts/electron-dev.mjs . --sales",
+    "exchange": "npm run build && node scripts/electron-dev.mjs . --currency-exchange",
+    "dashboard": "npm run build && node scripts/electron-dev.mjs . --dashboard",
     "mod-data": "node scripts/build-mod-data.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

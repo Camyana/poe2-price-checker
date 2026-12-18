@@ -43,6 +43,25 @@
   --unique: #d9894a;
   --gem: #2fc0b5;
   --currency: #c9b98f;
+  /*
+   * Surfaces and frames. A theme from the Appearance window
+   * (src/core/appearance.ts) overrides any of these variables, the ones
+   * above included; main adds it to each overlay as an html:root block.
+   */
+  --edge: #2c2720;
+  --edge-soft: #27231d;
+  --tooltip-edge: #2e2920;
+  --control-edge: #3a342a;
+  --bar-1: #1b1915;
+  --bar-2: #13110e;
+  --title-text: #cfc8ba;
+  --soft-text: #d9d3c6;
+  --button-1: #221d15;
+  --button-2: #13100c;
+  --button-hover-1: #2b2419;
+  --button-hover-2: #16120d;
+  /* Text size from the Appearance window: every font-size is multiplied by it. */
+  --text-scale: 1;
   --serif: 'Item Lines', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
   /*
    * Item lines: a small caps face (lowercase letters drawn as small capitals).
@@ -60,7 +79,7 @@
   --side-gap: 6px;
   --side-total: calc(var(--side) + var(--side-gap));
   font-family: var(--sans);
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
   color: var(--text);
   /*
    * Small caps faces (Fontin SmallCaps, Marcellus SC) draw their own small
@@ -103,7 +122,7 @@ html, body {
   display: flex;
   flex-direction: column;
   background: var(--bg);
-  border: 1px solid #2c2720;
+  border: 1px solid var(--edge);
   border-radius: 4px;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6);
   overflow: hidden;
@@ -133,7 +152,7 @@ html, body {
   right: var(--side-total);
   background: var(--bg);
   border-radius: 4px;
-  box-shadow: inset 0 0 0 1px #2c2720, inset 0 0 0 2px rgba(0, 0, 0, 0.6);
+  box-shadow: inset 0 0 0 1px var(--edge), inset 0 0 0 2px rgba(0, 0, 0, 0.6);
   pointer-events: none;
 }
 .panel.with-side .titlebar { margin-right: var(--side-total); border-radius: 3px 3px 0 0; }
@@ -150,14 +169,14 @@ html, body {
   gap: 7px;
   height: 30px;
   padding: 0 6px 0 10px;
-  background: linear-gradient(180deg, #1b1915, #13110e);
-  border-bottom: 1px solid #2c2720;
+  background: linear-gradient(180deg, var(--bar-1), var(--bar-2));
+  border-bottom: 1px solid var(--edge);
   color: var(--label);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   -webkit-app-region: drag;
 }
 .app-mark { flex: none; color: var(--accent); }
-.app-title { color: #cfc8ba; white-space: nowrap; }
+.app-title { color: var(--title-text); white-space: nowrap; }
 .league {
   min-width: 0;
   color: var(--gold-1);
@@ -249,8 +268,8 @@ html, body {
   overflow-wrap: anywhere;
   text-shadow: 0 1px 3px #000;
 }
-.item-name { font-size: 20px; font-weight: 700; }
-.item-base { font-size: 18px; font-weight: 700; }
+.item-name { font-size: calc(20px * var(--text-scale)); font-weight: 700; }
+.item-base { font-size: calc(18px * var(--text-scale)); font-weight: 700; }
 .banner .item-base { color: inherit; }
 .banner.rarity-Normal .item-base, .banner.rarity-Normal .item-name { color: var(--normal); }
 .banner.rarity-Magic .item-base { color: var(--magic); }
@@ -280,7 +299,7 @@ html, body {
 
 .card {
   background: var(--bg-raised);
-  border: 1px solid #27231d;
+  border: 1px solid var(--edge-soft);
   border-radius: 3px;
 }
 
@@ -289,7 +308,7 @@ html, body {
 /* Hangs off the banner above it, as one tooltip. */
 .tooltip {
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.25));
-  border-color: #2e2920;
+  border-color: var(--tooltip-edge);
   border-top: none;
   margin: 0 1px;
 }
@@ -323,7 +342,7 @@ html, body {
   left: 0;
   right: var(--card-end);
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.25));
-  border: 1px solid #2e2920;
+  border: 1px solid var(--tooltip-edge);
   border-top: none;
   border-radius: 0 0 3px 3px;
 }
@@ -332,7 +351,7 @@ html, body {
   width: var(--side);
   background: var(--bg);
   border-radius: 3px;
-  box-shadow: inset 0 0 0 1px #2c2720, inset 0 0 0 2px rgba(0, 0, 0, 0.6);
+  box-shadow: inset 0 0 0 1px var(--edge), inset 0 0 0 2px rgba(0, 0, 0, 0.6);
 }
 .tooltip.sided .tt-body { padding: 6px 0; }
 .tooltip.sided .tt-line { grid-template-columns: 34px minmax(0, 1fr) 34px calc(var(--card-end) - var(--side)) var(--side); }
@@ -352,7 +371,7 @@ html, body {
   top: -1px;
   padding-left: 6px;
   color: var(--label);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -372,7 +391,7 @@ html, body {
 }
 .tt-gutter {
   padding-left: 6px;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale));
   font-weight: 700;
   letter-spacing: 0.03em;
   font-variant-numeric: tabular-nums;
@@ -428,7 +447,7 @@ html, body {
   font-variant: small-caps;
   font-variant-numeric: lining-nums tabular-nums;
   /* As large as the game's own tooltip text beside it, and crisp: no spacing or shadow added. */
-  font-size: 18px;
+  font-size: calc(18px * var(--text-scale));
   line-height: 1.25;
   color: var(--mod);
   padding: 1px 0;
@@ -446,8 +465,8 @@ html, body {
 .tt-value.v-aug { color: var(--magic); }
 
 .tone-prop { color: var(--label); }
-.tone-total { color: #d9d3c6; }
-.tone-total .tt-label { color: #d9d3c6; }
+.tone-total { color: var(--soft-text); }
+.tone-total .tt-label { color: var(--soft-text); }
 .tone-enchant { color: #c9d6ff; }
 .tone-rune { color: #a9c1ea; }
 .tone-fractured { color: #c5ad6e; }
@@ -456,7 +475,7 @@ html, body {
 .tone-unsearchable { color: var(--mod); opacity: 0.45; }
 .tone-unsearchable .tt-chip { text-decoration: line-through rgba(255, 255, 255, 0.3); }
 .tone-corrupted { color: var(--corrupted); }
-.tone-flag { color: #d9d3c6; }
+.tone-flag { color: var(--soft-text); }
 
 .tt-tag {
   display: inline-block;
@@ -464,7 +483,7 @@ html, body {
   padding: 0 4px;
   font-family: var(--sans);
   font-variant: normal;
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--text-scale));
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -503,7 +522,7 @@ html, body {
   height: 76px;
   padding: 4px;
   background: radial-gradient(ellipse at 50% 60%, rgba(217, 137, 74, 0.07), rgba(0, 0, 0, 0.45) 70%);
-  border: 1px solid #3a342a;
+  border: 1px solid var(--control-edge);
   border-radius: 2px;
   color: var(--unique);
   font-family: var(--serif);
@@ -524,19 +543,19 @@ html, body {
   background-color: rgba(217, 137, 74, 0.16);
   box-shadow: inset 0 0 0 1px var(--unique), 0 0 9px rgba(217, 137, 74, 0.35);
 }
-.unique-initials { font-size: 16px; opacity: 0.55; }
-.unique-any { font-size: 15px; color: #d9d3c6; }
+.unique-initials { font-size: calc(16px * var(--text-scale)); opacity: 0.55; }
+.unique-any { font-size: calc(15px * var(--text-scale)); color: var(--soft-text); }
 .unique-tile.on .unique-any { color: var(--unique); }
 .unique-caption {
   min-height: 20px;
   margin-top: 4px;
   font-family: var(--serif);
   font-variant: small-caps;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale));
   line-height: 20px;
   color: var(--label);
 }
-.unique-caption.named { color: var(--unique); font-size: 15px; }
+.unique-caption.named { color: var(--unique); font-size: calc(15px * var(--text-scale)); }
 
 /* Pseudo totals that are off fold away until "Show N more totals". */
 .tt-totals:not(.open) .tt-line:not(.on) { display: none; }
@@ -551,7 +570,7 @@ html, body {
   border: none;
   color: var(--muted);
   font: inherit;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale));
   cursor: pointer;
 }
 .tt-more:hover { color: var(--text); }
@@ -582,7 +601,7 @@ html, body {
   align-items: center;
   gap: 8px;
   color: #d8d2c5;
-  font-size: 15.5px;
+  font-size: calc(15.5px * var(--text-scale));
   cursor: pointer;
 }
 .profile input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
@@ -605,7 +624,7 @@ html, body {
   width: 46px;
   height: 25px;
   background: rgba(0, 0, 0, 0.55);
-  border: 1px solid #3a342a;
+  border: 1px solid var(--control-edge);
   border-radius: 2px;
   padding: 0 4px;
 }
@@ -618,7 +637,7 @@ html, body {
   outline: none;
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale));
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -627,7 +646,7 @@ html, body {
 }
 .field input::-webkit-outer-spin-button,
 .field input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.field input::placeholder { color: rgba(255, 255, 255, 0.32); font-size: 11px; font-weight: 400; text-align: center; }
+.field input::placeholder { color: rgba(255, 255, 255, 0.32); font-size: calc(11px * var(--text-scale)); font-weight: 400; text-align: center; }
 
 /* ---------- Prices: amount and currency art ---------- */
 
@@ -640,7 +659,7 @@ html, body {
 .estimate { text-align: center; padding: 6px 12px 10px; background: rgba(255, 255, 255, 0.03); }
 .est-head {
   color: var(--text);
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
   font-weight: 600;
   padding: 2px 4px;
 }
@@ -648,12 +667,12 @@ html, body {
 .est-pair { display: grid; grid-template-columns: 1fr 1fr; margin: 3px 0 2px; }
 .est-fig { display: flex; flex-direction: column; align-items: center; gap: 1px; cursor: help; }
 .est-fig + .est-fig { border-left: 1px solid var(--line); }
-.est-big { display: inline-flex; align-items: center; gap: 5px; font-size: 24px; font-weight: 700; line-height: 1.25; }
+.est-big { display: inline-flex; align-items: center; gap: 5px; font-size: calc(24px * var(--text-scale)); font-weight: 700; line-height: 1.25; }
 .est-big .cur-icon { width: 24px; height: 24px; }
 .est-fig.cheapest .est-big { color: var(--accent-strong); }
 .est-none { color: var(--muted); font-weight: 600; flex-direction: column; gap: 0; }
-.est-none small { font-size: 11.5px; font-weight: 400; line-height: 1.1; }
-.est-sub { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; color: var(--muted); font-size: 13.5px; margin-top: 2px; }
+.est-none small { font-size: calc(11.5px * var(--text-scale)); font-weight: 400; line-height: 1.1; }
+.est-sub { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; color: var(--muted); font-size: calc(13.5px * var(--text-scale)); margin-top: 2px; }
 .est-sub .price-range { color: var(--text); }
 .est-sub .cur-icon { width: 15px; height: 15px; }
 .est-rel { cursor: help; }
@@ -666,13 +685,13 @@ html, body {
 .rel-very-low { color: var(--rel-very-low); }
 .est-yours .price { color: #8fc3ea; }
 .est-empty { color: var(--muted); padding: 6px 0 2px; }
-.est-label { color: var(--label); font-size: 13px; }
+.est-label { color: var(--label); font-size: calc(13px * var(--text-scale)); }
 
 /* The price of each listing found, cheapest first. */
 .spread { width: 100%; height: 40px; display: block; }
 .spread rect { fill: var(--accent); opacity: 0.45; }
 .spread rect.cheapest { opacity: 1; }
-.spread line { stroke: rgba(217, 167, 74, 0.35); stroke-width: 1; }
+.spread line { stroke: color-mix(in srgb, var(--accent) 35%, transparent); stroke-width: 1; }
 
 /* ---------- Weigh stats: which of a unique's rolls raise its price ---------- */
 
@@ -683,20 +702,20 @@ html, body {
   min-height: 34px;
   padding: 5px 10px 7px;
   border-top: 1px solid var(--line);
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale));
 }
 .button.weigh {
   width: auto;
   flex: none;
   gap: 6px;
   padding: 3px 10px;
-  background: linear-gradient(180deg, #1e1a14, #110e0a);
+  background: linear-gradient(180deg, var(--button-1), var(--button-2));
   border: 1px solid var(--frame);
   border-radius: 2px;
   color: #e6dcc6;
   font-family: var(--serif);
   font-variant: small-caps;
-  font-size: 14.5px;
+  font-size: calc(14.5px * var(--text-scale));
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -705,11 +724,11 @@ html, body {
 .button.weigh:disabled .scale-icon { animation: weigh-tip 1.2s ease-in-out infinite alternate; }
 .button.weigh.use { margin-left: auto; border-color: var(--gold-2); color: var(--gold-1); }
 .weigh-again { margin-left: 0; flex: none; }
-.weigh-note { color: var(--label); font-size: 13.5px; }
+.weigh-note { color: var(--label); font-size: calc(13.5px * var(--text-scale)); }
 .weigh-note.warn { color: var(--warning); }
 .weigh-base { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--label); }
 .weigh-base .price { color: var(--text); font-weight: 700; }
-.weigh-count { color: var(--muted); font-size: 13px; }
+.weigh-count { color: var(--muted); font-size: calc(13px * var(--text-scale)); }
 @keyframes weigh-tip {
   from { transform: rotate(-12deg); }
   to { transform: rotate(12deg); }
@@ -723,7 +742,7 @@ html, body {
   padding: 0 5px;
   font-family: var(--sans);
   font-variant: normal;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--text-scale));
   font-weight: 700;
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
@@ -735,7 +754,7 @@ html, body {
 .tt-weight.w-some { color: var(--gold-1); border-color: rgba(233, 199, 121, 0.55); }
 .tt-weight.w-none { color: var(--muted); border-color: var(--line-strong); }
 .tt-weight.w-unlisted { color: var(--roll); border-color: rgba(185, 139, 232, 0.5); }
-.tt-weight.w-failed { color: var(--warning); border-color: rgba(241, 199, 107, 0.5); }
+.tt-weight.w-failed { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 50%, transparent); }
 .tt-weight.w-running { color: var(--label); border-color: var(--line-strong); animation: weigh-pulse 0.9s ease-in-out infinite alternate; }
 .tt-weight.w-thin { border-style: dashed; }
 .tt-weight.w-drives.w-thin { border-color: var(--accent-ink); }
@@ -760,14 +779,14 @@ html, body {
 .button.search {
   width: auto;
   margin: 0 1px;
-  background: linear-gradient(180deg, #221d15, #13100c);
+  background: linear-gradient(180deg, var(--button-1), var(--button-2));
   border: 1px solid var(--frame);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 220, 160, 0.06);
   border-radius: 2px;
   color: #efe6d2;
   font-family: var(--serif);
   font-variant: small-caps;
-  font-size: 16px;
+  font-size: calc(16px * var(--text-scale));
   font-weight: 700;
   letter-spacing: 0.06em;
 }
@@ -785,11 +804,11 @@ html, body {
 }
 .button.search::before { left: -5px; }
 .button.search::after { right: -5px; }
-.button.search:hover { border-color: var(--frame-hi); color: #fff7e4; background: linear-gradient(180deg, #2b2419, #16120d); }
+.button.search:hover { border-color: var(--frame-hi); color: #fff7e4; background: linear-gradient(180deg, var(--button-hover-1), var(--button-hover-2)); }
 kbd {
   font-family: var(--sans);
   font-variant: normal;
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   font-weight: 600;
   letter-spacing: 0;
   padding: 1px 5px;
@@ -808,7 +827,7 @@ kbd {
   grid-template-columns: 56px 1fr 56px;
   align-items: center;
   margin-bottom: 7px;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale));
   color: var(--muted);
 }
 .results-count { font-variant-numeric: tabular-nums; }
@@ -819,42 +838,42 @@ kbd {
 .results-head .refresh { justify-self: end; margin-left: 0; }
 
 .results-options { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
-.segmented { display: flex; border: 1px solid #3a342a; border-radius: 2px; overflow: hidden; background: rgba(0, 0, 0, 0.35); }
+.segmented { display: flex; border: 1px solid var(--control-edge); border-radius: 2px; overflow: hidden; background: rgba(0, 0, 0, 0.35); }
 .seg {
   font: inherit;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale));
   padding: 4px 10px;
   background: transparent;
   border: none;
   color: var(--muted);
   cursor: pointer;
 }
-.seg + .seg { border-left: 1px solid #3a342a; }
+.seg + .seg { border-left: 1px solid var(--control-edge); }
 .seg:hover { color: var(--text); }
-.seg.active { background: rgba(217, 167, 74, 0.16); color: var(--accent-strong); }
-.hint { color: var(--muted); font-size: 14px; }
+.seg.active { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-strong); }
+.hint { color: var(--muted); font-size: calc(14px * var(--text-scale)); }
 .match { display: flex; align-items: center; gap: 4px; }
 .match-field { width: 46px; }
 
 .listing-head,
 .listing {
   display: grid;
-  grid-template-columns: 24px 110px 42px minmax(0, 1fr) 76px;
+  grid-template-columns: 24px calc(110px * var(--text-scale)) calc(42px * var(--text-scale)) minmax(0, 1fr) calc(76px * var(--text-scale));
   align-items: center;
   gap: 6px;
 }
 .listing-head {
   padding: 5px 6px;
-  background: #1b1915;
-  border: 1px solid #27231d;
+  background: var(--bar-1);
+  border: 1px solid var(--edge-soft);
   border-bottom: none;
   color: #ddd6c9;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale));
   font-weight: 600;
 }
 .listing-head span:nth-child(3), .listing-head span:last-child { text-align: center; }
 .listing-head span:last-child { text-align: right; }
-.listings { border: 1px solid #27231d; }
+.listings { border: 1px solid var(--edge-soft); }
 .listing {
   padding: 4px 6px;
   min-height: 34px;
@@ -869,21 +888,21 @@ kbd {
 .eye { display: grid; place-items: center; width: 20px; height: 18px; border-radius: 2px; background: rgba(255, 255, 255, 0.05); color: var(--muted); }
 .eye:empty { background: none; }
 .listing.has-item:hover .eye { color: var(--text); background: rgba(255, 255, 255, 0.1); }
-.listing-price { display: flex; flex-direction: column; align-items: flex-end; padding-right: 8px; font-weight: 700; font-size: 16px; }
+.listing-price { display: flex; flex-direction: column; align-items: flex-end; padding-right: 8px; font-weight: 700; font-size: calc(16px * var(--text-scale)); }
 .listing.cheapest .listing-price > .price { color: var(--accent-strong); }
-.asked { color: var(--muted); font-size: 12px; font-weight: 400; }
+.asked { color: var(--muted); font-size: calc(12px * var(--text-scale)); font-weight: 400; }
 .col-num { text-align: center; color: #c4bdb0; font-variant-numeric: tabular-nums; }
 .seller { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .seller-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e2dccf; }
 /* The player's own listing: shown, not counted. */
 .listing.own { background: rgba(143, 195, 234, 0.07); }
 .listing.own .listing-price > .price { color: #8fc3ea; }
-.you-tag { flex: none; padding: 0 5px; border-radius: 3px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: #8fc3ea; border: 1px solid rgba(143, 195, 234, 0.45); line-height: 14px; }
+.you-tag { flex: none; padding: 0 5px; border-radius: 3px; font-size: calc(11px * var(--text-scale)); font-weight: 700; letter-spacing: 0.04em; color: #8fc3ea; border: 1px solid rgba(143, 195, 234, 0.45); line-height: 14px; }
 .presence { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--offline); }
 .presence.unknown { background: transparent; }
 .presence.online { background: var(--online); box-shadow: 0 0 6px rgba(79, 209, 107, 0.6); }
-.presence.instant { background: var(--accent); box-shadow: 0 0 6px rgba(217, 167, 74, 0.6); }
-.age { color: var(--muted); font-size: 14px; text-align: right; white-space: nowrap; }
+.presence.instant { background: var(--accent); box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 60%, transparent); }
+.age { color: var(--muted); font-size: calc(14px * var(--text-scale)); text-align: right; white-space: nowrap; }
 
 /* ---------- Currency Exchange cards ---------- */
 
@@ -894,16 +913,16 @@ kbd {
   align-items: center;
   padding: 10px 14px;
 }
-.hero-label { color: var(--label); font-size: 13px; }
-.hero-price { font-size: 26px; font-weight: 700; line-height: 1.1; color: var(--accent-strong); white-space: nowrap; }
+.hero-label { color: var(--label); font-size: calc(13px * var(--text-scale)); }
+.hero-price { font-size: calc(26px * var(--text-scale)); font-weight: 700; line-height: 1.1; color: var(--accent-strong); white-space: nowrap; }
 .hero-price .cur-icon { width: 26px; height: 26px; }
 .hero-secondary { border-left: 1px solid var(--line-strong); padding-left: 14px; }
-.hero-median { font-size: 17px; font-weight: 600; white-space: nowrap; }
-.hero-listed { color: var(--muted); font-size: 13px; margin-top: 1px; }
-.hero.compact .hero-price { font-size: 20px; }
+.hero-median { font-size: calc(17px * var(--text-scale)); font-weight: 600; white-space: nowrap; }
+.hero-listed { color: var(--muted); font-size: calc(13px * var(--text-scale)); margin-top: 1px; }
+.hero.compact .hero-price { font-size: calc(20px * var(--text-scale)); }
 /* .for-one: how many make the next currency up, under a Currency Exchange price. */
 .hero-alt,
-.for-one { color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.for-one { color: var(--muted); font-size: calc(13px * var(--text-scale)); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .market {
   display: flex;
@@ -911,12 +930,12 @@ kbd {
   justify-content: space-between;
   gap: 14px;
   padding: 10px 14px;
-  border-color: rgba(217, 167, 74, 0.35);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .market.empty { justify-content: flex-start; }
-.market-price { font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--accent-strong); white-space: nowrap; }
+.market-price { font-size: calc(28px * var(--text-scale)); font-weight: 700; line-height: 1.1; color: var(--accent-strong); white-space: nowrap; }
 .market-price .cur-icon { width: 28px; height: 28px; }
-.market-meta { color: var(--muted); font-size: 13px; text-align: right; line-height: 1.5; }
+.market-meta { color: var(--muted); font-size: calc(13px * var(--text-scale)); text-align: right; line-height: 1.5; }
 .market.empty .market-meta { text-align: left; }
 .market-change { font-weight: 600; }
 .market-change.up { color: var(--online); }
@@ -926,10 +945,10 @@ kbd {
 /* Currency Exchange price history */
 .history { padding: 10px 12px 8px; }
 .history-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.range-toggle { display: flex; border: 1px solid #3a342a; border-radius: 2px; overflow: hidden; }
+.range-toggle { display: flex; border: 1px solid var(--control-edge); border-radius: 2px; overflow: hidden; }
 .range-toggle .range {
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   font-weight: 600;
   padding: 3px 10px;
   background: transparent;
@@ -937,21 +956,21 @@ kbd {
   color: var(--muted);
   cursor: pointer;
 }
-.range-toggle .range + .range { border-left: 1px solid #3a342a; }
+.range-toggle .range + .range { border-left: 1px solid var(--control-edge); }
 .range-toggle .range:hover { color: var(--text); }
-.range-toggle .range.active { background: rgba(217, 167, 74, 0.16); color: var(--accent-strong); }
+.range-toggle .range.active { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-strong); }
 .history-chart { width: 100%; height: 150px; display: block; cursor: crosshair; }
 .history-chart .grid { stroke: var(--line-strong); stroke-dasharray: 3 3; }
-.history-chart .axis { fill: var(--muted); font-size: 12px; font-family: var(--sans); }
+.history-chart .axis { fill: var(--muted); font-size: calc(12px * var(--text-scale)); font-family: var(--sans); }
 .history-chart .volume { fill: rgba(255, 255, 255, 0.1); }
-.history-chart .area { fill: rgba(217, 167, 74, 0.14); }
+.history-chart .area { fill: color-mix(in srgb, var(--accent) 14%, transparent); }
 .history-chart .price-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .history-chart .price-dot, .history-chart .marker { fill: var(--accent-strong); stroke: #1a140c; stroke-width: 1.5; }
 .history-chart .guide { stroke: rgba(255, 255, 255, 0.25); }
-.history-readout { font-size: 13px; color: var(--text); margin-top: 2px; min-height: 16px; font-variant-numeric: tabular-nums; }
+.history-readout { font-size: calc(13px * var(--text-scale)); color: var(--text); margin-top: 2px; min-height: 16px; font-variant-numeric: tabular-nums; }
 .history-readout .when { color: var(--muted); }
-.history-foot { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; margin-top: 4px; }
-.history-empty { color: var(--muted); font-size: 13px; padding: 24px 0; text-align: center; }
+.history-foot { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: calc(12px * var(--text-scale)); margin-top: 4px; }
+.history-empty { color: var(--muted); font-size: calc(13px * var(--text-scale)); padding: 24px 0; text-align: center; }
 
 /*
  * Hovering a listing shows the item on sale, laid out like the game's own
@@ -972,7 +991,7 @@ kbd {
   border: 1px solid color-mix(in srgb, var(--rc) 50%, transparent);
   border-radius: 3px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.55);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--text-scale));
   line-height: 1.35;
   text-align: center;
   opacity: 0;
@@ -994,8 +1013,8 @@ kbd {
   font-family: var(--serif);
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.75);
 }
-.ic-name { font-size: 16px; font-weight: 700; line-height: 1.25; }
-.ic-base { font-size: 14px; font-weight: 600; line-height: 1.25; }
+.ic-name { font-size: calc(16px * var(--text-scale)); font-weight: 700; line-height: 1.25; }
+.ic-base { font-size: calc(14px * var(--text-scale)); font-weight: 600; line-height: 1.25; }
 .ic-body { min-height: 0; overflow: hidden; padding: 6px 8px 7px; }
 .item-card.clipped .ic-body { -webkit-mask-image: linear-gradient(#000 calc(100% - 30px), transparent); }
 .ic-sep {
@@ -1025,7 +1044,7 @@ kbd {
   margin-left: 6px;
   padding: 0 4px;
   font-family: var(--sans);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--text-scale));
   font-weight: 700;
   letter-spacing: 0.04em;
   line-height: 1.4;
@@ -1034,7 +1053,7 @@ kbd {
   border-radius: 4px;
   vertical-align: 1px;
 }
-.ic-tier.top { color: var(--gold-1); border-color: rgba(243, 207, 122, 0.5); }
+.ic-tier.top { color: var(--gold-1); border-color: color-mix(in srgb, var(--gold-1) 50%, transparent); }
 .ic-flag { color: var(--text); font-weight: 700; letter-spacing: 0.02em; }
 .ic-flag.danger { color: var(--danger); }
 
@@ -1047,11 +1066,11 @@ kbd {
   border-radius: 2px;
   background: rgba(0, 0, 0, 0.45);
 }
-.ic-socket.filled { border-color: rgba(243, 207, 122, 0.8); background: radial-gradient(circle at 35% 35%, #fff0c4, var(--accent) 55%, #8a5a12); }
+.ic-socket.filled { border-color: color-mix(in srgb, var(--gold-1) 80%, transparent); background: radial-gradient(circle at 35% 35%, #fff0c4, var(--accent) 55%, #8a5a12); }
 .ic-socketed { color: #a9c1ea; }
 
 /* Better or worse than the same stat on the item being checked. */
-.ic-vs { margin-left: 6px; font-size: 10px; vertical-align: 1px; }
+.ic-vs { margin-left: 6px; font-size: calc(10px * var(--text-scale)); vertical-align: 1px; }
 .ic-vs.up { color: #7fdc8c; }
 .ic-vs.down { color: #ff7b6b; }
 
@@ -1073,7 +1092,7 @@ kbd {
   padding: 5px 10px 6px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
 }
 .ic-key {
   width: 14px;
@@ -1085,7 +1104,7 @@ kbd {
 
 
 .notice { color: var(--muted); }
-.warning { color: var(--warning); font-size: 14px; }
+.warning { color: var(--warning); font-size: calc(14px * var(--text-scale)); }
 .error { color: var(--danger); white-space: pre-wrap; padding: 12px; }
 
 /* A failed check: amber when it's the trade site's problem (try again), red when it's the app's. */
@@ -1100,7 +1119,7 @@ kbd {
 .check-error-title {
   font-family: var(--serif);
   font-variant: small-caps;
-  font-size: 17px;
+  font-size: calc(17px * var(--text-scale));
   font-weight: 700;
   letter-spacing: 0.03em;
   color: var(--warning);
@@ -1112,7 +1131,7 @@ kbd {
 .check-error-actions .button.search:disabled { cursor: default; color: var(--label); border-color: var(--frame); background: linear-gradient(180deg, #1a1610, #100d0a); }
 .check-error-detail {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   overflow-wrap: anywhere;
   user-select: text;
 }
@@ -1121,7 +1140,7 @@ kbd {
 .spinner {
   width: 16px;
   height: 16px;
-  border: 2px solid rgba(217, 167, 74, 0.25);
+  border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent);
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
@@ -1130,3 +1149,18 @@ kbd {
 
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 4px; }
+
+/* ---------- Pills: small rounded tags (mod tiers, screen check tags, campaign guide) ---------- */
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: calc(11px * var(--text-scale));
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: nowrap;
+}

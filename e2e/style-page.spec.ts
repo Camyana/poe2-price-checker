@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
 import { startNinja } from './mock-ninja';
+import { appPage } from './app-page';
 
 // The designer's Style page: NeverSink's look plus four colour themes for the whole filter.
 const root = join(__dirname, '..');
@@ -38,9 +39,8 @@ async function launch(fixture: string): Promise<Page> {
   await app.evaluate(async () => {
     for (let i = 0; i < 100 && !(globalThis as any).__poe2pc; i++) await new Promise((r) => setTimeout(r, 50));
   });
-  const windowPromise = app.waitForEvent('window');
   await app.evaluate(() => (globalThis as any).__poe2pc.openFilterDesigner());
-  const page = await windowPromise;
+  const page = await appPage(app, '/filter-designer/');
   await page.setViewportSize({ width: 1360, height: 900 });
   await expect(page.locator('#s-wizard')).toBeVisible();
   return page;

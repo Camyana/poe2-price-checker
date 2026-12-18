@@ -94,6 +94,8 @@ import {
   type Visibility,
   migrateRenamedBases,
   type BaseRename,
+  placeUnlistedUniques,
+  type UniquePlacement,
 } from '../../core/filter';
 import type {
   AlertSoundsResult,
@@ -102,6 +104,7 @@ import type {
   LoadedFilter,
   ReloadInGameResult,
   TtsSettings,
+  UniqueData,
 } from '../../shared/filter-designer-ipc';
 import * as preview from './preview';
 import { buildNavButton, renderBuildView, RELOAD_COMMAND } from './build-view';
@@ -164,6 +167,10 @@ interface State {
   listing: FilterListing | null;
   tradeCatalog: CatalogItem[];
   catalog: CatalogItem[];
+  /** Every base with a unique and poe.ninja's prices: uniques the filter has no tier for get one on open. */
+  uniques: UniqueData;
+  /** When the unique list and prices last arrived (or failed to); unset until the first answer. */
+  uniquesAt?: number;
   icons: Map<string, string>;
   categoryKey?: string;
   blockId?: number;
@@ -197,6 +204,7 @@ const state: State = {
   listing: null,
   tradeCatalog: [],
   catalog: [],
+  uniques: { bases: [], prices: [] },
   icons: new Map(),
   expanded: new Set(),
   soundNote: 'Loading the game\'s alert sounds…',
@@ -214,6 +222,8 @@ function loadDocument(file: LoadedFilter): void {
   state.savedText = serializeFilter(state.doc);
   // Items the game renamed stop the whole filter loading; swap them now and leave the file unsaved.
   const renamed = migrateRenamedBases(state.doc);
+  // New uniques NeverSink has no tier for yet show his magenta "unknown item" warning: give them one.
+  const newUniques = placeUnlistedUniques(state.doc, state.uniques.bases, state.uniques.prices);
   state.version++;
   state.undo = [];
   state.redo = [];
@@ -236,8 +246,56 @@ function loadDocument(file: LoadedFilter): void {
   rebuildCatalog();
   const count = blocks(state.doc).length;
   status(state.mode === 'simple' ? `Opened ${file.name}.` : `Opened ${file.name}: ${count} rules in ${cats.length} tier lists.${ttsLoadNote()}`);
-  if (renamed.length) status(`${renameNote(renamed)} Save so the game can load ${file.name}.`, true);
+  const notes = [renamed.length ? renameNote(renamed) : '', newUniques.length ? uniquesNote(newUniques) : ''].filter(Boolean);
+  if (renamed.length) status(`${notes.join(' ')} Save so the game can load ${file.name}.`, true);
+  else if (notes.length) status(`${notes.join(' ')} Save to keep it.`);
   renderAll();
+}
+
+/**
+ * "New uniques got a tier from their poe.ninja price instead of NeverSink's
+ * magenta warning: Pragmatism, … (330 bases)." Priciest first when priced.
+ */
+/** How long unique prices are used before asking again (poe.ninja updates about hourly). */
+const UNIQUES_REUSE_MS = 15 * 60 * 1000;
+let uniquesLoading: Promise<void> | undefined;
+
+/**
+ * Fetches the trade site's unique list and poe.ninja's prices. A filter
+ * already open gets its new uniques placed now, as one undo step.
+ */
+function loadUniques(): Promise<void> {
+  uniquesLoading ??= api
+    .uniques()
+    .then((uniques) => {
+      state.uniques = uniques;
+      let placed: UniquePlacement[] = [];
+      edit((doc) => (placed = placeUnlistedUniques(doc, uniques.bases, uniques.prices)), undefined, { inspector: false });
+      if (placed.length) status(`${uniquesNote(placed)} Save to keep it.`);
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      state.uniquesAt = Date.now();
+      uniquesLoading = undefined;
+      if (state.mode === 'simple') queueSimpleRender();
+    });
+  return uniquesLoading;
+}
+
+/** Unique prices for the Prices page, fetched again once they are a while old; undefined until the first answer. */
+function uniqueData(): UniqueData | undefined {
+  if (!uniquesLoading && (!state.uniquesAt || Date.now() - state.uniquesAt > UNIQUES_REUSE_MS)) void loadUniques();
+  return state.uniquesAt ? state.uniques : undefined;
+}
+
+function uniquesNote(placed: UniquePlacement[]): string {
+  // Name the new uniques, not their Runemastered and Runeforged copies.
+  const fresh = placed.filter((p) => !/^Rune(mastered|forged) /.test(p.base));
+  fresh.sort((a, b) => (b.top?.value ?? 0) - (a.top?.value ?? 0));
+  const names = [...new Set(fresh.flatMap((p) => (p.top ? [p.top.name, ...p.uniques] : p.uniques)))];
+  const shown = names.length ? `${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''} ` : '';
+  const how = placed.some((p) => p.top) ? 'got a tier from their poe.ninja price' : 'now look like regular uniques';
+  return `New uniques ${how}, not NeverSink's magenta warning: ${shown}(${placed.length} bases).`;
 }
 
 /** "Updated renamed items: Crimson Silver is now Sanguar Oil, …." */
@@ -2425,6 +2483,7 @@ const simpleHost: SimpleHost = {
     setVoiceVolume,
   },
   currency: { ...currencyHost, rerender: queueSimpleRender },
+  uniques: uniqueData,
   advanced: (view) => setMode('advanced', view),
   rerender: () => renderAll(),
 };
@@ -2986,6 +3045,8 @@ async function init(): Promise<void> {
       renderAll({ inspector: false });
     })
     .catch(() => undefined);
+
+  void loadUniques();
 }
 
 void init();

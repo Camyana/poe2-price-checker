@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://assets.poe.ninja https://web.poecdn.com https://www.pathofexile.com"
+    />
+    <title>Currency Exchange</title>
+    <link rel="stylesheet" href="exchange.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">Currency Exchange</span>
+      </div>
+      <div id="rates" class="rates"></div>
+      <div id="units" class="units" role="radiogroup" aria-label="Show prices in"></div>
+      <button id="refresh" class="btn ghost" title="Fetch prices again">Refresh</button>
+    </header>
+
+    <div class="layout">
+      <aside class="sidebar">
+        <nav id="cats" class="cats" aria-label="Categories"></nav>
+      </aside>
+
+      <main class="list-pane">
+        <div class="search-wrap">
+          <svg class="search-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" /><path d="M10.4 10.4 14 14" /></svg>
+          <input id="search" type="search" placeholder="Look up any currency: divine, alch, omen of light, perf jew..." autocomplete="off" spellcheck="false" />
+          <kbd class="search-key">Ctrl+F</kbd>
+        </div>
+        <div id="notice" class="notice" hidden></div>
+        <div id="list-head" class="list-head" role="row"></div>
+        <div id="list" class="list" role="listbox" aria-label="Items"></div>
+      </main>
+
+      <section id="detail" class="detail" aria-live="polite">
+        <div class="loading">Loading prices...</div>
+      </section>
+    </div>
+
+    <datalist id="cx-names"></datalist>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="exchange.js"></script>
+  </body>
+</html>

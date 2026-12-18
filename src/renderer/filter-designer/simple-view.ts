@@ -9,6 +9,7 @@ import {
   applyBuild,
   applyLevel,
   applyAutoTier,
+  applyUniqueTiers,
   applyStyle,
   ARMOURS,
   ALERT_SOUND_IDS,
@@ -29,15 +30,19 @@ import {
   exaltedPer,
   GEAR_KINDS,
   hasStrictness,
+  hasUniqueTiers,
   isBuildRule,
   isCurrencyLike,
   isHiddenTier,
+  isUniqueTierRise,
   listedItems,
   moveToTier,
   OFFHANDS,
   PARENT_TIERS,
   parentTierOf,
   placeItem,
+  placeUnlistedUniques,
+  planUniqueTiers,
   PRICE_UNITS,
   readBuild,
   readChase,
@@ -46,7 +51,10 @@ import {
   STRICTNESS_LEVELS,
   tierForValue,
   tierLabel,
+  tierName,
   tierThresholds,
+  UNIQUE_TIER_FLOORS,
+  unlistedUniques,
   unreachableTiers,
   valueLists,
   WEAPONS,
@@ -60,10 +68,11 @@ import {
   type ParentTierGroup,
   typeName,
   type TtsStatus,
+  type UniqueTierMove,
   type ValueList,
 } from '../../core/filter';
 import type { VoiceScale } from '../../core/filter/voices';
-import type { FilterListing, LoadedFilter, MarketData } from '../../shared/filter-designer-ipc';
+import type { FilterListing, LoadedFilter, MarketData, UniqueData } from '../../shared/filter-designer-ipc';
 import { RELOAD_COMMAND } from './build-view';
 import {
   divinesText,
@@ -154,6 +163,8 @@ export interface SimpleHost {
   groups(): ParentTierGroup[];
   tts: SimpleTts;
   currency: CurrencyHost;
+  /** poe.ninja's unique prices and the trade site's unique list; undefined until they first load. */
+  uniques(): UniqueData | undefined;
   /** Opens the full editor, on the Currency tab if asked. */
   advanced(view?: 'currency'): void;
   rerender(): void;
@@ -1114,12 +1125,98 @@ function pricesPage(host: SimpleHost, doc: FilterDocument): HTMLElement {
     'div',
     { class: 's-stack' },
     status,
+    uniquesCard(host, doc, p.data.exaltedPerDivine),
     tierPricesCard(host, p.data),
     card(h('div', { class: 's-sub' }, 'Most valuable'), list, h('button', { class: 'btn ghost s-link', id: 's-price-all', onclick: () => host.advanced('currency') }, 'All prices', icon('arrowRight', 16))),
   );
 }
 
 const priceAmount = (amount: number) => Number(amount.toPrecision(4)).toString();
+
+// ---------------------------------------------------------------------------
+// Uniques: re-tier unique bases by poe.ninja's prices (unlisted-uniques.ts)
+
+/** A price in divine orbs, as div when it is half of one or more, else ex. */
+function divText(value: number, exPerDiv?: number): string {
+  if (!exPerDiv) return `${Number(value.toPrecision(2))} div`;
+  const ex = value * exPerDiv;
+  return divinesText(ex, exPerDiv) ?? `${formatExalted(ex)} ex`;
+}
+
+/** "Tier 1 from 1 div · Tier 2 from 25 ex · Tier 3 from 5 ex" */
+function uniqueFloorsText(exPerDiv?: number): string {
+  return UNIQUE_TIER_FLOORS.map((f) => `${tierName(f.tier)} from ${divText(f.min, exPerDiv)}`).join(' · ');
+}
+
+const SHOWN_UNIQUE_MOVES = 8;
+
+/**
+ * NeverSink tiers uniques by base type, and prices move over a league: one
+ * button moves every base to the tier poe.ninja's prices say (and gives new
+ * bases one), within his value tiers. Lists the priciest moves first.
+ */
+function uniquesCard(host: SimpleHost, doc: FilterDocument, exPerDiv?: number): HTMLElement {
+  const data = host.uniques();
+  const head = h('div', { class: 's-sub' }, 'Uniques');
+  if (!data) return card(head, h('div', { class: 's-loading' }, icon('refresh', 22), 'Loading unique prices…'));
+  if (!hasUniqueTiers(doc)) return card(head, note('This filter has no NeverSink unique tiers to update.'));
+  if (!data.prices.length) return card(head, note("Couldn't get unique prices from poe.ninja, so unique tiers stay as they are."));
+
+  const moves = planUniqueTiers(doc, data.prices);
+  const n = moves.length + unlistedUniques(doc, data.bases).length;
+  const update = h(
+    'button',
+    {
+      class: 'btn primary big',
+      id: 's-unique-update',
+      disabled: !n,
+      onclick: () => {
+        let placed = 0;
+        let moved: UniqueTierMove[] = [];
+        host.edit((d) => {
+          placed = placeUnlistedUniques(d, data.bases, data.prices).length;
+          moved = planUniqueTiers(d, data.prices);
+          applyUniqueTiers(d, moved);
+        });
+        const up = moved.filter(isUniqueTierRise).length;
+        const parts = [`${up} up`, `${moved.length - up} down`, placed ? `${placed} new` : ''].filter(Boolean);
+        host.status(`${plural(moved.length + placed, 'unique base')} re-tiered by price: ${parts.join(', ')}.`);
+      },
+    },
+    icon(n ? 'wand' : 'check'),
+    n ? 'Update uniques' : 'Done',
+  );
+  const status = h(
+    'div',
+    { class: 's-price-status' },
+    h('div', { class: 's-big-number', id: 's-unique-count' }, n ? String(n) : icon('check', 34)),
+    h(
+      'div',
+      { class: 's-price-text' },
+      h('div', { class: 's-price-title' }, n ? 'unique bases to re-tier by price' : 'Unique tiers match prices'),
+      h('div', { class: 's-kicker' }, uniqueFloorsText(exPerDiv)),
+    ),
+    update,
+  );
+  if (!moves.length) return card(head, status);
+
+  const list = h('div', { class: 's-price-list s-unique-list', id: 's-unique-list' });
+  for (const move of [...moves].sort((a, b) => b.top.value - a.top.value).slice(0, SHOWN_UNIQUE_MOVES)) {
+    const up = isUniqueTierRise(move);
+    list.append(
+      h(
+        'div',
+        { class: 's-price-row s-unique-row', title: move.base },
+        h('span', { class: `s-unique-arrow ${up ? 'up' : 'down'}` }, up ? '▲' : '▼'),
+        itemLabel(readStyle(move.to), move.top.name, move.to.visibility, 0.32),
+        h('span', { class: 's-kicker' }, `${tierLabel(move.from)} → ${tierLabel(move.to)}`),
+        h('span', { class: 's-price-value' }, divText(move.top.value, exPerDiv)),
+      ),
+    );
+  }
+  const more = moves.length - SHOWN_UNIQUE_MOVES;
+  return card(head, status, list, more > 0 ? h('div', { class: 's-kicker s-unique-more' }, `and ${more} more`) : null);
+}
 
 /**
  * Redraws the page after a tier price changes, once focus has settled, and
