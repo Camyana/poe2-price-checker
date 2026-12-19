@@ -16,6 +16,7 @@ import type {
 import { reliabilityLevel, type ValueEstimate } from '../core/pricing/estimate';
 import { clampStatCount, defaultStatCount, matchUnits } from '../core/pricing/stat-count';
 import { minPercentFor, propertyMin, statBounds } from '../core/pricing/bounds';
+import { rarityChoices } from '../core/pricing/rarity';
 import type { ListedItem, ListedModKind, Versus } from '../core/pricing/listed-item';
 import type { AffixCounts } from '../core/pricing/mod-value';
 import { anyCopyLabel, linesThatMatter, weighableLines, weighKey, weighLineKey, type StatWeight, type WeighReport } from '../core/pricing/stat-weights';
@@ -747,6 +748,51 @@ function propertyLine(prop: PropertyFilterDraft): HTMLElement {
   });
 }
 
+/**
+ * Item Rarity. A non-unique also picks the rarity to search: Any (any rarity
+ * but unique, as a check starts) or only normal, magic or rare items. Picking
+ * one searches again at once, as picking an unidentified unique does. A
+ * unique keeps the plain line: its name (or base) already pins it.
+ */
+function rarityLine(draft: SearchDraft, item?: ItemSummary): HTMLElement | null {
+  const choices = rarityChoices(draft);
+  if (!choices.length) {
+    if (!item || ['Unknown', 'Currency', 'Gem'].includes(item.rarity)) return null;
+    return ttLine({ text: kv('Item Rarity', item.rarity, `rarity-${item.rarity}`), tone: 'prop' });
+  }
+  const group = el('span', { class: 'rarity-choices', role: 'radiogroup', 'aria-label': 'Item rarity to search' });
+  const show = () => {
+    for (const b of group.querySelectorAll<HTMLElement>('.rarity-choice')) {
+      const on = b.dataset.rarity === draft.rarity;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', String(on));
+    }
+  };
+  for (const c of choices) {
+    const own = c.rarity !== undefined && c.rarity === item?.rarity;
+    const b = el(
+      'button',
+      {
+        type: 'button',
+        class: `rarity-choice${c.rarity ? ` rarity-${c.rarity}` : ''}${own ? ' own' : ''}`,
+        role: 'radio',
+        'data-rarity': c.id,
+        title: own ? `${c.title}. Your item's rarity.` : `${c.title}.`,
+      },
+      c.label,
+    );
+    b.addEventListener('click', () => {
+      if (draft.rarity === c.id) return;
+      draft.rarity = c.id;
+      show();
+      actions.search?.();
+    });
+    group.append(b);
+  }
+  show();
+  return ttLine({ text: [el('span', { class: 'tt-label' }, 'Item Rarity: '), group], tone: 'prop rarity-line' });
+}
+
 /** Item level, gem level, waystone tier, quality: a line that is also a filter. */
 function miscLine(label: string, t: Toggle<Range> | undefined, yours?: number, suffix = ''): HTMLElement | null {
   if (!t) return null;
@@ -797,7 +843,7 @@ function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
   };
 
   // Rarity, item level and the like.
-  const rarity = item && !['Unknown', 'Currency', 'Gem'].includes(item.rarity) ? ttLine({ text: kv('Item Rarity', item.rarity, `rarity-${item.rarity}`), tone: 'prop' }) : null;
+  const rarity = rarityLine(draft, item);
   const ilvl =
     miscLine('Item Level', misc.itemLevel, item?.itemLevel) ??
     (item?.itemLevel !== undefined ? ttLine({ text: kv('Item Level', String(item.itemLevel)), tone: 'prop' }) : null);

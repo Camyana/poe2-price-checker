@@ -52,6 +52,11 @@ leave that slot empty or pick another key.
   max in the column outside the panel, beside the tooltip, which keeps the
   lines centred (a line's boxes are greyed out while it is off). Pick **Quick Price** (mins at your exact values) or
   **Broad** (mins 5% under), then **Search** (or Enter).
+- **Item Rarity** picks which rarity to search. A check starts on **Any**
+  (normal, magic and rare items alike, never uniques); click **Normal**,
+  **Magic** or **Rare** to see only those listings. It searches again at
+  once. Your item's own rarity is underlined. A unique has no choice: it is
+  searched by its name.
 - The tooltip uses the game's own font, Fontin SmallCaps, when it's installed
   on your PC (free for personal use from
   [exljbris](https://www.exljbris.com/fontin.html); install
@@ -63,7 +68,8 @@ leave that slot empty or pick another key.
   Sanctum stats. A corrupted item is compared with other corrupted ones.
 - **Weigh stats** finds which of your item's stats raise its price. It
   prices any copy with no stat filters (for a unique, any copy of it; for a
-  rare or magic item, any rare or magic item of the base), shown as "Any
+  rare or magic item, any rare or magic item of the base, or the rarity
+  picked under **Item Rarity**), shown as "Any
   copy: 5 ex · 42 listed", then each line alone at your value or better,
   and badges the line with how many times that price those items ask: gold
   **×1.5** and up drives the price, **×1.15** and up adds a little, grey

@@ -96,9 +96,12 @@ test('prices a rare item with stat filters and re-searches after edits', async (
   await expect(page.locator('.listing')).toHaveCount(5);
   await expect(page.locator('.results-count')).toHaveText('5/42');
   // Each tooltip line is a filter: item level, 6 mods, the any-element damage
-  // group and 6 pseudo totals. The rarity line is just text.
+  // group and 6 pseudo totals. The rarity line is a picker, not a switch.
   await expect(page.locator('.tt-line.selectable')).toHaveCount(14);
   await expect(page.locator('.tt-line', { hasText: 'Item Rarity' })).not.toHaveClass(/selectable/);
+  await expect(page.locator('.rarity-choice')).toHaveText(['Any', 'Normal', 'Magic', 'Rare']);
+  await expect(page.locator('.rarity-choice[aria-checked="true"]')).toHaveText('Any');
+  await expect(page.locator('.rarity-choice.own')).toHaveText('Rare');
   // Prefix and suffix tiers in the gutter, like the game's advanced tooltip.
   await expect(page.locator('.tt-gutter:not(:empty)')).toHaveText(['P3', 'P6', 'S3', 'S7']);
   // Totals that are off fold away; the two that are on stay in view.
@@ -156,6 +159,13 @@ test('prices a rare item with stat filters and re-searches after edits', async (
   const second = server.searches[1] as any;
   expect(second.query.stats[0].filters.map((f: any) => f.id)).not.toContain('pseudo.pseudo_total_life');
   await expect(page.locator('.listing')).toHaveCount(5);
+
+  // Picking a rarity searches only that rarity, straight away.
+  await page.locator('.rarity-choice[data-rarity="rare"]').click();
+  await expect.poll(() => server.searches.length).toBe(3);
+  const third = server.searches[2] as any;
+  expect(third.query.filters.type_filters.filters.rarity.option).toBe('rare');
+  await expect(page.locator('.rarity-choice[aria-checked="true"]')).toHaveText('Rare');
 });
 
 test('searches on defences at 20% quality', async () => {

@@ -21,6 +21,7 @@
  * Kept free of heavy imports: the overlay uses weighKey and weighableLines.
  */
 import { expectedOf } from './estimate';
+import { comparedRarity } from './rarity';
 import type { Listing, Price, PriceResult, PropertyFilterDraft, SearchDraft, StatFilterDraft } from './types';
 import { describeCheckError } from '../trade/check-error';
 
@@ -108,15 +109,18 @@ export function weighLineKey(line: { kind?: 'stat' | 'property'; id: string; lab
 export function weighKey(draft: SearchDraft): string {
   const lines = draft.stats.filter((s) => s.source !== 'pseudo').map((s) => `${s.id}=${s.itemValue ?? ''}`);
   const props = (draft.properties ?? []).map((p) => `${p.id}=${p.itemValue}`);
-  const rarity = draft.itemRarity ?? draft.rarity ?? '';
+  // The rarity compared with, so picking another one in the overlay weighs again.
+  const rarity = comparedRarity(draft) ?? '';
   return [draft.name ?? '', draft.type ?? '', rarity, String(draft.misc.corrupted?.value ?? ''), ...props, ...lines].join('|');
 }
 
 /** "Any copy" for a unique, "Any rare" for a rare...: what the lines are compared with. */
 export function anyCopyLabel(draft: SearchDraft): string {
-  if (draft.rarity === 'unique') return 'Any copy';
-  if (draft.itemRarity === 'Rare') return 'Any rare';
-  if (draft.itemRarity === 'Magic') return 'Any magic';
+  const rarity = comparedRarity(draft);
+  if (rarity === 'unique') return 'Any copy';
+  if (rarity === 'rare') return 'Any rare';
+  if (rarity === 'magic') return 'Any magic';
+  if (rarity === 'normal') return 'Any normal';
   return 'Any';
 }
 
@@ -175,7 +179,8 @@ export function weighableLines(draft: SearchDraft): WeighLine[] {
 /**
  * The same search with every stat, group and property filter off: any copy
  * of the unique, or any rare (magic) item of the base for a rare (magic)
- * one, so a rare isn't compared with plain bases. Every currency counts, by
+ * one, so a rare isn't compared with plain bases; or the rarity picked in
+ * the overlay. Every currency counts, by
  * its exalted worth: asks are compared that way anyway, and "exalted or
  * divine only" would make each line nobody lists cost two more searches
  * (see SearchProvider.run).
@@ -188,8 +193,7 @@ export function anyCopyDraft(draft: SearchDraft): SearchDraft {
   copy.statCount = undefined;
   copy.statCountTyped = false;
   if (copy.misc.priceCurrency) copy.misc.priceCurrency = { ...copy.misc.priceCurrency, enabled: false };
-  if (copy.rarity === 'nonunique' && copy.itemRarity === 'Rare') copy.rarity = 'rare';
-  if (copy.rarity === 'nonunique' && copy.itemRarity === 'Magic') copy.rarity = 'magic';
+  copy.rarity = comparedRarity(draft);
   return copy;
 }
 

@@ -46,6 +46,12 @@ describe('buildSearchQuery', () => {
     expect(off.query.filters?.trade_filters).toBeUndefined();
   });
 
+  it('searches the rarity picked in the overlay', () => {
+    for (const rarity of ['normal', 'magic', 'rare'] as const) {
+      expect(buildSearchQuery({ ...base, rarity }).query.filters?.type_filters).toEqual({ filters: { rarity: { option: rarity } } });
+    }
+  });
+
   it('omits empty groups', () => {
     const q = buildSearchQuery({ ...base, rarity: undefined, stats: [], misc: {} });
     expect(q.query.stats).toBeUndefined();

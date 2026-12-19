@@ -120,8 +120,13 @@ export interface SearchDraft {
   status: string;
   name?: string;
   type?: string;
-  /** The trade site's rarity option: a check searches unique or nonunique; Weigh stats compares a rare with other rares. */
-  rarity?: 'unique' | 'nonunique' | 'rare' | 'magic';
+  /**
+   * The trade site's Item Rarity option. A check searches unique or nonunique
+   * (any rarity but unique); the overlay's rarity picker narrows a non-unique
+   * to normal, magic or rare (see rarity.ts). (2026-12-19: the site's options
+   * are Any, Normal, Magic, Rare, Unique, Unique (Foil) and Any Non-Unique.)
+   */
+  rarity?: 'unique' | 'nonunique' | 'normal' | 'magic' | 'rare';
   /** The checked item's own rarity (equipment), for Weigh stats' "any copy" search. */
   itemRarity?: 'Normal' | 'Magic' | 'Rare' | 'Unique';
   /**
