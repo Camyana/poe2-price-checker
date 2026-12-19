@@ -8,6 +8,7 @@ import {
   planUniqueTiers,
   priceTier,
   serializeFilter,
+  trustedPrices,
   uniqueBasesFromTrade,
   unlistedUniques,
 } from '../src/core/filter';
@@ -147,6 +148,15 @@ describe('priceTier', () => {
     expect(priceTier([price('A', 'a', 0.05, 1)])).toBe('t3');
   });
 
+  it('lets a well-listed copy of the same unique back a thin price', () => {
+    const thin = [price('Runemastered Silk Robe', 'Temporalis', 1350, 1)];
+    const all = [...thin, price('Silk Robe', 'Temporalis', 1440, 14), price('Silk Robe', 'Cloak of Flame', 0.1, 1207)];
+    expect(priceTier(thin, trustedPrices(all))).toBe('t1');
+    // A cheap well-listed copy backs nothing above Tier 2.
+    expect(priceTier([price('B', 'b', 30, 2)], trustedPrices([price('C', 'b', 0.05, 400)]))).toBe('t2');
+    expect(trustedPrices(all)).toEqual(new Map([['Temporalis', 1440], ['Cloak of Flame', 0.1]]));
+  });
+
   it('uses NeverSink\'s mixed tiers for a base with a cheap and a dear unique', () => {
     expect(priceTier([price('A', 'a', 2), price('A', 'b', 0.01)])).toBe('multispecialhigh');
     expect(priceTier([price('A', 'a', 0.5), price('A', 'b', 0.01)])).toBe('multispecial');
@@ -232,6 +242,39 @@ describe('planUniqueTiers / applyUniqueTiers', () => {
     applyUniqueTiers(doc, back);
     expect(t2.enabled).toBe(true);
     expect(tierOf(serializeFilter(doc), 'Torn Gloves')).toBe('t2');
+  });
+
+  // poe.ninja, Dec 19 2026: the four the Prices page wanted out of Tier 1.
+  const dear = [
+    price('Utility Belt', 'Mageblood', 404, 1352),
+    price('Utility Belt', 'Ingenuity', 0.05, 10000),
+    price('Heavy Belt', 'Headhunter', 400, 92),
+    price('Heavy Belt', 'Waistgate', 0.007, 2353),
+    price('Silk Robe', 'Temporalis', 1440, 14),
+    price('Runemastered Silk Robe', 'Temporalis', 1350, 1),
+    price('Runemastered Explorer Armour', 'Pragmatism', 84, 2),
+    price('Runemastered Explorer Armour', 'Belly of the Beast', 0.5, 89),
+    price('Maji Platemail', 'Pragmatism', 53, 326),
+  ];
+
+  it('never takes a base out of the tier its priciest unique is worth', () => {
+    const text = filter.replace('\tBaseType == "Abyss Tablet" "Plumed Cap"', '\tBaseType == "Utility Belt" "Heavy Belt" "Runemastered Silk Robe" "Runemastered Explorer Armour"');
+    // Mixed or thinly listed, but each is worth Tier 1: they stay.
+    expect(planUniqueTiers(parseFilter(text), dear)).toEqual([]);
+    // From a lower tier the thin and mixed prices still decide where they go.
+    const low = filter.replace('\tBaseType == "Ancient Mail" "Threaded Shoes"', '\tBaseType == "Utility Belt" "Runemastered Silk Robe" "Ancient Mail"');
+    const moves = planUniqueTiers(parseFilter(low), dear);
+    expect(moves.map((m) => [m.base, m.from.tier, m.to.tier])).toEqual([
+      ['Utility Belt', 't3', 'multispecialhigh'],
+      ['Runemastered Silk Robe', 't3', 't1'],
+    ]);
+    expect(moves.every(isUniqueTierRise)).toBe(true);
+  });
+
+  it('shows a move from Tier 2 to "Mixed: one is Tier 1" as a rise', () => {
+    const text = filter.replace('\tBaseType == "Burnished Gauntlets"', '\tBaseType == "Burnished Gauntlets" "Utility Belt"');
+    const [move] = planUniqueTiers(parseFilter(text), dear);
+    expect([move?.base, move?.to.tier, move && isUniqueTierRise(move)]).toEqual(['Utility Belt', 'multispecialhigh', true]);
   });
 
   it("leaves NeverSink's own picks (early league, boss drops) alone", () => {

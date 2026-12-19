@@ -275,6 +275,16 @@ A unique's page links to the rest of its tier ("See all 35 uniques there").
 In Advanced, each rule of the Uniques list has a folded "35 uniques drop
 here" under its bases.
 
+**Update uniques** (the **Prices** page) re-tiers unique bases by
+poe.ninja's prices within NeverSink's value tiers: Tier 1, Tier 2, the two
+mixed tiers, Tier 3 and Can be hidden. A base with a dear and a cheap unique
+goes to a mixed tier, and a price from fewer than 5 listings lifts a base no
+higher than Tier 2 unless a well-listed copy of the same unique (the plain
+base of a Runemastered copy) is worth more. Neither ever moves a base down:
+a base already in the tier its priciest unique is worth stays there, so
+Mageblood's Utility Belt stays in Tier 1 although Ingenuity on it is cheap.
+Code: `src/core/filter/unlisted-uniques.ts`.
+
 **Spoken item names.** Clips in the same folder named after an item
 (`Divine Orb.mp3`, apostrophes written as `_`: `Chayula_s Catalyst.mp3`) are
 matched to their item. With **Speak item names** on (the default; the switch is
