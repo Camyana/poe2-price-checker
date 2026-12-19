@@ -5,6 +5,7 @@ import {
   currencyStatus,
   DEFAULT_TIER_PRICES,
   exchangeCategoryLabel,
+  mainValueList,
   moveToTier,
   nearestTier,
   parseFilter,
@@ -12,6 +13,8 @@ import {
   planAutoTier,
   serializeFilter,
   tierForValue,
+  tierLook,
+  tierSample,
   tierThresholds,
   unreachableTiers,
   valueLists,
@@ -179,6 +182,45 @@ describe('currency tab: tiers by exalted value', () => {
     expect([...noD.tiers.keys()]).toEqual(['s', 'a', 'b', 'c', 'e']);
     expect(nearestTier(noD, 'd')).toBe('c');
     expect(nearestTier(noD, 'e')).toBe('e');
+  });
+
+  it('previews each tier price with the look its items get', () => {
+    const doc = load();
+    const lists = valueLists(doc);
+    const currency = mainValueList(lists)!;
+    expect(currency.key).toBe('currency');
+    // S shows as itself; A is off between S and B, so A-priced currency drops as B.
+    expect(tierLook(currency, 's')).toMatchObject({ tier: 's', rule: rule(doc, 'currency', 's'), shown: true });
+    expect(tierLook(currency, 'a')).toMatchObject({ tier: 'b', rule: rule(doc, 'currency', 'b'), shown: true });
+    // E is off below the lowest tier that is on: the strictness hides what lands there.
+    expect(tierLook(currency, 'e')).toMatchObject({ tier: 'e', shown: false });
+    // An emptied tier switches on again when it is filled, so it shows.
+    rule(doc, 'currency', 'd').lines = rule(doc, 'currency', 'd').lines.filter((l) => l.keyword !== 'BaseType');
+    rule(doc, 'currency', 'd').enabled = false;
+    expect(tierLook(valueLists(doc).get('currency')!, 'd')).toMatchObject({ tier: 'd', shown: true });
+    // No currency list: the list naming the most items (4 lineage gems to 3 omens).
+    lists.delete('currency');
+    expect(mainValueList(lists)!.key).toBe('gems->lineage');
+    expect(mainValueList(new Map())).toBeUndefined();
+  });
+
+  it('names a tier\'s preview after the most traded item at that price', () => {
+    const items = [
+      { name: 'Mirror of Kalandra', type: 'Currency', exalted: 50000, volume: 400 },
+      { name: 'Divine Orb', type: 'Currency', exalted: 150, volume: 90000 },
+      { name: 'Omen of Light', type: 'Ritual', exalted: 300, volume: 120000 },
+      { name: 'Chaos Orb', type: 'Currency', exalted: 6, volume: 70000 },
+      { name: 'Orb of Annulment', type: 'Currency', exalted: 6, volume: 70000 },
+      { name: 'Orb of Augmentation', type: 'Currency', exalted: 0.1 },
+      { name: 'Free', type: 'Currency', exalted: 0, volume: 1e9 },
+    ];
+    const t: TierThresholds = { s: 150, a: 15, b: 4, c: 1, d: 0.25, e: 0.2 };
+    expect(tierSample(items, t, 's')?.name).toBe('Omen of Light');
+    expect(tierSample(items, t, 's', 'Currency')?.name).toBe('Divine Orb');
+    // Same volume: the dearer one, else the first.
+    expect(tierSample(items, t, 'b')?.name).toBe('Chaos Orb');
+    expect(tierSample(items, t, 'hide')?.name).toBe('Orb of Augmentation');
+    expect(tierSample(items, t, 'a')).toBeUndefined();
   });
 
   it('hides items cheaper than E\'s minimum, and brings them back when they rise', () => {

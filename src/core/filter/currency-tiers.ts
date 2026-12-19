@@ -337,6 +337,57 @@ export function nearestTier(list: ValueList, wanted: ParentTier): ParentTier | u
   return lower[0];
 }
 
+/**
+ * The list whose look stands for the tier prices: NeverSink's plain currency
+ * list (omens, essences, catalysts and the rest share its colours), else the
+ * value list naming the most items.
+ */
+export function mainValueList(lists: Map<string, ValueList>): ValueList | undefined {
+  const currency = lists.get('currency');
+  if (currency) return currency;
+  const size = (l: ValueList) => [...l.tiers.values()].reduce((n, b) => n + baseTypes(b).length, 0);
+  return [...lists.values()].sort((a, b) => size(b) - size(a))[0];
+}
+
+/** How an item auto-tiered to a letter of a list drops. */
+export interface TierLook {
+  /** The letter it lands in: another one when the list doesn't use the wanted one (see nearestTier). */
+  tier: ParentTier;
+  rule: FilterBlock;
+  /** False when the filter's strictness hides that tier, so the item goes to the list's Hide rule. */
+  shown: boolean;
+}
+
+/** The rule an item worth a letter lands in, and whether it shows there. */
+export function tierLook(list: ValueList, wanted: ParentTier): TierLook | undefined {
+  const tier = nearestTier(list, wanted);
+  const rule = tier && list.tiers.get(tier);
+  if (!tier || !rule) return undefined;
+  // An emptied tier switches on again when auto-tiering fills it.
+  const shown = rule.visibility !== 'Hide' && (rule.enabled || isEmptiedTier(list, tier));
+  return { tier, rule, shown };
+}
+
+/**
+ * An item to show a tier's look with: the most traded one (of exchange
+ * category `type`, when given) that `tierForValue` puts in `place` at these
+ * prices, so S reads "Divine Orb" rather than a rare fragment.
+ */
+export function tierSample<T extends ValuedItem & { volume?: number }>(
+  items: readonly T[],
+  thresholds: TierThresholds,
+  place: TierPlace,
+  type?: string,
+): T | undefined {
+  let best: T | undefined;
+  for (const item of items) {
+    if (!(item.exalted > 0) || (type && item.type !== type) || tierForValue(item.exalted, thresholds) !== place) continue;
+    const more = (item.volume ?? 0) - (best?.volume ?? 0);
+    if (!best || more > 0 || (more === 0 && item.exalted > best.exalted)) best = item;
+  }
+  return best;
+}
+
 /** An item with its Currency Exchange price. */
 export interface ValuedItem {
   name: string;

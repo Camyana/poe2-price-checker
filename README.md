@@ -223,7 +223,10 @@ tiles with the game's class portraits, loaded from the PoE2 wiki; gear under
 **Prices** (one button re-tiers currency by poe.ninja prices, and the price
 each tier S to D needs, in ex, chaos or div; E takes what is cheaper than D,
 and a Hide tier hides what is cheaper than its price; shared with the
-Currency tab, where Hide's price is E's minimum) and **Sounds**
+Currency tab, where Hide's price is E's minimum. Each tier shows how its
+currency drops: the label, beam, map icon and sound, named after the most
+traded currency at that price, "as B" when the filter has that tier
+switched off, and struck out when the strictness hides it) and **Sounds**
 (one alert sound per tier, spoken names on or off). **Advanced** at the top
 right opens the full editor below on the same filter, and **Simple** goes
 back; the app remembers which you used last. The pencil by the filter's name

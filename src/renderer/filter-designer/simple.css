@@ -508,6 +508,21 @@ input[type='number'].s-tierprice-amount { width: 74px; padding: 6px 8px; border-
 .s-tierprice-hidetier.on .s-hide-badge { background: rgba(255, 122, 102, 0.14); color: var(--danger); border-color: rgba(255, 122, 102, 0.45); border-style: solid; }
 .s-tierprice-hidetier.on .s-tierprice-kicker { color: var(--danger); }
 .s-tierprice-hide-label { font-size: 13px; white-space: nowrap; }
+/* Each tier's look: a strip of ground under the price, with the label, beam, map icon and sound it gives. */
+.s-tierprice:has(.s-tierprice-look) { flex-wrap: wrap; row-gap: 9px; }
+.s-tierprice-look {
+  flex: 1 0 100%; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 9px;
+  height: 40px; padding: 0 10px; border-radius: 8px; overflow: hidden;
+  background: repeating-linear-gradient(35deg, #221d16 0 10px, #1d1913 10px 20px);
+}
+.s-tierprice-look .item-label { min-width: 0; flex: 0 1 auto; }
+.s-tierprice-look .badges { flex: none; }
+.s-tierprice-look .beam { height: 18px; }
+.s-tierprice-as {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 6px;
+  font-size: 11px; font-weight: 600; color: var(--muted); background: rgba(0, 0, 0, 0.45); border: 1px solid var(--line);
+}
+.s-tierprice-look.hidden .s-tierprice-as { color: var(--danger); border-color: rgba(255, 122, 102, 0.35); }
 
 /* Chase bases page and wizard step: the page or step names it already. */
 .s-chase .ch-title { display: none; }

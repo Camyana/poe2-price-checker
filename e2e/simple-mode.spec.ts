@@ -520,6 +520,16 @@ test('prices: tier prices S to D and a Hide tier, in ex, chaos or div, shared wi
   await expect(amount('hide')).toHaveValue('0');
   await expect(tile('hide').locator('.s-tierprice-kicker')).toHaveText('0: hide nothing');
   await expect(tile('hide')).not.toHaveClass(/\bon\b/);
+  // Each tier previews the look its items get, from the currency list.
+  await expect(tile('s').locator('.s-tierprice-look')).toHaveAttribute('data-look', 's');
+  await expect(tile('s').locator('.s-tierprice-look .item-label')).toBeVisible();
+  // A is off between S and B, so A-priced currency drops as B.
+  await expect(tile('a').locator('.s-tierprice-look')).toHaveAttribute('data-look', 'b');
+  await expect(tile('a').locator('.s-tierprice-as')).toHaveText('as B');
+  // The strictness hides E.
+  await expect(tile('e').locator('.s-tierprice-look')).toHaveClass(/\bhidden\b/);
+  await expect(tile('e').locator('.s-tierprice-look .item-label')).toHaveClass(/hidden-item/);
+  await expect(tile('hide').locator('.s-tierprice-look')).toHaveCount(0);
   const before = Number(await page.locator('#s-price-count').textContent());
   const sBefore = Number((await tile('s').locator('.s-tierprice-kicker').textContent())!.match(/(\d+) items?$/)![1]);
 
@@ -550,6 +560,7 @@ test('prices: tier prices S to D and a Hide tier, in ex, chaos or div, shared wi
   await expect(tile('hide').locator('.s-tierprice-kicker')).toHaveText(/^Hidden · \d+ items?$/);
   const hidden = Number((await tile('hide').locator('.s-tierprice-kicker').textContent())!.match(/(\d+) items?$/)![1]);
   expect(hidden).toBeGreaterThan(0);
+  await expect(tile('hide').locator('.s-tierprice-look .item-label')).toHaveClass(/hidden-item/);
   await expect(tile('e').locator('.s-tierprice-kicker')).toHaveText(`${eBefore - hidden} item${eBefore - hidden === 1 ? '' : 's'}`);
   // Hiding at D's price or more leaves nothing for E.
   await amount('hide').fill('0.25');

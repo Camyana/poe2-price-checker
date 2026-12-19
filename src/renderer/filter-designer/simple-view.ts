@@ -35,6 +35,7 @@ import {
   isCurrencyLike,
   isHiddenTier,
   isUniqueTierRise,
+  mainValueList,
   listedItems,
   moveToTier,
   OFFHANDS,
@@ -52,6 +53,8 @@ import {
   tierForValue,
   tierLabel,
   tierName,
+  tierLook,
+  tierSample,
   tierThresholds,
   UNIQUE_TIER_FLOORS,
   unlistedUniques,
@@ -69,6 +72,7 @@ import {
   typeName,
   type TtsStatus,
   type UniqueTierMove,
+  type TierThresholds,
   type ValueList,
 } from '../../core/filter';
 import type { VoiceScale } from '../../core/filter/voices';
@@ -88,7 +92,7 @@ import { icon, type IconName } from './icons';
 import { chaseCard } from './chase-view';
 import { styleGrid, styleName, stylePage, styleSupported } from './style-view';
 import { LOOT_SCENES, previewDrops, tierVisibility, type DropResult, type TierVisibility } from '../../core/filter/loot-preview';
-import { beam, h, itemLabel, minimapIcon, playAlert, previewVolumeControl, voiceVolumeControl } from './preview';
+import { beam, h, itemLabel, minimapIcon, playAlert, previewVolumeControl, styleBadges, voiceVolumeControl } from './preview';
 
 export type SimplePage = 'home' | 'loot' | 'class' | 'chase' | 'items' | 'prices' | 'sounds' | 'voice' | 'style';
 
@@ -1306,13 +1310,18 @@ function tierPricesCard(host: SimpleHost, data: MarketData): HTMLElement {
     return { input, units, inEx };
   };
 
-  const tile = (key: string, cls: string, badge: HTMLElement, row: HTMLElement, kicker: string, title: string, bad = false) =>
+  const tile = (key: string, cls: string, badge: HTMLElement, row: HTMLElement, kicker: string, title: string, bad = false, look: HTMLElement | null = null) =>
     h(
       'div',
       { class: `s-tierprice ${cls}${bad ? ' bad' : ''}`, 'data-tier': key, title },
       badge,
       h('div', { class: 's-tierprice-body' }, row, h('div', { class: 's-kicker s-tierprice-kicker' }, kicker || ' ')),
+      look,
     );
+
+  const doc = host.doc();
+  const list = doc ? mainValueList(valueLists(doc)) : undefined;
+  const look = (place: ParentTier | 'hide') => (list ? tierPriceLook(list, place, data, thresholds) : null);
 
   const grid = h('div', { class: 's-tierprices', id: 's-tierprices' });
   for (const k of PARENT_TIERS) {
@@ -1330,6 +1339,7 @@ function tierPricesCard(host: SimpleHost, data: MarketData): HTMLElement {
           bad ? 'Nothing lands here' : count('e'),
           bad ? 'The Hide price is as high as D\'s, so nothing is left for E.' : `Everything cheaper than D${prices.e.amount > 0 ? ' that isn\'t hidden' : ''}`,
           bad,
+          look(k),
         ),
       );
       continue;
@@ -1344,6 +1354,7 @@ function tierPricesCard(host: SimpleHost, data: MarketData): HTMLElement {
         bad ? 'Nothing lands here' : [inEx, count(k)].filter(Boolean).join(' · '),
         bad ? `A tier above ${letter} needs no more, or Hide needs as much.` : `${plural(counts.get(k) ?? 0, 'exchange item')} worth this much today`,
         bad,
+        look(k),
       ),
     );
   }
@@ -1358,6 +1369,8 @@ function tierPricesCard(host: SimpleHost, data: MarketData): HTMLElement {
       h('div', { class: 's-tierprice-input' }, h('span', { class: 's-tierprice-ge s-tierprice-hide-label' }, 'Hide <'), hide.input, hide.units),
       hiding ? ['Hidden', hide.inEx, count('hide')].filter(Boolean).join(' · ') : '0: hide nothing',
       'Items worth less than this are hidden, and come back when their price rises. 0 hides nothing.',
+      false,
+      hiding ? look('hide') : null,
     ),
   );
 
@@ -1381,6 +1394,42 @@ function tierPricesCard(host: SimpleHost, data: MarketData): HTMLElement {
     'Reset',
   );
   return card(h('div', { class: 's-tierprices-head' }, h('div', { class: 's-sub' }, 'Tier prices'), reset), grid);
+}
+
+/**
+ * What an item priced into a tier drops like: the label, beam, minimap icon
+ * and sound of the rule auto-tiering puts it in, in the filter's currency
+ * list (the other lists mostly share its colours). Named after the most
+ * traded currency at that price today. A tier the list has switched off
+ * shows the one its items go to instead; one the strictness hides is struck out.
+ */
+function tierPriceLook(list: ValueList, place: ParentTier | 'hide', data: MarketData, thresholds: TierThresholds | undefined): HTMLElement | null {
+  const look: { tier?: ParentTier; rule: FilterBlock; shown: boolean } | undefined = place === 'hide'
+    ? (list.hideFallback ? { rule: list.hideFallback, shown: false } : undefined)
+    : tierLook(list, place);
+  if (!look) return null;
+  const style = readStyle(look.rule);
+  const what = list.key === 'currency' ? 'Currency' : categoryLabel(list.key);
+  const sample = (thresholds && tierSample(data.items, thresholds, place, list.key === 'currency' ? 'Currency' : undefined)?.name) ??
+    listedItems(look.rule)[0] ??
+    (place === 'hide' ? 'Hidden item' : `${place.toUpperCase()} tier`);
+  const lands = look.tier?.toUpperCase();
+  const moved = place !== 'hide' && look.tier !== place ? lands : undefined;
+  const title = place === 'hide'
+    ? `${what} this cheap goes to the Hide rule and doesn't show.`
+    : [
+      moved ? `${what} has no ${place.toUpperCase()} tier on: at this price it drops as ${moved}.` : `${what} in ${lands} drops like this.`,
+      look.shown ? '' : `The filter's strictness hides ${lands} at this loot level.`,
+    ].filter(Boolean).join(' ');
+  return h(
+    'div',
+    { class: `s-tierprice-look${look.shown ? '' : ' hidden'}`, 'data-look': look.tier ?? 'hide', title },
+    itemLabel(style, sample, look.shown ? look.rule.visibility : 'Hide', 0.3),
+    look.shown ? styleBadges(style) : null,
+    moved ? h('span', { class: 's-tierprice-as' }, `as ${moved}`) : null,
+    // The Hide tile says so already.
+    look.shown || place === 'hide' ? null : h('span', { class: 's-tierprice-as' }, icon('eyeOff', 13), 'Hidden'),
+  );
 }
 
 // ---------------------------------------------------------------------------
