@@ -20,7 +20,7 @@ import type { ListedItem, ListedModKind, Versus } from '../core/pricing/listed-i
 import type { AffixCounts } from '../core/pricing/mod-value';
 import { anyCopyLabel, linesThatMatter, weighableLines, weighKey, weighLineKey, type StatWeight, type WeighReport } from '../core/pricing/stat-weights';
 import type { Range } from '../core/trade/types';
-import type { ItemSummary, OverlayBridge, OverlayState } from '../shared/ipc';
+import type { ItemSummary, OverlayBridge, OverlayState, StaleResult } from '../shared/ipc';
 
 declare global {
   interface Window {
@@ -178,10 +178,12 @@ function stopRetryTimer(): void {
  * search from the overlay, Back returns to its filters.
  */
 function renderError(state: Extract<OverlayState, { status: 'error' }>): void {
+  // A unique's last check, under the card: drawn first, as drawing it sets (then clears) the keys.
+  const stale = state.stale ? staleSection(state.stale, state.item, false) : [];
   actions = {};
   const error = state.error;
   if (!error) {
-    content.replaceChildren(el('div', { class: 'card error' }, state.message));
+    content.replaceChildren(el('div', { class: 'card error' }, state.message), ...stale);
     return;
   }
   const buttons: HTMLElement[] = [];
@@ -227,8 +229,61 @@ function renderError(state: Extract<OverlayState, { status: 'error' }>): void {
       buttons.length ? el('div', { class: 'check-error-actions' }, ...buttons) : null,
       error.detail ? el('div', { class: 'check-error-detail', title: state.message }, error.detail) : null,
     ),
+    ...stale,
   );
 }
+
+/* ---------- A unique's last check, greyed out ---------- */
+
+/** "just now", "5m ago", "2h ago". */
+function agoText(iso: string): string {
+  return Date.now() - new Date(iso).getTime() < 60_000 ? 'just now' : `${timeAgo(iso)} ago`;
+}
+
+/**
+ * Checking a unique checked before: its last check, drawn as a result but
+ * greyed out and dead to the mouse and keys, for an idea of the price while
+ * the trade site answers (or after it failed). It heads with a line saying
+ * when, and whether it was this item or another copy (whose lines show that
+ * copy's rolls). Empty when the result can't be drawn (saved by an app that
+ * drew results differently, say): then there is only the spinner.
+ */
+function staleSection(stale: StaleResult, item: ItemSummary | undefined, checking: boolean): HTMLElement[] {
+  if (stale.result.draft.kind !== 'search') return [];
+  let nodes: Node[];
+  try {
+    nodes = resultNodes(stale.result, item);
+  } catch (err) {
+    console.warn('Could not draw the last check', err);
+    nodes = [];
+  }
+  // Nothing on it answers: Enter and Ctrl+O wait for the new result. Its Search button is left out.
+  actions = {};
+  const cards = nodes.filter((n): n is HTMLElement => n instanceof HTMLElement && !n.matches('.button.search'));
+  if (!cards.length) return [];
+  for (const card of cards) {
+    card.classList.add('stale');
+    card.inert = true;
+  }
+  const when = new Date(stale.at).toLocaleString();
+  const title =
+    stale.of === 'item'
+      ? `Your last check of this item (${when}), greyed out until the trade site answers.`
+      : `Your last check of this unique (${when}). It was another copy, so its lines show that copy's rolls.`;
+  const age = el('span', { class: 'stale-age' }, `Last check${stale.of === 'copy' ? ' (another copy)' : ''} · ${agoText(stale.at)}`);
+  const note = checking
+    ? el('div', { class: 'stale-note checking', title }, el('div', { class: 'spinner' }), el('span', {}, 'Checking prices...'), age)
+    : el('div', { class: 'stale-note', title }, age);
+  return [note, ...cards];
+}
+
+/** The spinner over a unique's last check (or alone when there is none to draw). */
+function renderChecking(stale: StaleResult, item?: ItemSummary): void {
+  const section = staleSection(stale, item, true);
+  if (section.length) content.replaceChildren(...section);
+  else renderLoading();
+}
+
 /* ---------- Hero: cheapest, median, spread ---------- */
 
 /**
@@ -1620,6 +1675,11 @@ function stackCard(item?: ItemSummary): HTMLElement | null {
 function renderResult(result: PriceResult, item?: ItemSummary): void {
   shownResult = result;
   shownItem = item;
+  content.replaceChildren(...resultNodes(result, item));
+}
+
+/** A result's cards, top to bottom. Sets the keys (Enter, Ctrl+O) to its search and trade link. */
+function resultNodes(result: PriceResult, item?: ItemSummary): Node[] {
   currencyArt = result.currencyIcons ?? {};
   // Work on a copy so edits are only sent when the user searches again.
   const draft = structuredClone(result.draft);
@@ -1633,20 +1693,16 @@ function renderResult(result: PriceResult, item?: ItemSummary): void {
   // On the Currency Exchange: its price and history replace the trade site lookup.
   if (draft.kind === 'exchange' && result.market && result.history !== undefined) {
     actions.open = undefined;
-    content.replaceChildren(
-      ...[stackCard(item), renderMarket(result.market, result), renderHistory(draft, result.history, result.market.currency), ...warnings].filter(
-        (n): n is HTMLElement => n !== null,
-      ),
+    return [stackCard(item), renderMarket(result.market, result), renderHistory(draft, result.history, result.market.currency), ...warnings].filter(
+      (n): n is HTMLElement => n !== null,
     );
-    return;
   }
   // Only traded on the Currency Exchange, which has no price (or couldn't be
   // reached): there are no trade site listings to fall back on.
   if (draft.kind === 'exchange' && draft.marketGroup) {
     actions.open = undefined;
     const nodes: Node[] = result.market === null ? [renderMarket(null)] : [];
-    content.replaceChildren(...nodes, ...warnings);
-    return;
+    return [...nodes, ...warnings];
   }
 
   const nodes: Node[] = [];
@@ -1669,7 +1725,7 @@ function renderResult(result: PriceResult, item?: ItemSummary): void {
     nodes.push(el('div', { class: 'notice' }, `Player listings on the trade site for ${draft.haveName}, price per item.${rate}`));
     nodes.push(renderResults(result, draft));
   }
-  content.replaceChildren(...nodes);
+  return nodes;
 }
 
 /**
@@ -1679,8 +1735,11 @@ function renderResult(result: PriceResult, item?: ItemSummary): void {
  */
 function hasSideColumn(state: OverlayState): boolean {
   if (state.status === 'result') return state.result.draft.kind === 'search';
+  if (state.status === 'idle') return false;
+  // A unique's last check, greyed out under the spinner or the error card.
+  if (state.stale) return state.stale.result.draft.kind === 'search';
   // An error card has no item lines to put a column beside.
-  if (state.status === 'idle' || state.status === 'error') return false;
+  if (state.status === 'error') return false;
   return ['Magic', 'Rare', 'Unique'].includes(state.item?.rarity ?? '');
 }
 
@@ -1702,8 +1761,10 @@ function render(state: OverlayState): void {
   if (state.status === 'idle') {
     actions = {};
     content.replaceChildren();
-  } else if (state.status === 'loading') renderLoading(state.message);
-  else if (state.status === 'error') renderError(state);
+  } else if (state.status === 'loading') {
+    if (state.stale) renderChecking(state.stale, state.item);
+    else renderLoading(state.message);
+  } else if (state.status === 'error') renderError(state);
   else renderResult(state.result, state.item);
 }
 

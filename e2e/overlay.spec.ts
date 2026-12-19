@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
@@ -19,9 +19,8 @@ const line = (page: Page, text: string | RegExp) => page.locator('.tt-line', { h
 let server: MockTradeServer;
 let app: ElectronApplication;
 
-/** Starts the app with a fresh user data folder, optionally seeded with a config. */
-async function launch(config?: object): Promise<void> {
-  const userData = mkdtempSync(join(tmpdir(), 'poe2pc-e2e-'));
+/** Starts the app with a fresh user data folder (or `userData`), optionally seeded with a config. */
+async function launch(config?: object, userData = mkdtempSync(join(tmpdir(), 'poe2pc-e2e-'))): Promise<void> {
   if (config) writeFileSync(join(userData, 'config.json'), JSON.stringify(config));
   app = await electron.launch({
     args: [root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
@@ -389,3 +388,47 @@ test('says when the price checker built a search the trade site rejects, and goe
   await expect(page.locator('#league')).toHaveText('Mock League');
 });
 
+test('shows the last check of a unique greyed out while the trade site answers, and under the error when it fails', async () => {
+  const userData = mkdtempSync(join(tmpdir(), 'poe2pc-e2e-'));
+  const restart = async () => {
+    await app.close();
+    await launch(undefined, userData);
+  };
+  await restart();
+  const first = await priceCheck(item('unique-body.txt'));
+  await expect(first.locator('.listing')).toHaveCount(5);
+  // Nothing to show the first time.
+  await expect(first.locator('.stale, .stale-note')).toHaveCount(0);
+  await expect.poll(() => existsSync(join(userData, 'last-prices.json'))).toBe(true);
+
+  // The next run, with a slow trade site: the last check shows meanwhile, greyed out and dead to the mouse.
+  await restart();
+  server.delays.push({ path: '/api/trade2/fetch/', ms: 2500 });
+  const page = await priceCheck(item('unique-body.txt'));
+  const note = page.locator('.stale-note');
+  await expect(note).toHaveText(/Checking prices\.\.\.\s*Last check · just now/);
+  await expect(page.locator('.tooltip.stale')).toHaveCount(1);
+  await expect(page.locator('.stale .listing')).toHaveCount(5);
+  expect(await page.locator('.tooltip.stale').evaluate((e) => (e as HTMLElement).inert)).toBe(true);
+  expect(await page.locator('.estimate.stale').evaluate((e) => Number(getComputedStyle(e).opacity))).toBeLessThan(1);
+  await expect(page.locator('#item-name')).toHaveText('Bristleboar');
+  await snapshot(page, 'unique-last-check');
+  // Then the new result takes its place.
+  await expect(page.locator('.stale, .stale-note')).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.locator('.listing')).toHaveCount(5);
+  await expect(page.locator('.tooltip')).toHaveCount(1);
+
+  // Another copy, and the trade site fails: the error card, then the last check under it.
+  await restart();
+  server.failures.push({ path: '/api/trade2/fetch/', status: 502, body: '<html>502 Bad Gateway</html>' });
+  const other = await priceCheck(item('unique-body.txt').replace('+30 to maximum Life', '+40 to maximum Life'));
+  await expect(other.locator('.check-error')).toBeVisible();
+  await expect(other.locator('.stale-note')).toHaveText('Last check (another copy) · just now');
+  await expect(other.locator('.tooltip.stale')).toHaveCount(1);
+  await snapshot(other, 'unique-last-check-error');
+  // Enter is still Try again, not the greyed-out search.
+  await other.keyboard.press('Enter');
+  await expect(other.locator('.check-error')).toHaveCount(0);
+  await expect(other.locator('.stale')).toHaveCount(0);
+  await expect(other.locator('.listing')).toHaveCount(5);
+});

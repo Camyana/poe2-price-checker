@@ -47,6 +47,11 @@ export class PriceChecker {
     return { api: this.api, data: this.data, config, league, market: this.market, art: this.art };
   }
 
+  /** The league picked in the settings; empty for the current challenge league, which context() looks up. */
+  configuredLeague(): string {
+    return this.getConfig().league;
+  }
+
   /** `excludeAccount`: leave this seller's listings out (the sale tracker pricing the player's own). */
   async check(item: ParsedItem, options: { excludeAccount?: string } = {}): Promise<PriceResult> {
     // Checking the same item again within a minute reuses the last answer:

@@ -3,7 +3,8 @@ import type { ParsedItem } from '../core/item/types';
 import type { PriceChecker } from '../core/pricing/price-checker';
 import type { ExchangeDraft, HistoryRange, PriceHistory, QueryDraft } from '../core/pricing/types';
 import { weighKey } from '../core/pricing/stat-weights';
-import type { ItemSummary } from '../shared/ipc';
+import { itemSignature, lastPriceKey, type LastPrices } from '../core/pricing/last-prices';
+import type { ItemSummary, StaleResult } from '../shared/ipc';
 import type { ModifierKey } from '../core/copy-keys';
 import { userActivity } from '../core/trade/activity';
 import { describeCheckError } from '../core/trade/check-error';
@@ -23,15 +24,19 @@ export class PriceCheckService {
   private weighing = 0;
   /** The last check or search, for the error card's Try again. */
   private last?: { text: string } | { draft: QueryDraft };
+  /** The league of the last answer, for finding a unique's last price before this one answers. */
+  private league?: string;
 
   /**
    * `advancedCopy`: whether the hotkey may copy with Ctrl+Alt+C. It's off
    * while the game pins tooltips on Alt (see core/game-keys.ts).
+   * `lastPrices`: each unique's last check, shown greyed out while it is checked again.
    */
   constructor(
     private readonly overlay: OverlayWindow,
     private checker: PriceChecker,
     private readonly advancedCopy: () => boolean = () => true,
+    private readonly lastPrices?: LastPrices,
   ) {
     // Closing the overlay abandons the check in flight: its result is dropped.
     overlay.onHidden(() => this.generation++);
@@ -82,13 +87,19 @@ export class PriceCheckService {
     }
 
     const summary = summarizeItem(item);
+    // A unique checked before shows that check, greyed out, until this one answers.
+    const unique = this.lastPrices ? lastPriceKey(item) : undefined;
+    const stale = unique ? this.lastPrice(unique, item) : undefined;
     this.overlay.show();
-    await this.overlay.send({ status: 'loading', item: summary });
+    await this.overlay.send({ status: 'loading', item: summary, stale });
 
     // Background trade work (the sale tracker, art lookups) waits while this runs.
     const done = userActivity.begin();
     try {
       const result = await this.checker.check(item);
+      this.league = result.league;
+      // Kept even when the overlay was closed meanwhile: it is still the latest price.
+      if (unique && result.draft.kind === 'search') this.lastPrices?.remember(unique, itemSignature(item), result);
       if (gen === this.generation) {
         await this.overlay.send({ status: 'result', item: summary, result });
         logResult(Date.now() - startedAt);
@@ -98,11 +109,22 @@ export class PriceCheckService {
     } catch (err) {
       log.error('Price check failed', err);
       if (gen === this.generation) {
-        await this.overlay.send({ status: 'error', item: summary, message: errorMessage(err), error: describeCheckError(err) });
+        await this.overlay.send({ status: 'error', item: summary, message: errorMessage(err), error: describeCheckError(err), stale });
       }
     } finally {
       done();
     }
+  }
+
+  /**
+   * The unique's last check in the league being checked, if it was a trade
+   * search. The league is the one in the settings, else the one the last
+   * check answered in; before any has, the one the player last checked in.
+   */
+  private lastPrice(key: string, item: ParsedItem): StaleResult | undefined {
+    const last = this.lastPrices?.find(key, this.checker.configuredLeague() || this.league);
+    if (!last || last.result.draft.kind !== 'search') return undefined;
+    return { result: last.result, at: last.at, of: last.signature === itemSignature(item) ? 'item' : 'copy' };
   }
 
   /**
@@ -183,6 +205,7 @@ export class PriceCheckService {
     const done = userActivity.begin();
     try {
       const result = await this.checker.rerun(draft);
+      this.league = result.league;
       if (gen === this.generation) {
         await this.overlay.send({ status: 'result', item, result });
         logResult(Date.now() - startedAt);

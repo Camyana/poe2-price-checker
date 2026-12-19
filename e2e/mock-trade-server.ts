@@ -21,7 +21,14 @@ export interface MockTradeServer {
    * contains `path` (like the trade site's 502s, 429s or a rejected search).
    */
   failures: MockFailure[];
+  /** Slow answers, each used once, by the first request whose path contains `path`. */
+  delays: MockDelay[];
   close(): Promise<void>;
+}
+
+export interface MockDelay {
+  path: string;
+  ms: number;
 }
 
 export interface MockFailure {
@@ -106,6 +113,7 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
   const ninja: string[] = [];
   const history: number[] = [];
   const failures: MockFailure[] = [];
+  const delays: MockDelay[] = [];
   const now = Date.now();
 
   const server: Server = createServer(async (req, res) => {
@@ -119,6 +127,12 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
       res.writeHead(status, { 'Content-Type': 'application/json', ...(limited ? RATE_HEADERS : {}) });
       res.end(JSON.stringify(body));
     };
+
+    const delay = delays.findIndex((d) => path.includes(d.path));
+    if (delay >= 0) {
+      const d = delays.splice(delay, 1)[0]!;
+      await new Promise((resolve) => setTimeout(resolve, d.ms));
+    }
 
     const failure = failures.findIndex((f) => path.includes(f.path));
     if (failure >= 0) {
@@ -362,6 +376,7 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
     ninja,
     history,
     failures,
+    delays,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }

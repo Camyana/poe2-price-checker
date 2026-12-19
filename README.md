@@ -84,6 +84,13 @@ leave that slot empty or pick another key.
   reliability score out of 100, from Very Low to Very High, which rises with
   how many match and how closely the cheapest agree (hover it for why). It is
   not a sales model, so it has no per-mod multipliers.
+- Checking a unique you've checked before shows that last check, greyed
+  out, under the spinner until the trade site answers ("Last check · 2h
+  ago"), so a slow trade site still gives you an idea of the price. If the
+  check fails, it stays under the error card. "Another copy" means the last
+  check was of a different copy, whose lines show that copy's rolls. The
+  last check of each unique (up to 200, for two weeks, per league) is kept
+  in `last-prices.json` in the settings folder.
 - Stackables (currency, runes, omens, fragments...) show their in-game
   **Currency Exchange** price from poe.ninja instead, with a 7-day chart.
   Under the price is how many make the next currency up: an Exalted Orb for

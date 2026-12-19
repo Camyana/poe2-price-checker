@@ -45,17 +45,30 @@ export interface ItemSummary {
   stack?: number;
 }
 
+/**
+ * The last check of the unique being checked (core/pricing/last-prices.ts),
+ * shown greyed out under the spinner until the trade site answers, and
+ * under the error card when it doesn't.
+ */
+export interface StaleResult {
+  result: PriceResult;
+  /** When it was checked (ISO). */
+  at: string;
+  /** Whether it was this same item or another copy of the unique. */
+  of: 'item' | 'copy';
+}
+
 export type OverlayState =
   /** Blank overlay, sent when it is closed so the next open starts fresh. */
   | { status: 'idle'; item?: undefined }
-  | { status: 'loading'; item?: ItemSummary; message?: string }
+  | { status: 'loading'; item?: ItemSummary; message?: string; stale?: StaleResult }
   | { status: 'result'; item?: ItemSummary; result: PriceResult }
   /**
    * A check or search that failed. `message` is the raw error; `error` says
    * whose problem it is and whether to try again (core/trade/check-error.ts).
    * `afterSearch`: it was a search from the overlay, so its filters can be gone back to.
    */
-  | { status: 'error'; item?: ItemSummary; message: string; error?: CheckError; afterSearch?: boolean };
+  | { status: 'error'; item?: ItemSummary; message: string; error?: CheckError; afterSearch?: boolean; stale?: StaleResult };
 
 /** What the preload script exposes to the overlay as `window.overlay`. */
 export interface OverlayBridge {

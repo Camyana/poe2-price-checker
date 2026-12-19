@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { PoeNinjaMarket } from '../core/pricing/currency-market';
 import { ExchangeHistory } from '../core/pricing/exchange-history';
 import { PriceChecker } from '../core/pricing/price-checker';
+import { LastPrices } from '../core/pricing/last-prices';
 import { UniqueArt } from '../core/pricing/unique-art';
 import type { ExchangeDraft, HistoryRange, QueryDraft } from '../core/pricing/types';
 import { RateLimiter } from '../core/trade/rate-limiter';
@@ -46,6 +47,7 @@ import { RevealOverlay } from './reveal-overlay';
 import { SalesTracker } from './sales-tracker';
 import { TierChecker } from './tier-checker';
 import { uniqueArtFile } from './unique-art-store';
+import { lastPricesFile } from './last-prices-file';
 import { Updater } from './updater';
 import { AppearanceWindow, OverlayAppearance } from './appearance';
 import { hotkeyMenuLines, withKey, type HotkeyProblems } from '../core/hotkey-menu';
@@ -144,7 +146,7 @@ async function start(): Promise<void> {
   );
   // Copies with Ctrl+Alt+C only while Alt doesn't pin tooltips in the game.
   const gameKeys = new GameKeyBindings();
-  const service = new PriceCheckService(overlay, createChecker(store), () => !gameKeys.altPinsPopups());
+  const service = new PriceCheckService(overlay, createChecker(store), () => !gameKeys.altPinsPopups(), new LastPrices(lastPricesFile()));
   // "Reload in game" types /reloaditemfilter in the game's chat. e2e runs never
   // type into a real window: they only note which filter asked.
   const filterReloads: string[] = [];
