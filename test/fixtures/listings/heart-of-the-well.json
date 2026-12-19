@@ -1,0 +1,366 @@
+{
+ "revealed": {
+  "realm": "poe2",
+  "verified": true,
+  "w": 1,
+  "h": 1,
+  "league": "Conquerors of Wraeclast",
+  "id": "e6f111d529cf52a9083f7a6a964cc4521df1fb48903552636c6c893aab1f42af",
+  "name": "Heart of the Well",
+  "typeLine": "Diamond",
+  "baseType": "Diamond",
+  "rarity": "Unique",
+  "ilvl": 82,
+  "identified": true,
+  "note": "~b/o 2 divine",
+  "properties": [
+   {
+    "name": "[Jewel]",
+    "values": [],
+    "displayMode": 0,
+    "type": 109
+   },
+   {
+    "name": "Limited to",
+    "values": [
+     [
+      "1",
+      0
+     ]
+    ],
+    "displayMode": 0
+   }
+  ],
+  "explicitMods": [
+   {
+    "description": "[Gain] 15% of Damage as Extra [Lightning] Damage",
+    "flags": {
+     "desecrated": true
+    },
+    "domain": "desecrated",
+    "hash": "stat.desecrated.stat_3278136794",
+    "mods": [
+     {
+      "magnitudes": [
+       {
+        "min": "9",
+        "max": "15"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "+1% to [MaximumResistances|Maximum Cold Resistance]",
+    "flags": {
+     "desecrated": true
+    },
+    "domain": "desecrated",
+    "hash": "stat.desecrated.stat_3676141501",
+    "mods": [
+     {
+      "magnitudes": [
+       {
+        "min": "1",
+        "max": "1"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "8% increased Skill Effect Duration",
+    "flags": {
+     "desecrated": true
+    },
+    "domain": "desecrated",
+    "hash": "stat.desecrated.stat_3377888098",
+    "mods": [
+     {
+      "magnitudes": [
+       {
+        "min": "3",
+        "max": "8"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "Regenerate 1.3% of maximum Life per Second if you've used a Life [Flask] in the past 10 seconds",
+    "flags": {
+     "desecrated": true
+    },
+    "domain": "desecrated",
+    "hash": "stat.desecrated.stat_3161573445",
+    "mods": [
+     {
+      "magnitudes": [
+       {
+        "min": "1",
+        "max": "1.5"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "desecrated": true,
+  "descrText": "Place into an allocated Jewel Socket on the Passive Skill Tree. Right click to remove from the Socket.",
+  "flavourText": [
+   "Countless souls scream in agonising harmony,\r",
+   "forever sinking under the weight of the newly dead."
+  ],
+  "frameType": 3,
+  "frameTypeId": "Unique",
+  "extended": {
+   "hashes": {
+    "desecrated": [
+     [
+      "desecrated.stat_3278136794",
+      [
+       0
+      ]
+     ],
+     [
+      "desecrated.stat_3676141501",
+      [
+       3
+      ]
+     ],
+     [
+      "desecrated.stat_3377888098",
+      [
+       2
+      ]
+     ],
+     [
+      "desecrated.stat_3161573445",
+      [
+       1
+      ]
+     ]
+    ]
+   }
+  }
+ },
+ "maxRes": {
+  "realm": "poe2",
+  "verified": true,
+  "w": 1,
+  "h": 1,
+  "league": "Conquerors of Wraeclast",
+  "id": "10c22409e88a813ccc43e411a0eedf7051c0df721dfa0d5c3e518bc604b99bd0",
+  "name": "Heart of the Well",
+  "typeLine": "Diamond",
+  "baseType": "Diamond",
+  "rarity": "Unique",
+  "ilvl": 82,
+  "identified": true,
+  "note": "~b/o 20 chaos",
+  "properties": [
+   {
+    "name": "[Jewel]",
+    "values": [],
+    "displayMode": 0,
+    "type": 109
+   },
+   {
+    "name": "Limited to",
+    "values": [
+     [
+      "1",
+      0
+     ]
+    ],
+    "displayMode": 0
+   }
+  ],
+  "explicitMods": [
+   {
+    "description": "+1% to [MaximumResistances|Maximum Lightning Resistance]",
+    "flags": {
+     "desecrated": true
+    },
+    "domain": "desecrated",
+    "hash": "stat.desecrated.stat_1011760251",
+    "mods": [
+     {
+      "magnitudes": [
+       {
+        "min": "1",
+        "max": "1"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "+38% [Surpassing] chance to [Pierce|Pierce] a target",
+    "flags": {
+     "desecrated": true
+    },
+    "domain": "desecrated",
+    "hash": "stat.desecrated.stat_2321178454",
+    "mods": [
+     {
+      "magnitudes": [
+       {
+        "min": "30",
+        "max": "50"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "13% increased [CooldownRecovery|Cooldown Recovery Rate]",
+    "flags": {
+     "desecrated": true
+    },
+    "domain": "desecrated",
+    "hash": "stat.desecrated.stat_1004011302",
+    "mods": [
+     {
+      "magnitudes": [
+       {
+        "min": "10",
+        "max": "18"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "Gain 1 [Rage|Rage] on [Melee] [Hit]",
+    "flags": {
+     "desecrated": true
+    },
+    "domain": "desecrated",
+    "hash": "stat.desecrated.stat_2709367754",
+    "mods": [
+     {
+      "magnitudes": [
+       {
+        "min": "1",
+        "max": "1"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "desecrated": true,
+  "descrText": "Place into an allocated Jewel Socket on the Passive Skill Tree. Right click to remove from the Socket.",
+  "flavourText": [
+   "Countless souls scream in agonising harmony,\r",
+   "forever sinking under the weight of the newly dead."
+  ],
+  "frameType": 3,
+  "frameTypeId": "Unique",
+  "extended": {
+   "hashes": {
+    "desecrated": [
+     [
+      "desecrated.stat_1011760251",
+      [
+       3
+      ]
+     ],
+     [
+      "desecrated.stat_2321178454",
+      [
+       1
+      ]
+     ],
+     [
+      "desecrated.stat_1004011302",
+      [
+       0
+      ]
+     ],
+     [
+      "desecrated.stat_2709367754",
+      [
+       2
+      ]
+     ]
+    ]
+   }
+  }
+ },
+ "unrevealed": {
+  "realm": "poe2",
+  "verified": true,
+  "w": 1,
+  "h": 1,
+  "league": "Conquerors of Wraeclast",
+  "id": "873b27dbf70e372bc450c90efe4b1d474d6daeb451cdee9802a9803c213fceae",
+  "name": "Heart of the Well",
+  "typeLine": "Diamond",
+  "baseType": "Diamond",
+  "rarity": "Unique",
+  "ilvl": 82,
+  "identified": true,
+  "note": "~b/o 80 chaos",
+  "properties": [
+   {
+    "name": "[Jewel]",
+    "values": [],
+    "displayMode": 0,
+    "type": 109
+   },
+   {
+    "name": "Limited to",
+    "values": [
+     [
+      "1",
+      0
+     ]
+    ],
+    "displayMode": 0
+   }
+  ],
+  "veiledMods": [
+   {
+    "description": "Prefix Modifier \"\"",
+    "image": "Prefix02",
+    "flags": {
+     "veiled": true
+    }
+   },
+   {
+    "description": "Prefix Modifier \"\"",
+    "image": "Prefix06",
+    "flags": {
+     "veiled": true
+    }
+   },
+   {
+    "description": "Suffix Modifier \"\"",
+    "image": "Suffix05",
+    "flags": {
+     "veiled": true
+    }
+   },
+   {
+    "description": "Suffix Modifier \"\"",
+    "image": "Suffix06",
+    "flags": {
+     "veiled": true
+    }
+   }
+  ],
+  "desecrated": true,
+  "descrText": "Place into an allocated Jewel Socket on the Passive Skill Tree. Right click to remove from the Socket.",
+  "flavourText": [
+   "Countless souls scream in agonising harmony,\r",
+   "forever sinking under the weight of the newly dead."
+  ],
+  "frameType": 3,
+  "frameTypeId": "Unique",
+  "extended": {
+   "hashes": {}
+  }
+ }
+}

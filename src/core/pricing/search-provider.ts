@@ -1,4 +1,4 @@
-import type { ParsedItem } from '../item/types';
+import type { ItemMod, ParsedItem } from '../item/types';
 import { buildSearchQuery } from './query-builder';
 import { summarize } from './summarize';
 import { normalizeListings, summarizeNormalized } from './normalize';
@@ -12,6 +12,7 @@ import { propertyDrafts } from './properties';
 import { listedItem, markMatches } from './listed-item';
 import { compareWithYours } from './compare';
 import { uniqueRolls, type UniqueRoll } from './unique-rolls';
+import { heartMods, heartWhy, isHeartOfTheWell, UNREVEALED_STAT, unrevealedSide, type HeartMod } from './heart-of-the-well';
 import { isLocalLine } from './local-stats';
 import { affixCounts, MID_SCORE, modValues, type ModValue } from './mod-value';
 import type {
@@ -23,7 +24,7 @@ import type {
   StatFilterDraft,
   UniqueChoice,
 } from './types';
-import { cleanModText, type StatIndex } from '../trade/stat-index';
+import { cleanModText, type StatIndex, type StatMatch } from '../trade/stat-index';
 
 /** The trade site's "Exalted or Divine Orbs" price option. */
 export const EXALTED_OR_DIVINE = 'exalted_divine';
@@ -80,6 +81,9 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
       // A unique's mods are always the same: only the ones that roll set one
       // copy apart from another.
       const rolls = isUnique ? uniqueRolls(item) : undefined;
+      // Heart of the Well's mods are drawn from a pool, so which ones it got
+      // sets its price, not how they rolled (heart-of-the-well.ts).
+      const heart = isUnique && isHeartOfTheWell(item) ? heartMods(item) : undefined;
       const properties = propertyDrafts(item, {
         minPercent,
         enableByDefault: !isUnique && item.rarity !== 'Normal',
@@ -107,10 +111,15 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
         values: ctx.config.pricing.autoSelectMods ? values : undefined,
         unmatched,
         uniqueRolls: rolls,
+        heart,
         propertyFeeds: properties.feeds,
       });
       if (unmatched.length) draft.unsearchable = unmatched;
-      const counts = values ? affixCounts(item) : undefined;
+      if (isUnique) {
+        const unrevealed = unrevealedFilter(item);
+        if (unrevealed) draft.stats.push(unrevealed);
+      }
+      const counts = values ? affixCounts(item) : heart ? heartAffixCounts(item, heart) : undefined;
       if (counts) draft.affixCounts = counts;
       // Value rules only switch on what sets the price, so every one of those
       // must match (a listing missing the resistance isn't the same ring).
@@ -289,6 +298,11 @@ export interface StatDraftOptions {
   unmatched?: string[];
   /** For a unique: each mod's roll (see unique-rolls.ts). Rolled mods start on. */
   uniqueRolls?: (UniqueRoll | undefined)[];
+  /**
+   * For a Heart of the Well: which of its pool's mods each line is (see
+   * heart-of-the-well.ts). Judged by which mod it is, in place of uniqueRolls.
+   */
+  heart?: (HeartMod | undefined)[];
   /** For each mod (index into item.mods), the property filters it feeds (see PropertyDrafts.feeds). */
   propertyFeeds?: Map<number, string[]>;
 }
@@ -386,9 +400,15 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
   const judgedWhy = new Map<StatFilterDraft, string>();
   // A relic's lines are the trade site's Sanctum stats.
   const sanctum = /\bRelics?$/i.test(item.itemClass);
+  // A Heart of the Well with an Extra Damage mod: that mod sets its price.
+  const heartPriced = !!options.heart?.some((h) => h?.worth === 'sets');
   item.mods.forEach((mod, i) => {
     if (joinedInto.has(i)) return;
+    const heartMod = options.heart?.[i];
     let match = index.match(mod, { local: isLocalLine(item.itemClass, mod.text), sanctum });
+    // A Heart of the Well's mod is searched by the pool's own stat, so it is
+    // found even if the stat list words it differently.
+    if (heartMod && !match) match = heartMatch(heartMod, mod);
     // Without any icon or markup the game left in the copied line.
     let label = tidy(mod.text);
     // A line the game broke in two (around an inline icon, or a two-line
@@ -406,7 +426,8 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
       // A line without a number may be flavour text, unless the advanced copy
       // put it under a modifier header.
       const isMod = (mod.labelled || SEARCHABLE_LOOKING.test(mod.text)) && !NOT_A_MOD.test(mod.text);
-      if (options.unmatched && isMod) options.unmatched.push(tidy(mod.text));
+      // An unrevealed mod has no stat yet; a unique's count of them is a filter of its own.
+      if (options.unmatched && isMod && !unrevealedSide(mod.text)) options.unmatched.push(tidy(mod.text));
       return;
     }
     const value = values?.[i];
@@ -444,7 +465,8 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
         judgedWhy.set(draft, value.why);
       }
     }
-    if (options.uniqueRolls) judgeUniqueRoll(draft, options.uniqueRolls[i], match.value, coveredMods.has(i));
+    if (heartMod) judgeHeartMod(draft, heartMod, heartPriced);
+    else if (options.uniqueRolls) judgeUniqueRoll(draft, options.uniqueRolls[i], match.value, coveredMods.has(i));
     const affix = options.affixes?.[i] ?? value;
     if (affix?.side) draft.affix = affix.side;
     if (affix?.affix !== undefined) draft.affixGroup = affix.affix;
@@ -535,6 +557,66 @@ function judgeUniqueRoll(draft: StatFilterDraft, roll: UniqueRoll | undefined, v
       ? `${rolls} on this unique; yours is ${Math.round(roll.position! * 100)}% of the way up. Starts on.`
       : 'Roll range unknown, so it starts on: a line that never changes matches every copy anyway.';
   }
+}
+
+/** A Heart of the Well line the stat list didn't match, searched by its pool stat. */
+function heartMatch(heart: HeartMod, mod: ItemMod): StatMatch | undefined {
+  const value = mod.values[0];
+  if (value === undefined) return undefined;
+  // "(5-10)% reduced Slowing Potency" is the site's "increased" stat, negative.
+  const negated = /\b(reduced|less)\b/i.test(mod.text);
+  return { id: heart.stat, tradeText: mod.text, value: negated ? -Math.abs(value) : value, negated };
+}
+
+/**
+ * A Heart of the Well's line: on when it's a mod that sets or lifts the
+ * price, off otherwise. Searched as the trade site's desecrated stat, the
+ * domain its listings give these lines, whatever the copy called it.
+ */
+function judgeHeartMod(draft: StatFilterDraft, heart: HeartMod, priced: boolean): void {
+  draft.id = heart.stat;
+  draft.affix = heart.side;
+  if (heart.range && heart.position !== undefined) draft.roll = { percent: Math.round(heart.position * 100), range: heart.range };
+  const { on, why } = heartWhy(heart, priced);
+  draft.enabled = on;
+  draft.verdict = on ? 'valuable' : 'low';
+  draft.why = heart.range ? `Rolls ${heart.range}. ${why}` : why;
+}
+
+/**
+ * A unique's unrevealed mods, as one filter: the count of them (Dec 19 2026:
+ * unrevealed Hearts of the Well asked about 4 div, revealed ones mostly 5 to
+ * 15 chaos). Undefined when every mod is revealed.
+ */
+function unrevealedFilter(item: ParsedItem): StatFilterDraft | undefined {
+  const count = item.mods.filter((m) => unrevealedSide(m.text)).length;
+  if (!count) return undefined;
+  return {
+    id: UNREVEALED_STAT,
+    label: 'Unrevealed Modifiers',
+    source: 'pseudo',
+    enabled: true,
+    keyTotal: true,
+    itemValue: count,
+    min: count,
+    max: count,
+    why:
+      'Unrevealed mods are a gamble buyers pay for, so the search keeps to copies with as many still unrevealed. ' +
+      'Starts on.',
+  };
+}
+
+/** A Heart of the Well's prefixes and suffixes, revealed or not; undefined when a line's side is unknown. */
+function heartAffixCounts(item: ParsedItem, heart: (HeartMod | undefined)[]): SearchDraft['affixCounts'] {
+  let prefixes = 0;
+  let suffixes = 0;
+  for (const [i, mod] of item.mods.entries()) {
+    const side = heart[i]?.side ?? unrevealedSide(mod.text);
+    if (side === 'unknown') return undefined;
+    if (side === 'prefix') prefixes++;
+    else if (side === 'suffix') suffixes++;
+  }
+  return prefixes + suffixes ? { prefixes, suffixes } : undefined;
 }
 
 /**

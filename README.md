@@ -61,6 +61,15 @@ leave that slot empty or pick another key.
   Damage", unique effects) are filters too. A line the trade site has no
   filter for is shown greyed out. Relic lines are searched as the site's
   Sanctum stats. A corrupted item is compared with other corrupted ones.
+- **Heart of the Well** (the unique Diamond) knows all 73 mods it can roll
+  and searches them as the trade site's desecrated stats. Only the lines
+  that set its price start on: Gain % of Damage as Extra Fire, Cold,
+  Lightning or Chaos Damage, or, on a copy without one, +1% to Maximum
+  Resistance. The rest start off, because copies with only those lines ask
+  the same 5 to 15 chaos whatever they roll. Each line shows how far up its
+  range it rolled. A copy with mods still unrevealed is compared with copies
+  with as many unrevealed (**Unrevealed Modifiers**), since buyers pay for
+  the gamble.
 - **Weigh stats** finds which of your item's stats raise its price. It
   prices any copy with no stat filters (for a unique, any copy of it; for a
   rare or magic item, any rare or magic item of the base), shown as "Any
@@ -709,7 +718,11 @@ then choose **Reload settings file**.
      when the game's **Pin popups** key isn't Alt (read from
      `poe2_production_Config.ini`, `src/core/game-keys.ts`), because its Alt
      would leave the item's tooltip pinned. With the plain copy, every
-     numbered mod on a unique starts on. **Weigh stats**
+     numbered mod on a unique starts on. Heart of the Well
+     (`src/core/pricing/heart-of-the-well.ts`) has its own rules: its 73
+     desecrated mods come from `heart-mods.json` (built from Path of
+     Building by `scripts/build-heart-mods.mjs`), and a table of which
+     mods set its price decides what starts on. **Weigh stats**
      (`src/core/pricing/stat-weights.ts`) runs one search for any copy and
      one per weighed line (`weighableLines`: DPS and defence totals, key
      pseudo totals on rares, then mod lines), through the same provider and

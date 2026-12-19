@@ -1,0 +1,371 @@
+{
+ "source": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2 (dev) src/Data/ModVeiled.lua, MIT. Item data (c) Grinding Gear Games.",
+ "generated": "2026-12-19",
+ "mods": [
+  {
+   "side": "prefix",
+   "text": "Gain (9-15)% of Damage as Extra Fire Damage",
+   "stat": "desecrated.stat_3015669065"
+  },
+  {
+   "side": "prefix",
+   "text": "Gain (7-13)% of Damage as Extra Chaos Damage",
+   "stat": "desecrated.stat_3398787959"
+  },
+  {
+   "side": "prefix",
+   "text": "Gain (9-15)% of Damage as Extra Cold Damage",
+   "stat": "desecrated.stat_2505884597"
+  },
+  {
+   "side": "prefix",
+   "text": "Gain (9-15)% of Damage as Extra Lightning Damage",
+   "stat": "desecrated.stat_3278136794"
+  },
+  {
+   "side": "prefix",
+   "text": "Minions Revive (5-10)% faster",
+   "stat": "desecrated.stat_2639966148"
+  },
+  {
+   "side": "prefix",
+   "text": "(4-8)% increased Skill Speed",
+   "stat": "desecrated.stat_970213192"
+  },
+  {
+   "side": "prefix",
+   "text": "(8-16)% increased Mana Cost Efficiency",
+   "stat": "desecrated.stat_4101445926"
+  },
+  {
+   "side": "prefix",
+   "text": "(10-18)% increased Cooldown Recovery Rate",
+   "stat": "desecrated.stat_1004011302"
+  },
+  {
+   "side": "prefix",
+   "text": "+(30-50)% Surpassing chance to Pierce a target",
+   "stat": "desecrated.stat_2321178454"
+  },
+  {
+   "side": "prefix",
+   "text": "(10-15)% increased Skill Effect Duration",
+   "stat": "desecrated.stat_3377888098"
+  },
+  {
+   "side": "prefix",
+   "text": "Minions gain (10-15)% of their maximum Life as Extra maximum Energy Shield",
+   "stat": "desecrated.stat_943702197"
+  },
+  {
+   "side": "prefix",
+   "text": "Minions Regenerate (1-3)% of maximum Life per second",
+   "stat": "desecrated.stat_2479683456"
+  },
+  {
+   "side": "prefix",
+   "text": "(15-25)% increased Damage while your Companion is in your Presence",
+   "stat": "desecrated.stat_693180608"
+  },
+  {
+   "side": "prefix",
+   "text": "(5-10)% chance to Aggravate Bleeding on targets you Hit with Attacks",
+   "stat": "desecrated.stat_2705185939"
+  },
+  {
+   "side": "prefix",
+   "text": "(15-25)% chance for Lightning Damage with Hits to be Lucky",
+   "stat": "desecrated.stat_2466011626"
+  },
+  {
+   "side": "prefix",
+   "text": "Recover (2-4)% of maximum Life on Killing a Poisoned Enemy",
+   "stat": "desecrated.stat_1781372024"
+  },
+  {
+   "side": "prefix",
+   "text": "(8-15)% of Leech is Instant",
+   "stat": "desecrated.stat_3561837752"
+  },
+  {
+   "side": "prefix",
+   "text": "(40-60)% increased Evasion Rating from Equipped Body Armour",
+   "stat": "desecrated.stat_3509362078"
+  },
+  {
+   "side": "prefix",
+   "text": "(40-60)% increased Armour from Equipped Body Armour",
+   "stat": "desecrated.stat_1015576579"
+  },
+  {
+   "side": "prefix",
+   "text": "(40-60)% increased Energy Shield from Equipped Body Armour",
+   "stat": "desecrated.stat_1195319608"
+  },
+  {
+   "side": "prefix",
+   "text": "(6-12)% chance for Trigger skills to refund half of Energy Spent",
+   "stat": "desecrated.stat_599320227"
+  },
+  {
+   "side": "prefix",
+   "text": "(20-30)% increased Mana Regeneration Rate while moving",
+   "stat": "desecrated.stat_1327522346"
+  },
+  {
+   "side": "prefix",
+   "text": "(15-25)% increased Culling Strike Threshold",
+   "stat": "desecrated.stat_2830644599"
+  },
+  {
+   "side": "prefix",
+   "text": "(5-10)% of Physical Damage prevented Recouped as Life",
+   "stat": "desecrated.stat_1374654984"
+  },
+  {
+   "side": "prefix",
+   "text": "+1% to all Maximum Elemental Resistances",
+   "stat": "desecrated.stat_1978899297"
+  },
+  {
+   "side": "prefix",
+   "text": "(40-60)% increased Ice Crystal Life",
+   "stat": "desecrated.stat_3274422940"
+  },
+  {
+   "side": "prefix",
+   "text": "(8-14)% increased speed of Recoup Effects",
+   "stat": "desecrated.stat_2363593824"
+  },
+  {
+   "side": "prefix",
+   "text": "Regenerate (1-1.5)% of maximum Life per Second if you've used a Life Flask in the past 10 seconds",
+   "stat": "desecrated.stat_3161573445"
+  },
+  {
+   "side": "prefix",
+   "text": "Recover (5-10)% of maximum Mana when a Charm is used",
+   "stat": "desecrated.stat_4121454694"
+  },
+  {
+   "side": "prefix",
+   "text": "(10-15)% chance when a Charm is used to use another Charm without consuming Charges",
+   "stat": "desecrated.stat_1949851472"
+  },
+  {
+   "side": "prefix",
+   "text": "Charms applied to you have (15-25)% increased Effect",
+   "stat": "desecrated.stat_3480095574"
+  },
+  {
+   "side": "prefix",
+   "text": "+(2-4)% to Thorns Critical Hit Chance",
+   "stat": "desecrated.stat_2715190555"
+  },
+  {
+   "side": "prefix",
+   "text": "Gain Physical Thorns damage equal to (4-6)% of Item Armour on Equipped Body Armour",
+   "stat": "desecrated.stat_1793740180"
+  },
+  {
+   "side": "prefix",
+   "text": "(5-8)% increased Attack Speed while a Rare or Unique Enemy is in your Presence",
+   "stat": "desecrated.stat_314741699"
+  },
+  {
+   "side": "prefix",
+   "text": "(15-25)% increased Exposure Effect",
+   "stat": "desecrated.stat_2074866941"
+  },
+  {
+   "side": "suffix",
+   "text": "+1% to Maximum Fire Resistance",
+   "stat": "desecrated.stat_4095671657"
+  },
+  {
+   "side": "suffix",
+   "text": "+1% to Maximum Cold Resistance",
+   "stat": "desecrated.stat_3676141501"
+  },
+  {
+   "side": "suffix",
+   "text": "+1% to Maximum Lightning Resistance",
+   "stat": "desecrated.stat_1011760251"
+  },
+  {
+   "side": "suffix",
+   "text": "(3-8)% increased Skill Effect Duration",
+   "stat": "desecrated.stat_3377888098"
+  },
+  {
+   "side": "suffix",
+   "text": "(6-12)% increased Life Regeneration rate",
+   "stat": "desecrated.stat_44972811"
+  },
+  {
+   "side": "suffix",
+   "text": "(6-12)% increased Stun Buildup",
+   "stat": "desecrated.stat_239367161"
+  },
+  {
+   "side": "suffix",
+   "text": "(5-10)% increased Stun Threshold",
+   "stat": "desecrated.stat_680068163"
+  },
+  {
+   "side": "suffix",
+   "text": "Gain 1 Rage on Melee Hit",
+   "stat": "desecrated.stat_2709367754"
+  },
+  {
+   "side": "suffix",
+   "text": "Gain (1-2) Rage when Hit by an Enemy",
+   "stat": "desecrated.stat_3292710273"
+  },
+  {
+   "side": "suffix",
+   "text": "(2-3)% of Skill Mana Costs Converted to Life Costs",
+   "stat": "desecrated.stat_2480498143"
+  },
+  {
+   "side": "suffix",
+   "text": "(4-8)% increased chance to inflict Ailments",
+   "stat": "desecrated.stat_1772247089"
+  },
+  {
+   "side": "suffix",
+   "text": "(6-12)% increased Elemental Ailment Threshold",
+   "stat": "desecrated.stat_3544800472"
+  },
+  {
+   "side": "suffix",
+   "text": "(2-3)% increased Attack Speed",
+   "stat": "desecrated.stat_681332047"
+  },
+  {
+   "side": "suffix",
+   "text": "(2-3)% increased Cooldown Recovery Rate",
+   "stat": "desecrated.stat_1004011302"
+  },
+  {
+   "side": "suffix",
+   "text": "Debuffs on you expire (4-8)% faster",
+   "stat": "desecrated.stat_1238227257"
+  },
+  {
+   "side": "suffix",
+   "text": "Damaging Ailments deal damage (2-4)% faster",
+   "stat": "desecrated.stat_538241406"
+  },
+  {
+   "side": "suffix",
+   "text": "(1-2)% increased Movement Speed",
+   "stat": "desecrated.stat_2250533757"
+  },
+  {
+   "side": "suffix",
+   "text": "(5-10)% reduced Slowing Potency of Debuffs on You",
+   "stat": "desecrated.stat_924253255"
+  },
+  {
+   "side": "suffix",
+   "text": "(4-8)% increased Flask Charges gained",
+   "stat": "desecrated.stat_1836676211"
+  },
+  {
+   "side": "suffix",
+   "text": "(4-8)% increased Flask Effect Duration",
+   "stat": "desecrated.stat_3741323227"
+  },
+  {
+   "side": "suffix",
+   "text": "(5-10)% chance to Poison on Hit",
+   "stat": "desecrated.stat_795138349"
+  },
+  {
+   "side": "suffix",
+   "text": "(5-10)% chance to inflict Bleeding",
+   "stat": "desecrated.stat_2174054121"
+  },
+  {
+   "side": "suffix",
+   "text": "(2-3)% increased Cast Speed",
+   "stat": "desecrated.stat_2891184298"
+  },
+  {
+   "side": "suffix",
+   "text": "(4-8)% increased Critical Hit Chance",
+   "stat": "desecrated.stat_587431675"
+  },
+  {
+   "side": "suffix",
+   "text": "(6-12)% increased Critical Damage Bonus",
+   "stat": "desecrated.stat_3556824919"
+  },
+  {
+   "side": "suffix",
+   "text": "(6-12)% increased Critical Spell Damage Bonus",
+   "stat": "desecrated.stat_274716455"
+  },
+  {
+   "side": "suffix",
+   "text": "(4-8)% increased Critical Hit Chance for Spells",
+   "stat": "desecrated.stat_737908626"
+  },
+  {
+   "side": "suffix",
+   "text": "(2-3)% of Damage is taken from Mana before Life",
+   "stat": "desecrated.stat_458438597"
+  },
+  {
+   "side": "suffix",
+   "text": "Recover (1-2)% of maximum Life on Kill",
+   "stat": "desecrated.stat_2023107756"
+  },
+  {
+   "side": "suffix",
+   "text": "Recover (1-2)% of maximum Mana on Kill",
+   "stat": "desecrated.stat_1604736568"
+  },
+  {
+   "side": "suffix",
+   "text": "(2-3)% of Damage taken Recouped as Life",
+   "stat": "desecrated.stat_1444556985"
+  },
+  {
+   "side": "suffix",
+   "text": "(4-8)% increased Mana Regeneration Rate",
+   "stat": "desecrated.stat_789117908"
+  },
+  {
+   "side": "suffix",
+   "text": "Minions have (3-12)% additional Physical Damage Reduction",
+   "stat": "desecrated.stat_3119612865"
+  },
+  {
+   "side": "suffix",
+   "text": "Minions have (2-3)% increased Attack and Cast Speed",
+   "stat": "desecrated.stat_3091578504"
+  },
+  {
+   "side": "suffix",
+   "text": "Minions have (6-12)% increased Critical Hit Chance",
+   "stat": "desecrated.stat_491450213"
+  },
+  {
+   "side": "suffix",
+   "text": "Minions have +(3-4)% to all Elemental Resistances",
+   "stat": "desecrated.stat_1423639565"
+  },
+  {
+   "side": "suffix",
+   "text": "Add (4-10)% of maximum Energy Shield to your Stun Threshold",
+   "stat": "desecrated.stat_3102607795"
+  },
+  {
+   "side": "suffix",
+   "text": "Add (4-10)% of maximum Energy Shield to your Ailment Threshold",
+   "stat": "desecrated.stat_3248607513"
+  }
+ ]
+}

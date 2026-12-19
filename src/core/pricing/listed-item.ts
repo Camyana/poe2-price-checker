@@ -7,6 +7,7 @@
  * card can show why the listing came up.
  */
 import { toTemplate } from '../trade/stat-index';
+import { UNREVEALED_STAT } from './heart-of-the-well';
 import { PSEUDO_RULES } from './pseudo';
 import type { SearchDraft } from './types';
 
@@ -57,6 +58,8 @@ export interface ListedMod {
   matched?: boolean;
   /** How it compares with the same stat on the checked item. */
   vs?: Versus;
+  /** A desecrated mod not yet revealed: the item has the slot, not the stat. */
+  unrevealed?: boolean;
 }
 
 export interface ListedItem {
@@ -149,6 +152,7 @@ export function listedItem(raw: unknown): ListedItem | undefined {
     // Granted skills sit with the implicits, as in game.
     if (listKind === 'implicit') mods.push(...grantedSkills(raw.grantedSkills));
   }
+  mods.push(...unrevealedMods(raw.veiledMods));
 
   const properties = list(raw.properties).map(property).filter((p): p is ListedProperty => p !== undefined);
 
@@ -230,6 +234,21 @@ function modLine(line: unknown, listKind: ListedModKind, hash: unknown): ListedM
   return mod;
 }
 
+/**
+ * Unrevealed desecrated mods: the trade site lists them as `veiledMods`,
+ * each only its side (live, 2026-12-19: `{description: 'Prefix Modifier ""',
+ * flags: {veiled: true}}` on an unrevealed Heart of the Well).
+ */
+function unrevealedMods(raw: unknown): ListedMod[] {
+  return list(raw)
+    .filter(isRaw)
+    .map((m): ListedMod => {
+      const side = /\b(prefix|suffix)\b/i.exec(str(m.description) ?? '')?.[1];
+      const text = side ? `Unrevealed ${side.charAt(0).toUpperCase()}${side.slice(1).toLowerCase()}` : 'Unrevealed Modifier';
+      return { text, kind: 'desecrated', unrevealed: true };
+    });
+}
+
 function grantedSkills(raw: unknown): ListedMod[] {
   return list(raw)
     .filter(isRaw)
@@ -297,8 +316,11 @@ const PROPERTY_LINES: Record<string, RegExp> = {
 export function markMatches(item: ListedItem, draft: SearchDraft): ListedItem {
   const stats = draft.stats.filter((s) => s.enabled);
   const groupIds = (draft.groups ?? []).filter((g) => g.enabled).flatMap((g) => g.filters.map((f) => f.id));
+  const unrevealed = stats.some((s) => s.id === UNREVEALED_STAT);
   for (const mod of item.mods) {
-    if (stats.some((s) => (s.source === 'pseudo' ? feedsPseudo(mod, s.label) : statMatches(mod, s.id)))) mod.matched = true;
+    if (mod.unrevealed) {
+      if (unrevealed) mod.matched = true;
+    } else if (stats.some((s) => (s.source === 'pseudo' ? feedsPseudo(mod, s.label) : statMatches(mod, s.id)))) mod.matched = true;
     // An "any element" group: any of its stats counts (the trade site checked the minimums).
     else if (groupIds.some((id) => statMatches(mod, id))) mod.matched = true;
   }

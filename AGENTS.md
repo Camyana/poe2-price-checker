@@ -205,6 +205,13 @@ lines look in the site's `sanctum` stat group first. To see which lines of a
 whole item type miss, match the RePoE PoE2 `mods.min.json` texts for its
 domain against a fresh `/api/trade2/data/stats`.
 
+Heart of the Well's mods are desecrated: trade listings carry them as
+`desecrated.stat_N`, and unrevealed ones only as `veiledMods`.
+`heart-of-the-well.ts` knows its whole pool (`heart-mods.json`) and gives
+each line its pool stat, so a line `StatIndex` reads another way still
+searches the right one. Which of its mods start on is a price table there
+(`WORTH`), checked against live listings; update it when the market moves.
+
 **Add an IPC call to a window.** Every window follows the same four-file
 pattern. For window `x`:
 1. `src/shared/x-ipc.ts`: add the channel name and the method on the bridge interface.
@@ -268,6 +275,7 @@ edit them by hand, re-run the script:
 | `src/core/filter/gear-bases.json` | `node scripts/build-base-data.mjs` | Path of Building PoE2 fork |
 | `src/core/farming/atlas-tree.json` | `node scripts/build-atlas-data.mjs` | RePoE PoE2 export |
 | `src/core/pricing/exchange-items.json` | `node scripts/build-exchange-items.mjs` | RePoE PoE2 export |
+| `src/core/pricing/heart-mods.json` | `node scripts/build-heart-mods.mjs` | Path of Building PoE2 fork (`ModVeiled.lua`) |
 
 ## Things that are easy to get wrong
 
