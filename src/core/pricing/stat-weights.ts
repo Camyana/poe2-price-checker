@@ -45,6 +45,8 @@ const LATE_PROPERTIES = ['crit', 'block'];
 export interface WeighLine {
   kind: 'stat' | 'property';
   id: string;
+  /** A stat's other ids the site words alike (StatFilterDraft.anyOf). */
+  anyOf?: string[];
   label: string;
   itemValue: number;
   min?: number;
@@ -120,7 +122,15 @@ export function anyCopyLabel(draft: SearchDraft): string {
   return 'Any';
 }
 
-const statLine = (s: StatFilterDraft): WeighLine => ({ kind: 'stat', id: s.id, label: s.label, itemValue: s.itemValue!, min: s.min, max: s.max });
+const statLine = (s: StatFilterDraft): WeighLine => ({
+  kind: 'stat',
+  id: s.id,
+  ...(s.anyOf ? { anyOf: s.anyOf } : {}),
+  label: s.label,
+  itemValue: s.itemValue!,
+  min: s.min,
+  max: s.max,
+});
 const propertyLine = (p: PropertyFilterDraft): WeighLine => ({
   kind: 'property',
   id: p.id,
@@ -260,7 +270,8 @@ export function sameOnEveryCopy(line: WeighLine, listings: Listing[]): boolean {
   const items = listings.filter((l) => !l.own && l.item).map((l) => l.item!);
   if (items.length < 3) return false;
   const want = plain(line.label);
-  return items.every((item) => item.mods.some((m) => m.stat === line.id && plain(m.text) === want));
+  const ids = [line.id, ...(line.anyOf ?? [])];
+  return items.every((item) => item.mods.some((m) => m.stat !== undefined && ids.includes(m.stat) && plain(m.text) === want));
 }
 
 /**

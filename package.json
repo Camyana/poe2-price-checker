@@ -16,6 +16,7 @@
     "exchange": "npm run build && node scripts/electron-dev.mjs . --currency-exchange",
     "dashboard": "npm run build && node scripts/electron-dev.mjs . --dashboard",
     "mod-data": "node scripts/build-mod-data.mjs",
+    "stat-sweep": "node scripts/stat-sweep.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

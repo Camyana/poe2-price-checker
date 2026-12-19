@@ -24,6 +24,12 @@ export interface Toggle<T> {
 export interface StatFilterDraft {
   /** Trade stat id. */
   id: string;
+  /**
+   * Other trade stats the site words exactly like `id` (see
+   * StatMatch.alternatives): an item has one of them, and the search asks
+   * for any of them with this filter's Min and Max.
+   */
+  anyOf?: string[];
   /** The line as it reads on the item. */
   label: string;
   source: string;

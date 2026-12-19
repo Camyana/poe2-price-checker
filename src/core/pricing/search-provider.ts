@@ -1,4 +1,4 @@
-import type { ParsedItem } from '../item/types';
+import type { ItemMod, ParsedItem } from '../item/types';
 import { buildSearchQuery } from './query-builder';
 import { summarize } from './summarize';
 import { normalizeListings, summarizeNormalized } from './normalize';
@@ -23,7 +23,7 @@ import type {
   StatFilterDraft,
   UniqueChoice,
 } from './types';
-import { cleanModText, type StatIndex } from '../trade/stat-index';
+import { cleanModText, type StatIndex, type StatMatch } from '../trade/stat-index';
 
 /** The trade site's "Exalted or Divine Orbs" price option. */
 export const EXALTED_OR_DIVINE = 'exalted_divine';
@@ -297,6 +297,37 @@ function tidy(text: string): string {
   return cleanModText(text).replace(/\s+/g, ' ').trim();
 }
 
+/** Lines of one stat read as one: their words joined, their numbers in order. */
+function joinedMod(mods: ItemMod[]): ItemMod {
+  return { ...mods[0]!, text: mods.map((m) => m.text).join(' '), values: mods.flatMap((m) => m.values) };
+}
+
+/** The most lines one stat takes ("Alternating every 5 seconds:" and two "Take ..." lines). */
+const MAX_STAT_LINES = 4;
+
+/**
+ * A stat the site words over several lines, starting at item.mods[i]: the
+ * longest run of lines of one kind whose joined words are exactly the
+ * site's. Loose wordings don't count here: two separate stats must never
+ * read as one.
+ */
+function multiLineStat(
+  item: ParsedItem,
+  i: number,
+  index: StatIndex,
+  sanctum: boolean,
+): { match?: StatMatch; lines: number } {
+  const source = item.mods[i]!.source;
+  let end = i + 1;
+  while (end < item.mods.length && end - i < MAX_STAT_LINES && item.mods[end]!.source === source) end++;
+  for (let n = end - i; n >= 2; n--) {
+    const mod = joinedMod(item.mods.slice(i, i + n));
+    const match = index.match(mod, { local: isLocalLine(item.itemClass, mod.text), sanctum, exact: true });
+    if (match) return { match, lines: n };
+  }
+  return { lines: 1 };
+}
+
 /** A mod line with a number in it: worth saying when it can't be searched. */
 const SEARCHABLE_LOOKING = /\d/;
 /** Lines with numbers that aren't mods: use counts, stack sizes, reminder text. */
@@ -388,20 +419,22 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
   const sanctum = /\bRelics?$/i.test(item.itemClass);
   item.mods.forEach((mod, i) => {
     if (joinedInto.has(i)) return;
-    let match = index.match(mod, { local: isLocalLine(item.itemClass, mod.text), sanctum });
-    // Without any icon or markup the game left in the copied line.
-    let label = tidy(mod.text);
-    // A line the game broke in two (around an inline icon, or a two-line
-    // stat): try it joined with the next line.
+    // A stat the site words over several lines, read whole: its first line
+    // alone can be another stat (2026-12-19: "70% increased Rarity of Items
+    // found" over "Your other Modifiers to Rarity of Items found do not
+    // apply" is one stat, not plain rarity).
+    let { match, lines } = multiLineStat(item, i, index, sanctum);
+    match ??= index.match(mod, { local: isLocalLine(item.itemClass, mod.text), sanctum });
+    // A line the game broke in two (around an inline icon, or a long line it
+    // wrapped): try it joined with the next line.
     const next = item.mods[i + 1];
     if (!match && next && next.source === mod.source) {
-      const text = `${mod.text} ${next.text}`;
-      match = index.match({ ...mod, text, values: [...mod.values, ...next.values] }, { sanctum });
-      if (match) {
-        label = tidy(text);
-        joinedInto.add(i + 1);
-      }
+      match = index.match(joinedMod(item.mods.slice(i, i + 2)), { sanctum });
+      if (match) lines = 2;
     }
+    for (let j = 1; j < lines; j++) joinedInto.add(i + j);
+    // Without any icon or markup the game left in the copied line.
+    const label = tidy(item.mods.slice(i, i + lines).map((m) => m.text).join(' '));
     if (!match) {
       // A line without a number may be flavour text, unless the advanced copy
       // put it under a modifier header.
@@ -417,7 +450,9 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
       enabled: enableByDefault && DEFAULT_ON_SOURCES.has(mod.source) && !coveredMods.has(i),
       itemValue: match.value,
     };
-    const fed = [...new Set([...(feeds.get(i) ?? []), ...(joinedInto.has(i + 1) ? (feeds.get(i + 1) ?? []) : [])])];
+    if (match.alternatives) draft.anyOf = match.alternatives;
+    const joined = item.mods.slice(i + 1, i + lines).flatMap((_, j) => feeds.get(i + 1 + j) ?? []);
+    const fed = [...new Set([...(feeds.get(i) ?? []), ...joined])];
     if (fed.length) draft.feeds = fed;
     if (values && enableByDefault) {
       if (mod.source === 'implicit') {

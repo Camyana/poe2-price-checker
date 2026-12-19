@@ -298,7 +298,8 @@ export function markMatches(item: ListedItem, draft: SearchDraft): ListedItem {
   const stats = draft.stats.filter((s) => s.enabled);
   const groupIds = (draft.groups ?? []).filter((g) => g.enabled).flatMap((g) => g.filters.map((f) => f.id));
   for (const mod of item.mods) {
-    if (stats.some((s) => (s.source === 'pseudo' ? feedsPseudo(mod, s.label) : statMatches(mod, s.id)))) mod.matched = true;
+    const lineMatches = (s: (typeof stats)[number]) => [s.id, ...(s.anyOf ?? [])].some((id) => statMatches(mod, id));
+    if (stats.some((s) => (s.source === 'pseudo' ? feedsPseudo(mod, s.label) : lineMatches(s)))) mod.matched = true;
     // An "any element" group: any of its stats counts (the trade site checked the minimums).
     else if (groupIds.some((id) => statMatches(mod, id))) mod.matched = true;
   }

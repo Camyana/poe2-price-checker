@@ -813,6 +813,13 @@ test in `e2e/overlay.spec.ts`.
   as "# additional Arrows" at 1, "Loads 2 additional bolts" as "an additional
   bolt" at 2, and a line with its chance left out ("Intimidate enemies in your
   Presence on kill") as that chance at 100%.
+- Some lines are listed under several stat ids with the same words, one for
+  each kind of mod that rolls them ("#% more Spell Fire Damage" on a wand and
+  on a staff, "+# to Spirit" from a prefix and from a rune). Such a filter
+  asks for a listing with any of them, so it finds the item whichever one it
+  carries. Turned-around wordings ("slower", "Lose", "fewer"), stats the game
+  copies over two or three lines, and the site's tagged stats ("(Jewel)",
+  "(Global)") are matched too.
 - The hotkey works in every app while the tool runs. Change it in settings if
   it clashes.
 - Only English game text is supported.

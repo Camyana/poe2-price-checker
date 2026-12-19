@@ -1,0 +1,27 @@
+Item Class: Staves
+Rarity: Unique
+The Searing Touch
+Pyrophyte Staff
+--------
+Requires: Level 16, 31 Int
+--------
+Sockets: S 
+--------
+Item Level: 81
+--------
+Grants Skill: Level 18 Solar Orb
+--------
+{ Unique Modifier }
+59(51-62)% more Spell Fire Damage
+{ Unique Modifier — Caster, Speed }
+17(10-20)% increased Cast Speed
+{ Unique Modifier — Elemental, Fire, Ailment }
+100% increased Flammability Magnitude
+{ Unique Modifier — Damage, Elemental, Fire, Ailment }
+100% increased Ignite Magnitude
+{ Unique Modifier }
+Ignites you inflict spread to other Enemies that
+stay within 1.5 metres for 0.5 seconds — Unscalable Value
+--------
+Burn to cinders, scar and maim,
+Rule a world, bathed in flame.

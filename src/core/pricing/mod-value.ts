@@ -100,7 +100,8 @@ const SLOT_RULES: SlotRule[] = [
   { classes: /^Gloves$/i, slot: 'gloves', chase: or(LIFE_AND_RES, /^IncreasedAttackSpeed$/, SKILL_LEVELS) },
   { classes: /^Boots$/i, slot: 'boots', chase: or(LIFE_AND_RES, /^MovementVelocity/) },
   // "Tower Shields" as well as "Shields": the game names some classes by kind.
-  { classes: /(^|\s)(Shields?|Bucklers?)$/i, slot: 'shields', chase: or(LIFE_AND_RES, /^LocalIncreasedBlockPercentage$/) },
+  // Targes are a shield class of their own (1.0).
+  { classes: /(^|\s)(Shields?|Bucklers?|Targes?)$/i, slot: 'shields', chase: or(LIFE_AND_RES, /^LocalIncreasedBlockPercentage$/) },
   { classes: /^Foci$|^Focus$/i, slot: 'foci', chase: or(LIFE_AND_RES, SKILL_LEVELS) },
   { classes: /^Amulets?$/i, slot: 'amulets', chase: or(LIFE_AND_RES, /^BaseSpirit$/, SKILL_LEVELS) },
   { classes: /^Rings?$/i, slot: 'rings', chase: LIFE_AND_RES },

@@ -200,10 +200,31 @@ mod the trade site lacks is still shown as unsearchable.
 **A mod line finds no trade stat.** `StatIndex.match`
 (`src/core/trade/stat-index.ts`) tries the exact wording, then letters only,
 then counts evened out (`countKey`: "an additional Arrow" against "#
-additional Arrows", plurals dropped), then "#% chance to ..." at 100%. Relic
-lines look in the site's `sanctum` stat group first. To see which lines of a
-whole item type miss, match the RePoE PoE2 `mods.min.json` texts for its
-domain against a fresh `/api/trade2/data/stats`.
+additional Arrows", plurals dropped), then turned-around wordings
+(`NEGATION_SWAPS`: reduced/increased, slower/faster, fewer/additional,
+Lose/Gain) and site rewordings (`WORDINGS`), then "#% chance to ...", "#% of
+..." and "Always ..." at 100%. Relic lines look in the site's `sanctum` stat
+group first. Things the site does that are easy to miss:
+- Some stats are listed several times with the same words under different
+  ids, one per mod family ("#% more Spell Fire Damage" is one id on wands and
+  another on staves). `match` returns the others in `alternatives`, the draft
+  keeps them in `anyOf`, and `query-builder.ts` searches them as a `count`
+  group of min 1, so either id matches.
+- Tagged stats ("(Jewel)", "(Charm)", "(Flask)", "(Global)") are found by
+  their untagged words too. "(Local)" is only taken for a local line
+  (`local-stats.ts` decides which lines are local, by item class).
+- Wordings with fixed numbers ("per 20 Dexterity", "Every 10 seconds") pick
+  the stat whose written numbers match the item; only the `#` slots give the
+  value.
+- A stat can span up to four lines; `multiLineStat` in `search-provider.ts`
+  tries the joined lines before each line on its own.
+
+`npm run stat-sweep` runs every mod in Path of Building's PoE2 data through
+the same matching and checks each against the trade id Path of Building gives
+it (`tradeHashes`), against a fresh stat list. It prints the counts per
+domain and every line that is matched wrongly or not at all. Offline:
+`--stats test/fixtures/live-stats.json --pob <folder of PoB's src/Data
+.lua files>`. Run it after a patch; `wrong` should stay at 0.
 
 **Add an IPC call to a window.** Every window follows the same four-file
 pattern. For window `x`:
