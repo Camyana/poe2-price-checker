@@ -96,8 +96,9 @@ test('prices a rare item with stat filters and re-searches after edits', async (
   await expect(page.locator('.listing')).toHaveCount(5);
   await expect(page.locator('.results-count')).toHaveText('5/42');
   // Each tooltip line is a filter: item level, 6 mods, the any-element damage
-  // group and 6 pseudo totals. The rarity line is just text.
-  await expect(page.locator('.tt-line.selectable')).toHaveCount(14);
+  // group, 6 pseudo totals and "Not corrupted, mirrored or sanctified". The
+  // rarity line is just text.
+  await expect(page.locator('.tt-line.selectable')).toHaveCount(15);
   await expect(page.locator('.tt-line', { hasText: 'Item Rarity' })).not.toHaveClass(/selectable/);
   // Prefix and suffix tiers in the gutter, like the game's advanced tooltip.
   await expect(page.locator('.tt-gutter:not(:empty)')).toHaveText(['P3', 'P6', 'S3', 'S7']);
@@ -138,8 +139,8 @@ test('prices a rare item with stat filters and re-searches after edits', async (
   // Pseudo totals are preferred: total life replaces the life line.
   const filters = first.query.stats[0].filters;
   const ids = filters.map((f: any) => f.id);
-  expect(filters.find((f: any) => f.id === 'pseudo.pseudo_total_life').value).toEqual({ min: 77 });
-  expect(filters.find((f: any) => f.id === 'pseudo.pseudo_total_elemental_resistance').value).toEqual({ min: 63 });
+  expect(filters.find((f: any) => f.id === 'pseudo.pseudo_total_life').value).toEqual({ min: 78 });
+  expect(filters.find((f: any) => f.id === 'pseudo.pseudo_total_elemental_resistance').value).toEqual({ min: 64 });
   expect(ids).not.toContain('explicit.stat_3299347043');
   // Only valuable mods start on: the tier 6 physical damage roll is left out.
   expect(ids).not.toContain('explicit.stat_3032590688');

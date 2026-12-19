@@ -40,7 +40,7 @@ describe('unique defaults', () => {
     const es = d.stats.find((s) => s.label === '+174 to maximum Energy Shield')!;
     expect(es.enabled).toBe(false);
     expect(es.roll).toEqual({ percent: 74, range: '100-200' });
-    expect(d.stats.find((s) => s.label === '+33% to Fire Resistance')!.min).toBe(31);
+    expect(d.stats.find((s) => s.label === '+33% to Fire Resistance')!.min).toBe(32);
   });
 
   it('leaves fixed lines and drawbacks off', async () => {

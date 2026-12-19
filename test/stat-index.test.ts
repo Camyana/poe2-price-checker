@@ -42,9 +42,9 @@ describe('StatIndex', () => {
     expect(drafts.filter((d) => d.source !== 'pseudo')).toHaveLength(6);
     expect(drafts.filter((d) => d.source === 'pseudo').every((d) => !d.enabled)).toBe(true);
     const life = drafts.find((d) => d.label === '+82 to maximum Life');
-    expect(life).toMatchObject({ enabled: true, min: 73 });
+    expect(life).toMatchObject({ enabled: true, min: 74 });
     const mana = drafts.find((d) => d.label.includes('Mana Cost'));
-    expect(mana).toMatchObject({ max: -7 });
+    expect(mana).toMatchObject({ max: -8 });
     expect(mana?.min).toBeUndefined();
   });
 });

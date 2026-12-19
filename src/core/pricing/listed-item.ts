@@ -318,8 +318,13 @@ export function markMatches(item: ListedItem, draft: SearchDraft): ListedItem {
     if (matched.length) item.dps.matched = matched;
   }
   if (misc.itemLevel?.enabled && item.itemLevel !== undefined) item.itemLevelMatched = true;
-  if (misc.corrupted?.enabled) {
-    const flag = item.flags.find((f) => f.text === 'Corrupted');
+  for (const [toggle, text] of [
+    [misc.corrupted, 'Corrupted'],
+    [misc.mirrored, 'Mirrored'],
+    [misc.sanctified, 'Sanctified'],
+  ] as const) {
+    if (!toggle?.enabled) continue;
+    const flag = item.flags.find((f) => f.text === text);
     if (flag) flag.matched = true;
   }
   return item;

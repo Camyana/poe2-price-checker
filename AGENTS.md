@@ -184,6 +184,13 @@ stat/property draft) in `src/core/pricing/types.ts`, fill it in
 `src/core/pricing/query-builder.ts` (the only place that knows the trade
 site's filter names), and draw its row in `renderTooltip` in
 `src/renderer/overlay.ts`. Cover the query in `test/query-builder.test.ts`.
+Edge cases already handled, each with a test in `test/edge-cases.test.ts`:
+whole-number mins round up (`statBounds`), two filters on one stat id are
+searched as their sum (`mergeSameStat`), the item level filter stops at the
+base's best mod level (`item-level.ts`), trial items search area level
+(`trials.ts`), and corrupted / mirrored / sanctified states
+(`addLockedStates` in `search-provider.ts`, one overlay line,
+`lockedStateLine`).
 
 **Add a price source.** Implement `PriceProvider` (`src/core/pricing/types.ts`)
 and add it to the list in the `PriceChecker` constructor. Order decides

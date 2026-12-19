@@ -50,8 +50,8 @@ describe('statDrafts with preferPseudo', () => {
 
   it('puts pseudo filters first and switches on the broad ones', () => {
     expect(drafts[0]!.source).toBe('pseudo');
-    expect(byLabel('Total Elemental Resistance')).toMatchObject({ enabled: true, itemValue: 67, min: 60 });
-    expect(byLabel('Total maximum Life')).toMatchObject({ enabled: true, min: 73 });
+    expect(byLabel('Total Elemental Resistance')).toMatchObject({ enabled: true, itemValue: 67, min: 61 });
+    expect(byLabel('Total maximum Life')).toMatchObject({ enabled: true, min: 74 });
   });
 
   it('keeps narrower pseudos and Total Resistance off to avoid double counting', () => {

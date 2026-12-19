@@ -1,6 +1,6 @@
 import type { Range, SearchQuery } from '../trade/types';
 import { groupUnits } from './stat-count';
-import type { SearchDraft } from './types';
+import type { SearchDraft, StatFilterDraft } from './types';
 
 /**
  * Turns an editable SearchDraft into the JSON body for POST /search.
@@ -13,12 +13,12 @@ export function buildSearchQuery(draft: SearchDraft): SearchQuery {
   if (draft.name) query.name = draft.name;
   if (draft.type) query.type = draft.type;
 
-  const statFilters = draft.stats
-    .filter((s) => s.enabled)
-    .map((s) => {
-      const value = cleanRange({ min: s.min, max: s.max });
-      return value ? { id: s.id, value } : { id: s.id };
-    });
+  // The same stat on two affixes is searched as one filter (mergeSameStat).
+  const { stats: enabledStats, merged } = mergeSameStat(draft.stats.filter((s) => s.enabled));
+  const statFilters = enabledStats.map((s) => {
+    const value = cleanRange({ min: s.min, max: s.max });
+    return value ? { id: s.id, value } : { id: s.id };
+  });
   // "Any of these" groups (any-element damage...): each needs `min` of its stats.
   const groups = (draft.groups ?? [])
     .map((group) => ({
@@ -31,7 +31,8 @@ export function buildSearchQuery(draft: SearchDraft): SearchQuery {
     .filter((g) => g.min > 0);
 
   const units = groups.reduce((n, g) => n + g.min, statFilters.length);
-  const count = draft.statCount;
+  // Lines merged into one filter are one stat to match, so "match n" counts them once.
+  const count = draft.statCount === undefined ? undefined : draft.statCount - merged;
   if (count !== undefined && count >= 1 && count < units) {
     // "Match n of m": one count group over everything. A group's stats join
     // it directly, so each of its rolls a listing has counts once (a ring with
@@ -60,10 +61,14 @@ export function buildSearchQuery(draft: SearchDraft): SearchQuery {
   // The site's "Total Augment Sockets": every socket, filled or empty.
   addRange(equipmentFilters, 'total_augment_sockets', draft.misc.sockets);
   addRange(miscFilters, 'gem_level', draft.misc.gemLevel);
+  addRange(miscFilters, 'gem_sockets', draft.misc.gemSockets);
+  addRange(miscFilters, 'unidentified_tier', draft.misc.unidentifiedTier);
+  addRange(miscFilters, 'area_level', draft.misc.areaLevel);
   addRange(mapFilters, 'map_tier', draft.misc.waystoneTier);
-  if (draft.misc.corrupted?.enabled) {
-    miscFilters.corrupted = { option: String(draft.misc.corrupted.value) };
-  }
+  addOption(miscFilters, 'corrupted', draft.misc.corrupted);
+  addOption(miscFilters, 'twice_corrupted', draft.misc.twiceCorrupted);
+  addOption(miscFilters, 'mirrored', draft.misc.mirrored);
+  addOption(miscFilters, 'sanctified', draft.misc.sanctified);
   // Without it the site counts every currency as its Exalted Orb equivalent.
   const price = draft.misc.priceCurrency;
   if (price?.enabled && price.value) tradeFilters.price = { option: price.value };
@@ -77,6 +82,44 @@ export function buildSearchQuery(draft: SearchDraft): SearchQuery {
   if (Object.keys(filters).length) query.filters = filters;
 
   return { query, sort: { price: 'asc' } };
+}
+
+/**
+ * The site keeps one number per stat: an item with the same stat on two
+ * affixes (a hybrid and a pure "increased Physical Damage", which the
+ * advanced copy lists apart) has their sum. Two filters on one id would
+ * each ask for part of it, so they are searched as one whose bounds are the
+ * sum of theirs. `merged`: how many filters were folded into another.
+ */
+export function mergeSameStat(stats: StatFilterDraft[]): { stats: StatFilterDraft[]; merged: number } {
+  const out: StatFilterDraft[] = [];
+  const byId = new Map<string, StatFilterDraft>();
+  let merged = 0;
+  for (const s of stats) {
+    const same = byId.get(s.id);
+    // A min and a max can't be added up into anything meaningful.
+    const sameKind = same && (same.max === undefined) === (s.max === undefined) && (same.min === undefined) === (s.min === undefined);
+    if (!same || !sameKind) {
+      const copy = { ...s };
+      out.push(copy);
+      if (!byId.has(s.id)) byId.set(s.id, copy);
+      continue;
+    }
+    if (same.min !== undefined && s.min !== undefined) same.min = round(same.min + s.min);
+    if (same.max !== undefined && s.max !== undefined) same.max = round(same.max + s.max);
+    merged++;
+  }
+  return { stats: out, merged };
+}
+
+/** Sums of one-decimal bounds without float noise (12.8 + 0.1). */
+function round(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/** A yes/no filter: the site takes "true" or "false". */
+function addOption(target: Record<string, unknown>, key: string, toggle: { enabled: boolean; value: boolean } | undefined): void {
+  if (toggle?.enabled) target[key] = { option: String(toggle.value) };
 }
 
 function addRange(

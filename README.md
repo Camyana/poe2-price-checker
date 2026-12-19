@@ -60,7 +60,24 @@ leave that slot empty or pick another key.
 - Lines without a number (Prospero's Coin suffixes like "Strikes deal Splash
   Damage", unique effects) are filters too. A line the trade site has no
   filter for is shown greyed out. Relic lines are searched as the site's
-  Sanctum stats. A corrupted item is compared with other corrupted ones.
+  Sanctum stats. A corrupted item is compared with other corrupted ones
+  (twice corrupted with twice corrupted), a mirrored or sanctified one with
+  its own kind, and gear that can still be crafted on leaves all of those
+  out (**Not corrupted, mirrored or sanctified**).
+- Mins keep whole numbers whole: 5% under +3 skill levels still asks for +3,
+  not +2. The same stat on two affixes (a hybrid and a pure "increased
+  Physical Damage") is searched as their sum, as the trade site keeps one
+  number for it.
+- Item level is searched up to the best mod level of the base (82, 81 for
+  wands and staves): an item level 86 base is compared with 82 and up.
+  **Unidentified (Tier 4)** items are compared with that tier and up, and
+  unidentified rares and uniques with quality are found by their plain base.
+  Rares and magic items offer **Open Prefixes** and
+  **Open Suffixes** (off) for crafting bases.
+- Skill gems search their **Gem Sockets** from 3 up, tablets their **Uses
+  Remaining**, flasks and charms their quality past 20%, and Djinn Barya and
+  Inscribed Ultimatums their **Area Level**: the levels that award as many
+  ascendancy points, up to yours (not their item level).
 - **Weigh stats** finds which of your item's stats raise its price. It
   prices any copy with no stat filters (for a unique, any copy of it; for a
   rare or magic item, any rare or magic item of the base), shown as "Any
@@ -80,7 +97,8 @@ leave that slot empty or pick another key.
   matter together show small each, and a rare's combination of mods is
   worth more than any one of them.
 - **Estimated Value** is read off the listings found: the cheapest, the
-  expected sale price (the middle of the 3 cheapest), a range, and a
+  expected sale price (the middle of the 3 cheapest, each seller counted
+  once at their cheapest), a range, and a
   reliability score out of 100, from Very Low to Very High, which rises with
   how many match and how closely the cheapest agree (hover it for why). It is
   not a sales model, so it has no per-mod multipliers.

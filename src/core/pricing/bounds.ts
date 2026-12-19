@@ -5,13 +5,21 @@
  * switch changes.
  */
 
-/** A mod or pseudo filter: a min, or for negative values ("reduced") a max. */
+/**
+ * A mod or pseudo filter: a min, or for negative values ("reduced") a max.
+ * A whole number keeps to whole numbers at or past `percent` of it: 95% of
+ * +3 skill levels is 2.85, and the only whole numbers that far up are 3 and
+ * more. Rounding the other way searched +3 as 2 or more, so every whole
+ * number under 20 lost a full step and +1 asked for nothing at all.
+ */
 export function statBounds(value: number, percent: number): { min?: number; max?: number } {
   const scaled = (value * percent) / 100;
   const whole = Number.isInteger(value);
-  // For negative values, a looser filter is a lower max.
-  if (value >= 0) return { min: whole ? Math.floor(scaled) : Math.floor(scaled * 10) / 10 };
-  return { max: whole ? Math.ceil(scaled) : Math.ceil(scaled * 10) / 10 };
+  // Float noise (57.00000001) must not push a whole number one past.
+  const nudge = 1e-9;
+  // For negative values, a looser filter is a higher max.
+  if (value >= 0) return { min: whole ? Math.ceil(scaled - nudge) : Math.floor(scaled * 10) / 10 };
+  return { max: whole ? Math.floor(scaled + nudge) : Math.ceil(scaled * 10) / 10 };
 }
 
 /** A property filter (armour, DPS...): whole numbers for big values, two decimals for small ones (1.65 attacks per second). */

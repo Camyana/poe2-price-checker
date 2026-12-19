@@ -168,7 +168,19 @@ export interface SearchDraft {
     waystoneTier?: Toggle<Range>;
     /** Augment sockets, filled or empty: set for Exceptional bases. */
     sockets?: Toggle<Range>;
+    /** A skill gem's support sockets (the site's "Gem Sockets"). */
+    gemSockets?: Toggle<Range>;
+    /** An unidentified item's tier, "Unidentified (Tier 4)": the site's "Unidentified Tier". */
+    unidentifiedTier?: Toggle<Range>;
+    /** A trial item's area level (Djinn Barya, Inscribed Ultimatum): see trials.ts. */
+    areaLevel?: Toggle<Range>;
     corrupted?: Toggle<boolean>;
+    /** Twice corrupted or not, for a corrupted item. */
+    twiceCorrupted?: Toggle<boolean>;
+    /** Mirrored or not (a mirrored copy can't be changed). */
+    mirrored?: Toggle<boolean>;
+    /** Sanctified or not (a sanctified item can't be changed). */
+    sanctified?: Toggle<boolean>;
     /**
      * Only listings priced in this currency: a trade site price option,
      * e.g. "exalted_divine" (Exalted or Divine Orbs).

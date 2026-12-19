@@ -179,7 +179,7 @@ describe('statDrafts with value rules', () => {
     // 2026-12-14: tier 1 attributes should be ticked, even so.
     const f = filters('rare-ring-topaz.txt');
     expect(f.on).toEqual(['Total Elemental Resistance', 'Total Dexterity']);
-    expect(f.by('Total Elemental Resistance')).toMatchObject({ itemValue: 58, min: 52 });
+    expect(f.by('Total Elemental Resistance')).toMatchObject({ itemValue: 58, min: 53 });
     expect(f.by('+33 to Dexterity')).toMatchObject({ enabled: false, tier: 1, verdict: 'valuable' });
     expect(f.by('Adds 12 to 19 Fire damage to Attacks')).toMatchObject({ enabled: false, tier: 5, verdict: 'low' });
   });

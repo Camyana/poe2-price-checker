@@ -114,10 +114,21 @@ export interface ParsedItem {
   /** Armour, evasion, energy shield, block and spirit lines, as numbers. */
   equipment?: EquipmentStats;
   identified: boolean;
+  /**
+   * An unidentified item's tier, 2 to 6: "Unidentified (Tier 4)" (1.0). The
+   * higher the tier, the fewer low mod tiers it can roll.
+   */
+  unidentifiedTier?: number;
   corrupted: boolean;
+  /** "Twice Corrupted": corrupted a second time (corrupted is true as well). */
+  twiceCorrupted?: boolean;
   mirrored: boolean;
   /** Sanctified items can't be changed, quality included. */
   sanctified?: boolean;
+  /** "Unmodifiable": the game won't let it be changed at all. */
+  unmodifiable?: boolean;
+  /** A trial item's "Area Level: 75" (Djinn Barya, Inscribed Ultimatum, Expedition Logbook). */
+  areaLevel?: number;
   mods: ItemMod[];
   /** Note line set by the player (e.g. "~price 5 exalted"). */
   note?: string;

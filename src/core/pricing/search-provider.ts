@@ -14,6 +14,8 @@ import { compareWithYours } from './compare';
 import { uniqueRolls, type UniqueRoll } from './unique-rolls';
 import { isLocalLine } from './local-stats';
 import { affixCounts, MID_SCORE, modValues, type ModValue } from './mod-value';
+import { usefulItemLevel } from './item-level';
+import { isTrialItem, trialAreaLevels } from './trials';
 import type {
   Listing,
   PriceProvider,
@@ -110,8 +112,11 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
         propertyFeeds: properties.feeds,
       });
       if (unmatched.length) draft.unsearchable = unmatched;
+      const uses = usesRemainingFilter(item);
+      if (uses) draft.stats.push(uses);
       const counts = values ? affixCounts(item) : undefined;
       if (counts) draft.affixCounts = counts;
+      if (counts) draft.stats.push(...openAffixFilters(item, counts));
       // Value rules only switch on what sets the price, so every one of those
       // must match (a listing missing the resistance isn't the same ring).
       // The missing-filter allowance is for the old everything-on default.
@@ -119,10 +124,21 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
       draft.statCount = defaultStatCount(draft.stats, draft.allowMissing, draft.groups);
     }
 
-    if (item.itemLevel !== undefined && isEquipment && !isUnique) {
+    // A trial item is bought for the ascendancy points its area level awards.
+    const trial = isTrialItem(item);
+    const trialLevels = trial ? trialAreaLevels(item) : undefined;
+    if (trialLevels) draft.misc.areaLevel = { enabled: true, value: trialLevels };
+    if (item.itemLevel !== undefined && isEquipment && !isUnique && !trial) {
       // Item level matters most for bases and unidentified items.
       const relevant = item.rarity === 'Normal' || !item.identified;
-      draft.misc.itemLevel = { enabled: relevant, value: { min: item.itemLevel } };
+      // Past its best mod's level, a higher item level adds nothing.
+      const cap = usefulItemLevel(item);
+      draft.misc.itemLevel = { enabled: relevant && cap !== undefined, value: { min: Math.min(item.itemLevel, cap ?? item.itemLevel) } };
+    }
+    // "Unidentified (Tier 4)": the higher the tier, the better the mods it can
+    // roll, so it is compared with that tier and up.
+    if (item.unidentifiedTier !== undefined && isEquipment) {
+      draft.misc.unidentifiedTier = { enabled: true, value: { min: item.unidentifiedTier } };
     }
     if (item.gemLevel !== undefined) {
       draft.misc.gemLevel = { enabled: true, value: { min: item.gemLevel } };
@@ -130,6 +146,16 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
     // Gear gets no quality filter: its defences are already compared at max quality.
     if (item.quality !== undefined && item.rarity === 'Gem') {
       draft.misc.quality = { enabled: item.quality > 0, value: { min: item.quality } };
+    }
+    // A skill gem's support sockets: each more costs Jeweller's Orbs, and a
+    // 5-socket gem sells for far more than a 2-socket one.
+    if (item.rarity === 'Gem' && item.sockets) {
+      draft.misc.gemSockets = { enabled: item.sockets >= 3, value: { min: item.sockets } };
+    }
+    // A flask's or charm's quality is what it does (more recovery, more
+    // charges), not something its search already counts.
+    if (item.quality && /\b(flasks?|charms?)$/i.test(item.itemClass) && isEquipment && !isUnique) {
+      draft.misc.quality = { enabled: item.quality > 20, value: { min: item.quality } };
     }
     // An Exceptional base sells for what makes it exceptional: quality over
     // 20% or an extra augment socket. It is compared with bases that have the
@@ -143,14 +169,7 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
     if (item.waystoneTier !== undefined) {
       draft.misc.waystoneTier = { enabled: true, value: { min: item.waystoneTier } };
     }
-    if (isUnique || item.rarity === 'Gem') {
-      draft.misc.corrupted = { enabled: true, value: item.corrupted };
-    } else if (isEquipment && item.corrupted) {
-      // A corrupted item can't be changed any more, so it is compared with
-      // other corrupted ones. Some kinds only come corrupted (Prospero's
-      // Coins), and there the filter changes nothing.
-      draft.misc.corrupted = { enabled: true, value: true };
-    }
+    addLockedStates(draft, item, { isUnique, isEquipment, trial });
     // Every currency by default, each counted by its worth in exalted, so the
     // cheapest is right when an item sells for chaos (2026-12-14: a
     // Redblade Banner showed 50 ex while it sells for 3 chaos). The switch
@@ -481,6 +500,42 @@ function startAffixesTogether(drafts: StatFilterDraft[], judgedWhy: Map<StatFilt
 }
 
 /**
+ * Corrupted, twice corrupted, mirrored and sanctified: states that stop an
+ * item being changed, so a copy in one sells apart from a copy that can
+ * still be crafted on. Each item is compared with copies in its own states.
+ */
+function addLockedStates(
+  draft: SearchDraft,
+  item: ParsedItem,
+  kind: { isUnique: boolean; isEquipment: boolean; trial: boolean },
+): void {
+  const { isUnique, isEquipment, trial } = kind;
+  const on = <T>(value: T) => ({ enabled: true, value });
+  if (isUnique || item.rarity === 'Gem') {
+    draft.misc.corrupted = on(item.corrupted);
+  } else if (isEquipment && !trial && !item.unmodifiable) {
+    // Gear that can't be changed any more is compared with its own kind; gear
+    // that can still be crafted on leaves out every copy that can't
+    // (Exiled Exchange 2 does the same for normal, magic and rare items).
+    // Some kinds only come corrupted (Prospero's Coins), and there the
+    // filter changes nothing.
+    if (item.sanctified) draft.misc.sanctified = on(true);
+    else if (item.mirrored) draft.misc.mirrored = on(true);
+    else if (item.corrupted) draft.misc.corrupted = on(true);
+    else {
+      draft.misc.corrupted = on(false);
+      draft.misc.mirrored = on(false);
+      draft.misc.sanctified = on(false);
+    }
+  }
+  // A second corruption can add or brick a lot, so a twice corrupted item
+  // and a once corrupted one are priced apart.
+  if (draft.misc.corrupted?.value === true) {
+    draft.misc.twiceCorrupted = on(item.twiceCorrupted === true);
+  }
+}
+
+/**
  * An unidentified unique could be any unique on its base: they go on the
  * draft for the overlay to show by their art. With only one, it can only be
  * that one, so it is searched by name from the start. The picker is an
@@ -535,6 +590,49 @@ function judgeUniqueRoll(draft: StatFilterDraft, roll: UniqueRoll | undefined, v
       ? `${rolls} on this unique; yours is ${Math.round(roll.position! * 100)}% of the way up. Starts on.`
       : 'Roll range unknown, so it starts on: a line that never changes matches every copy anyway.';
   }
+}
+
+/** The trade site's count of a tablet's uses left. */
+export const USES_REMAINING_STAT = 'pseudo.pseudo_number_of_uses_remaining';
+
+/**
+ * A tablet's "10 uses remaining", as a filter: one with a single use left is
+ * worth a fraction of a fresh one. Undefined for anything else.
+ */
+function usesRemainingFilter(item: ParsedItem): StatFilterDraft | undefined {
+  if (!/\btablets?$/i.test(item.itemClass)) return undefined;
+  const line = item.mods.find((m) => /^\d+ uses? remaining$/i.test(m.text));
+  const uses = line?.values[0];
+  if (uses === undefined) return undefined;
+  return {
+    id: USES_REMAINING_STAT,
+    label: 'Uses Remaining',
+    source: 'pseudo',
+    enabled: true,
+    keyTotal: true,
+    itemValue: uses,
+    min: uses,
+    why: 'Each use is a map it adds to, so copies with fewer uses left are worth less. Starts on.',
+  };
+}
+
+/** The trade site's counts of a listing's free prefix and suffix slots. */
+export const OPEN_PREFIX_STAT = 'pseudo.pseudo_number_of_empty_prefix_mods';
+export const OPEN_SUFFIX_STAT = 'pseudo.pseudo_number_of_empty_suffix_mods';
+
+/**
+ * Free prefix and suffix slots, as filters that start off: worth switching
+ * on for a base still to be crafted on. Not for items that can't be changed.
+ */
+function openAffixFilters(item: ParsedItem, counts: NonNullable<SearchDraft['affixCounts']>): StatFilterDraft[] {
+  if (counts.max === undefined || item.corrupted || item.mirrored || item.sanctified || item.unmodifiable) return [];
+  const why = 'Copies with as many free slots or more, for crafting on. Starts off.';
+  const open = (id: string, label: string, free: number): StatFilterDraft[] =>
+    free > 0 ? [{ id, label, source: 'pseudo', enabled: false, itemValue: free, min: free, why }] : [];
+  return [
+    ...open(OPEN_PREFIX_STAT, 'Open Prefixes', counts.max - counts.prefixes),
+    ...open(OPEN_SUFFIX_STAT, 'Open Suffixes', counts.max - counts.suffixes),
+  ];
 }
 
 /**

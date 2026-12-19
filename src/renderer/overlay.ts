@@ -761,6 +761,30 @@ function miscLine(label: string, t: Toggle<Range> | undefined, yours?: number, s
 }
 
 /**
+ * Corrupted, mirrored or sanctified, or none of them, as one line with one
+ * switch for every filter it stands for (see addLockedStates in
+ * search-provider.ts). Null when the search has none of them.
+ */
+function lockedStateLine(misc: SearchDraft['misc']): HTMLElement | null {
+  const { corrupted, twiceCorrupted, mirrored, sanctified } = misc;
+  const toggles = [corrupted, twiceCorrupted, mirrored, sanctified].filter((t): t is Toggle<boolean> => t !== undefined);
+  if (!toggles.length) return null;
+  const onToggle = (on: boolean) => toggles.forEach((t) => (t.enabled = on));
+  const line = (text: string, locked: boolean, title?: string) =>
+    ttLine({ text: [text], tone: locked ? 'corrupted' : 'flag', on: toggles.every((t) => t.enabled), onToggle, title });
+  if (sanctified?.value) return line('Sanctified', true, 'Only sanctified copies, which can no longer be changed.');
+  if (mirrored?.value) return line('Mirrored', true, 'Only mirrored copies, which can no longer be changed.');
+  if (corrupted?.value) {
+    if (twiceCorrupted?.value) return line('Twice Corrupted', true, 'Only copies corrupted twice.');
+    return line('Corrupted', true, twiceCorrupted ? 'Only corrupted copies, leaving out those corrupted twice.' : undefined);
+  }
+  if (mirrored || sanctified) {
+    return line('Not corrupted, mirrored or sanctified', false, 'Leaves out copies that can no longer be changed, as yours still can.');
+  }
+  return line('Not corrupted', false);
+}
+
+/**
  * Mod sections, top to bottom. Each stat goes in the first that takes it;
  * the explicit section catches what isn't a known prefix or suffix (unique
  * mods, granted skills); pseudo totals come last.
@@ -811,6 +835,9 @@ function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
     miscLine('Waystone Tier', misc.waystoneTier),
     quality,
     miscLine('Sockets', misc.sockets),
+    miscLine('Gem Sockets', misc.gemSockets),
+    miscLine('Unidentified Tier', misc.unidentifiedTier),
+    miscLine('Area Level', misc.areaLevel, misc.areaLevel?.value.max),
     item?.stack ? ttLine({ text: kv('Stack Size', String(item.stack)), tone: 'prop' }) : null,
   ]);
 
@@ -857,10 +884,7 @@ function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
     sections.push(lines);
   }
 
-  const c = misc.corrupted;
-  if (c) {
-    add([ttLine({ text: [c.value ? 'Corrupted' : 'Not corrupted'], tone: c.value ? 'corrupted' : 'flag', on: c.enabled, onToggle: (on) => (c.enabled = on) })]);
-  }
+  add([lockedStateLine(misc)]);
 
   const body = el('div', { class: 'tt-body' });
   // "Tiering" heads the gutter when any line has a tier or roll; the
