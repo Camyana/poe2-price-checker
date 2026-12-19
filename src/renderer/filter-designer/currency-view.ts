@@ -200,6 +200,12 @@ export function priceSummary(host: CurrencyHost): { loading: boolean; data?: Mar
   return { loading: view.loading, data: view.data, moves: plan(derive(host, doc, view.data)).moves };
 }
 
+/** Exalted orbs to a divine orb in today's prices (loading them the first time); undefined until they arrive. */
+export function exaltedPerDivine(host: CurrencyHost): number | undefined {
+  if (!view.data && !view.loading) loadMarket(host);
+  return view.data?.exaltedPerDivine;
+}
+
 /** Items listed with the current category and filter text, most valuable first. */
 function shownItems(data: MarketData): MarketItem[] {
   const q = view.query.trim().toLowerCase();

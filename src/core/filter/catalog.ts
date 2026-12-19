@@ -48,22 +48,29 @@ export function mergeCatalogs(...lists: CatalogItem[][]): CatalogItem[] {
 }
 
 /**
+ * How well a name matches what was typed (lower case, trimmed): 0 the whole
+ * name, 1 its start, 2 the start of a later word, 3 anywhere, 4 every typed
+ * word somewhere; -1 no match.
+ */
+export function matchScore(text: string, q: string): number {
+  const name = text.toLowerCase();
+  if (name === q) return 0;
+  if (name.startsWith(q)) return 1;
+  if (name.includes(' ' + q)) return 2;
+  if (name.includes(q)) return 3;
+  return q.split(/\s+/).every((w) => name.includes(w)) ? 4 : -1;
+}
+
+/**
  * Ranks catalog items for a search box: whole-word prefix matches first,
  * then substring matches, then items containing every typed word.
  */
 export function searchCatalog(items: CatalogItem[], query: string, limit = 50): CatalogItem[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  const words = q.split(/\s+/);
   const scored: [number, CatalogItem][] = [];
   for (const item of items) {
-    const name = item.name.toLowerCase();
-    let score = -1;
-    if (name === q) score = 0;
-    else if (name.startsWith(q)) score = 1;
-    else if (name.includes(' ' + q)) score = 2;
-    else if (name.includes(q)) score = 3;
-    else if (words.every((w) => name.includes(w))) score = 4;
+    const score = matchScore(item.name, q);
     if (score >= 0) scored.push([score, item]);
   }
   // Ties: items the trade site knows (they have icons) first, then A to Z.

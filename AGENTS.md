@@ -122,7 +122,7 @@ one shared `RateLimiter` (`core/trade/rate-limiter.ts`), created once in
 | Weigh stats: which lines raise an item's price (overlay button) | `price-check-service.ts` (`weigh`) | `pricing/stat-weights.ts` | `overlay.ts` (`weighing`, `paintWeights`) | `test/stat-weights.test.ts`, `e2e/stat-weights.spec.ts` |
 | Mod tier checker (F6) | `tier-checker.ts` | `mods/tier-check.ts`, `mods/mod-db.ts`, `mods/mod-data.json` | `renderer/tiers/` | `test/tiers.test.ts`, `e2e/tiers.spec.ts` |
 | Screen check: reveal tiers and reward prices (Ctrl+Q, F7) | `reveal-overlay.ts`, `windows-ocr.ts` (+ `assets/ocr.ps1`) | `mods/reveal.ts`, `pricing/reward-rows.ts` (rows, exchange prices), `pricing/reward-trade.ts` (gem rows via trade search) | `renderer/reveal/` | `test/reveal`, `reward-rows`, `reward-trade`, `e2e/reveal.spec.ts`, `rewards.spec.ts` |
-| Loot filter designer (Ctrl+F) | `filter-designer.ts`, `game-sounds.ts`, `designer-market.ts` | `filter/` (parse, tiers, styles, strictness, build, chase bases, voices) | `renderer/filter-designer/` | `test/filter`, `parent-tiers`, `build-strictness`, `chase-bases`, `currency-tiers`..., `e2e/filter-designer.spec.ts`, `simple-mode.spec.ts`... |
+| Loot filter designer (Ctrl+F) | `filter-designer.ts`, `game-sounds.ts`, `designer-market.ts` | `filter/` (parse, tiers, styles, strictness, build, chase bases, voices) | `renderer/filter-designer/` | `test/filter`, `parent-tiers`, `build-strictness`, `chase-bases`, `currency-tiers`, `unique-search`..., `e2e/filter-designer.spec.ts`, `simple-mode.spec.ts`... |
 | Reload in game (designer button: types `/reloaditemfilter` in chat) | `game-chat.ts` (+ `assets/focus-game.ps1`), `game-keys.ts` | `game-chat.ts`, `game-keys.ts` (chat key, picked filter) | `renderer/filter-designer/` | `test/game-chat.test.ts`, `game-keys.test.ts` |
 | Campaign guide (Ctrl+Shift+G) | `campaign-guide.ts`, `client-log.ts`, `log-tailer.ts` | `guide/campaign.ts` (route), `guide/engine.ts`, `guide/log-parser.ts` | `renderer/guide/` | `test/guide.test.ts`, `e2e/guide.spec.ts` |
 | Money making guides (Ctrl+O) | `money-guides.ts` | `farming/` (`guides.ts` is the content) | `renderer/money-guides/` | `test/farming.test.ts` |
@@ -160,6 +160,13 @@ both modes share (state, undo, save, voices); `simple-view.ts` is Simple mode
 and its setup wizard; `build-view.ts`, `chase-view.ts`, `currency-view.ts` and
 `style-view.ts` are pages; `preview.ts` draws item labels and plays sounds.
 Large renderer files are split into sections by `// ----` banner comments.
+
+Uniques come from the trade site's `/data/items` and poe.ninja's prices
+(`UniqueData`, loaded by `loadUniques` in `designer.ts`). A filter tiers
+uniques by base type, never by name, so `unlisted-uniques.ts` places and
+re-tiers bases (`moveUniqueBase` for one) and `unique-search.ts` finds a
+unique by name or base and runs a unique drop of its base through the filter
+(`placeDrop` in `loot-preview.ts`) to say which rule catches it.
 
 ## How to make common changes
 

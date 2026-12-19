@@ -219,7 +219,8 @@ the part of the game each suits; hover one to see which tiers S to E it
 starts hiding and a pile of typical campaign or map drops run through the
 filter at that level, `src/core/filter/loot-preview.ts`), **Class** (class
 tiles with the game's class portraits, loaded from the PoE2 wiki; gear under
-"My gear"), **Chase** (chase bases, below), **Items** (search, then click the look you want: S to E or Hide),
+"My gear"), **Chase** (chase bases, below), **Items** (search an item or a
+unique, then click the look you want: S to E or Hide; uniques below),
 **Prices** (one button re-tiers currency by poe.ninja prices, and the price
 each tier S to D needs, in ex, chaos or div; E takes what is cheaper than D,
 and a Hide tier hides what is cheaper than its price; shared with the
@@ -249,6 +250,21 @@ in search and in spoken names. Moving it to another tier switches that rule
 off, since it holds nothing else, and moving it back switches it on again.
 Tiers whose Class line would never let a logbook through, such as currency,
 are not offered.
+
+**Uniques in search.** Every unique the trade site lists can be searched by
+name, base or both ("Headhunter", "heavy belt", "Headhunter Heavy Belt"), on
+the **Items** page and in Advanced's search. A loot filter can't see a
+unique's name, only that it is a unique and its base, so every unique on one
+base drops with the same look: Headhunter, Waistgate and Zerphi's Genesis are
+all a unique Heavy Belt. A unique shows the rule that catches a unique of its
+base (in a map, the filter run top to bottom at the loot level it is at), the
+other uniques on that base with their poe.ninja prices, and the base's unique
+tiers to pick from; picking one moves the base, so it moves every unique on
+it. A rule above the unique tiers that catches the base anyway (one naming
+the base for every rarity) is named, and so is NeverSink's unknown-item
+warning when no tier names the base. In Advanced a unique opens its base's
+item view set to Unique, with the tier picker in the side panel. Code:
+`src/core/filter/unique-search.ts`.
 
 **Spoken item names.** Clips in the same folder named after an item
 (`Divine Orb.mp3`, apostrophes written as `_`: `Chayula_s Catalyst.mp3`) are

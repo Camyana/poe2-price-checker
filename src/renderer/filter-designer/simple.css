@@ -338,6 +338,23 @@ body:not(.mode-simple) .simple-only { display: none !important; }
 .s-look .s-check { top: 10px; right: 10px; width: 20px; height: 20px; }
 .tier-d .tier-letter { background: #8f8a80; }
 .s-say { display: flex; align-items: center; gap: 12px; padding-top: 4px; border-top: 1px solid var(--line); }
+/* Uniques on the Items page: a unique's name in the game's unique colour, its base below */
+.s-results-head {
+  margin: 10px 10px 2px; padding-top: 8px; border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em;
+}
+.s-results-loading { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 13px; }
+.s-results-loading .ico { animation: s-spin 1.2s linear infinite; color: var(--gold); }
+.s-result-unique .s-result-name { display: flex; flex-direction: column; line-height: 1.25; }
+.s-unique-name, .s-unique-title { color: #e08a3c; }
+.s-unique-name, .s-result-base { overflow: hidden; text-overflow: ellipsis; }
+.s-result-base { color: var(--muted); font-size: 12px; }
+.s-unique-rule { color: var(--muted); font-size: 14px; }
+.s-unique-rule strong { color: var(--text); font-weight: 600; }
+.s-unique-siblings { display: flex; flex-direction: column; gap: 4px; }
+.s-unique-sibling { cursor: pointer; text-align: left; }
+.s-unique-sibling .s-result-name { flex: 1; min-width: 0; color: #e08a3c; }
+.s-unique-sibling.active { border-color: var(--gold-line); background: var(--gold-soft); }
 
 /* Prices --------------------------------------------------------------------- */
 .s-loading { display: flex; align-items: center; gap: 10px; color: var(--muted); }

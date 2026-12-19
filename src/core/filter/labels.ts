@@ -113,6 +113,8 @@ const TIER_NAMES: Record<string, string> = {
   corruptedrares: 'Corrupted rares',
   corruptedraresimplicit: 'Corrupted rares with an implicit',
   corrupteduniques: 'Corrupted uniques',
+  // NeverSink shows every unique ring: the Loreweave vendor recipe takes them (Dec 19 2026).
+  loreweaverecipe: 'Unique rings (Loreweave recipe)',
   any5modded: 'Corrupted with 5+ mods',
   fishingrod: 'Fishing rods',
   stackxl1lvl: 'Big piles while levelling (500+, early)',

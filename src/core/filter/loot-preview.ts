@@ -132,6 +132,11 @@ export function previewDrops(doc: FilterDocument, scene: LootScene, level: numbe
   return scene.drops.map((drop) => dropResult(doc, states, drop, scene.areaLevel));
 }
 
+/** Runs one drop through the filter as it stands (each rule as it is now, at the loot level the filter is at). */
+export function placeDrop(doc: FilterDocument, drop: SampleDrop, areaLevel: number): DropResult {
+  return dropResult(doc, new Map(blocks(doc).map((b) => [b, ruleState(b)])), drop, areaLevel);
+}
+
 function dropResult(doc: FilterDocument, states: Map<FilterBlock, RuleState>, drop: SampleDrop, areaLevel: number): DropResult {
   const styles: FilterStyle[] = [];
   let decided: FilterBlock | undefined;

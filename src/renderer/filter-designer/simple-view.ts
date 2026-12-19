@@ -37,6 +37,7 @@ import {
   isUniqueTierRise,
   listedItems,
   moveToTier,
+  moveUniqueBase,
   OFFHANDS,
   PARENT_TIERS,
   parentTierOf,
@@ -47,13 +48,19 @@ import {
   readBuild,
   readChase,
   readStyle,
+  ruleState,
   searchCatalog,
+  searchUniques,
   STRICTNESS_LEVELS,
   tierForValue,
   tierLabel,
   tierName,
   tierThresholds,
   UNIQUE_TIER_FLOORS,
+  placeUnique,
+  uniquePrice,
+  uniquesOnBase,
+  uniqueTierRules,
   unlistedUniques,
   unreachableTiers,
   valueLists,
@@ -68,6 +75,7 @@ import {
   type ParentTierGroup,
   typeName,
   type TtsStatus,
+  type UniqueItem,
   type UniqueTierMove,
   type ValueList,
 } from '../../core/filter';
@@ -76,6 +84,7 @@ import type { FilterListing, LoadedFilter, MarketData, UniqueData } from '../../
 import { RELOAD_COMMAND } from './build-view';
 import {
   divinesText,
+  exaltedPerDivine,
   formatExalted,
   priceSummary,
   pricesAge,
@@ -193,6 +202,8 @@ const ui = {
   page: (PAGES.some((p) => p.id === localStorage.getItem(PAGE_KEY)) ? localStorage.getItem(PAGE_KEY) : 'home') as SimplePage,
   query: '',
   item: undefined as string | undefined,
+  /** A unique open on the Items page (instead of an item). */
+  unique: undefined as UniqueItem | undefined,
   wizard: undefined as WizardStep | undefined,
   /** The wizard fades in once when it opens, not on every redraw. */
   wizardEntered: false,
@@ -222,6 +233,14 @@ export function showPage(page: SimplePage, host: SimpleHost): void {
 /** Opens an item on the Items page (search results elsewhere land here). */
 export function showItem(name: string, host: SimpleHost): void {
   ui.item = name;
+  ui.unique = undefined;
+  showPage('items', host);
+}
+
+/** Opens a unique on the Items page. */
+export function showUnique(unique: UniqueItem, host: SimpleHost): void {
+  ui.unique = unique;
+  ui.item = undefined;
   showPage('items', host);
 }
 
@@ -891,15 +910,17 @@ function classPage(host: SimpleHost, doc: FilterDocument): HTMLElement {
 // Items: find one, pick how it looks
 
 function itemsPage(host: SimpleHost, doc: FilterDocument): HTMLElement {
+  // A redraw while typing (the unique list arriving) builds a new box: keep the caret in it.
+  const typing = document.activeElement?.id === 's-search';
   const input = h('input', {
     type: 'search',
     id: 's-search',
     class: 's-search',
-    placeholder: 'Search an item',
+    placeholder: 'Search an item or unique',
     value: ui.query,
     autocomplete: 'off',
     spellcheck: 'false',
-  });
+  }) as HTMLInputElement;
   const results = h('div', { class: 's-results', id: 's-results' });
   const draw = () => {
     results.replaceChildren(...resultRows(host, doc));
@@ -910,10 +931,16 @@ function itemsPage(host: SimpleHost, doc: FilterDocument): HTMLElement {
   });
   draw();
   queueMicrotask(() => {
-    if (!ui.item && document.activeElement === document.body) input.focus();
+    if (!typing && (ui.item || ui.unique || document.activeElement !== document.body)) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
   });
   const left = h('div', { class: 's-items-left' }, h('div', { class: 's-search-wrap' }, icon('search', 20), input), results);
-  const right = ui.item ? itemDetail(host, doc, ui.item) : h('div', { class: 's-items-empty' }, icon('search', 40), h('span', {}, 'Pick an item'));
+  const right = ui.unique
+    ? uniqueDetail(host, doc, ui.unique)
+    : ui.item
+      ? itemDetail(host, doc, ui.item)
+      : h('div', { class: 's-items-empty' }, icon('search', 40), h('span', {}, 'Pick an item or a unique'));
   return h('div', { class: 's-items' }, left, right);
 }
 
@@ -922,8 +949,7 @@ function resultRows(host: SimpleHost, doc: FilterDocument): HTMLElement[] {
   const names = q
     ? searchCatalog(host.catalog(), q, 30).map((i) => i.name)
     : suggestions(host, doc);
-  if (!names.length) return [h('div', { class: 's-note' }, q ? 'No match' : '')];
-  return names.map((name) => {
+  const rows: HTMLElement[] = names.map((name) => {
     const block = placeItem(doc, name).block;
     return h(
       'button',
@@ -933,6 +959,13 @@ function resultRows(host: SimpleHost, doc: FilterDocument): HTMLElement[] {
       block ? itemLabel(readStyle(block), parentLetter(block) ?? '•', block.visibility, 0.3) : h('span', { class: 's-result-none' }, '—'),
     );
   });
+  if (q) {
+    const data = host.uniques();
+    const uniques = data ? searchUniques(data.bases, q, 30) : [];
+    if (uniques.length) rows.push(h('div', { class: 's-results-head', id: 's-unique-results' }, 'Uniques'), ...uniques.map((u) => uniqueRow(host, doc, u)));
+    else if (!data) rows.push(h('div', { class: 's-note s-results-loading' }, icon('refresh', 14), 'Loading uniques…'));
+  }
+  return rows.length ? rows : [h('div', { class: 's-note' }, q ? 'No match' : '')];
 }
 
 /** Currency every player meets, offered before anything is typed. */
@@ -1069,6 +1102,141 @@ function itemDetail(host: SimpleHost, doc: FilterDocument, name: string): HTMLEl
     );
   }
   return h('section', { class: 's-detail s-card', id: 's-detail', 'data-item': name }, ...parts);
+}
+
+// ---------------------------------------------------------------------------
+// Uniques on the Items page (unique-search.ts): a filter tiers them by base
+
+/** What a dropped unique looks like when no rule styles it: the game's unique brown. */
+const PLAIN_UNIQUE: FilterStyle = { textColor: { r: 175, g: 96, b: 37, a: 255 } };
+
+const uniqueKey = (u: UniqueItem) => `${u.name}|${u.base}`;
+const sameUnique = (a: UniqueItem | undefined, b: UniqueItem) => !!a && a.name === b.name && a.base === b.base;
+
+function uniqueIcon(host: SimpleHost, u: UniqueItem): HTMLElement {
+  const art = uniquePrice(host.uniques()?.prices ?? [], u)?.icon;
+  return art ? h('img', { class: 'item-icon', src: art, alt: '', loading: 'lazy' }) : h('span', { class: 'item-icon placeholder' }, u.name[0] ?? '?');
+}
+
+function uniqueRow(host: SimpleHost, doc: FilterDocument, u: UniqueItem): HTMLElement {
+  const { block, style, shown } = placeUnique(doc, u.base);
+  return h(
+    'button',
+    {
+      class: `s-result s-result-unique${sameUnique(ui.unique, u) ? ' active' : ''}`,
+      'data-unique': uniqueKey(u),
+      title: block ? `${u.base}: ${tierLabel(block)}` : u.base,
+      onclick: () => showUnique(u, host),
+    },
+    uniqueIcon(host, u),
+    h('span', { class: 's-result-name' }, h('span', { class: 's-unique-name' }, u.name), h('span', { class: 's-result-base' }, u.base)),
+    block ? itemLabel(style, parentLetter(block) ?? '•', shown ? block.visibility : 'Hide', 0.3) : h('span', { class: 's-result-none' }, '—'),
+  );
+}
+
+/**
+ * A unique on the Items page: the rule that decides how it drops, the other
+ * uniques sharing its look (the filter sees only the base), and its base's
+ * unique tier to pick.
+ */
+function uniqueDetail(host: SimpleHost, doc: FilterDocument, u: UniqueItem): HTMLElement {
+  const data = host.uniques();
+  const prices = data?.prices ?? [];
+  const placed = placeUnique(doc, u.base);
+  const rule = placed.block;
+  const tiers = uniqueTierRules(doc);
+  const warning = !!rule && rule.type === 'uniques' && rule.tier === 'restex';
+  const price = uniquePrice(prices, u);
+  const exPerDiv = exaltedPerDivine(host.currency);
+
+  const head = h(
+    'div',
+    { class: 's-detail-head' },
+    uniqueIcon(host, u),
+    h(
+      'div',
+      {},
+      h('h2', { id: 's-item-name', class: 's-unique-title' }, u.name),
+      h('div', { class: 's-kicker' }, ['Unique', u.base, price ? divText(price.value, exPerDiv) : ''].filter(Boolean).join(' · ')),
+    ),
+    h('button', { class: 'btn ghost icon', title: 'Close', onclick: () => { ui.unique = undefined; host.rerender(); } }, icon('close', 18)),
+  );
+
+  const where = h(
+    'div',
+    { class: 's-unique-rule', id: 's-unique-rule' },
+    rule
+      ? h(
+        'span',
+        {},
+        'Shown by ',
+        h('strong', { id: 's-unique-tier' }, tierLabel(rule)),
+        ` in ${categoryLabel(categoryKey(rule))}`,
+        placed.shown ? '' : ', which hides it',
+      )
+      : h('span', {}, 'No rule catches it: it drops in the plain unique look.'),
+  );
+
+  const parts: (HTMLElement | null)[] = [head, ground(rule ? placed.style : PLAIN_UNIQUE, u.base, rule ? (placed.shown ? rule.visibility : 'Hide') : 'Show', 0.62, true), where];
+  if (warning) parts.push(note(`No unique tier names ${u.base}, so NeverSink's unknown-item warning catches it. Pick a tier below, or Update uniques on the Prices page.`));
+  else if (rule && tiers.length && !tiers.includes(rule)) {
+    parts.push(note(`"${tierLabel(rule)}" catches it before the unique tiers, so the tier picked below only counts where that rule doesn't.`));
+  }
+
+  // The filter can't tell uniques on one base apart: they share the look.
+  const siblings = uniquesOnBase(data?.bases ?? [], u.base);
+  if (siblings.length > 1) {
+    const list = h('div', { class: 's-unique-siblings', id: 's-unique-siblings' });
+    for (const name of siblings) {
+      const other = { name, base: u.base };
+      const p = uniquePrice(prices, other);
+      list.append(
+        h(
+          'button',
+          { class: `s-price-row s-unique-sibling${name === u.name ? ' active' : ''}`, 'data-unique': uniqueKey(other), onclick: () => showUnique(other, host) },
+          uniqueIcon(host, other),
+          h('span', { class: 's-result-name' }, name),
+          h('span', { class: 's-price-value' }, p ? divText(p.value, exPerDiv) : '—'),
+        ),
+      );
+    }
+    parts.push(h('div', { class: 's-sub' }, `Every unique ${u.base} looks the same`), note('A loot filter sees a unique\'s base, not its name.'), list);
+  }
+
+  if (!tiers.length) {
+    parts.push(note('This filter has no unique tiers to pick from.'));
+    return h('section', { class: 's-detail s-card', id: 's-detail', 'data-unique': uniqueKey(u) }, ...parts);
+  }
+  const current = tiers.find((b) => b === rule) ?? tiers.find((b) => b.enabled && baseTypes(b).includes(u.base));
+  const looks = h('div', { class: 's-looks', id: 's-unique-looks', role: 'radiogroup', 'aria-label': 'Unique tier' });
+  for (const tier of tiers) {
+    const active = tier === current;
+    const visible = ruleState(tier) === 'show';
+    const label = tierLabel(tier);
+    looks.append(
+      h(
+        'button',
+        {
+          class: `s-look${active ? ' active' : ''}`,
+          role: 'radio',
+          'aria-checked': active ? 'true' : 'false',
+          'data-look': tier.tier ?? String(tier.id),
+          title: visible ? label : 'Hidden at this loot level',
+          onclick: () => {
+            if (active) return;
+            host.edit((d) => moveUniqueBase(d, u.base, blocks(d).find((b) => b.id === tier.id)!));
+            const who = siblings.length > 1 ? `Every unique ${u.base} (${siblings.join(', ')})` : `${u.name} (${u.base})`;
+            host.status(`${who} now looks like ${label}.`);
+          },
+        },
+        h('span', { class: 's-look-ground' }, itemLabel(readStyle(tier), u.base, visible ? tier.visibility : 'Hide', 0.34)),
+        h('span', { class: 's-look-name' }, label, visible ? null : icon('eyeOff', 14)),
+        active ? h('span', { class: 's-check' }, icon('check', 14)) : null,
+      ),
+    );
+  }
+  parts.push(h('div', { class: 's-sub' }, siblings.length > 1 ? `Unique tier of ${u.base}` : 'Unique tier'), looks);
+  return h('section', { class: 's-detail s-card', id: 's-detail', 'data-unique': uniqueKey(u) }, ...parts);
 }
 
 // ---------------------------------------------------------------------------

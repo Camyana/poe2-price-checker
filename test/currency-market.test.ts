@@ -269,7 +269,7 @@ describe('PoeNinjaMarket.uniquePrices', () => {
           { name: 'Unpriced', baseType: 'Plumed Cap', primaryValue: 0, listingCount: 0 },
         ],
       },
-      UniqueWeapons: { lines: [{ name: 'Pragmatism', baseType: 'Maji Platemail', primaryValue: 49, listingCount: 12 }] },
+      UniqueWeapons: { lines: [{ name: 'Pragmatism', baseType: 'Maji Platemail', icon: 'https://web.poecdn.com/p.png', primaryValue: 49, listingCount: 12 }] },
     };
     const fetchImpl = (async (url: string) => {
       const u = new URL(url);
@@ -281,7 +281,7 @@ describe('PoeNinjaMarket.uniquePrices', () => {
     }) as typeof fetch;
     const source = new PoeNinjaMarket({ userAgent: 'test', fetchImpl });
     expect(await source.uniquePrices('L')).toEqual([
-      { base: 'Maji Platemail', name: 'Pragmatism', value: 49, listings: 12 },
+      { base: 'Maji Platemail', name: 'Pragmatism', value: 49, listings: 12, icon: 'https://web.poecdn.com/p.png' },
       { base: 'Frayed Shoes', name: 'Nightwalker', value: 0.004, listings: 527 },
       { base: 'Runemastered Plumed Cap', name: "Alpha's Howl", value: 4, listings: 34 },
     ]);

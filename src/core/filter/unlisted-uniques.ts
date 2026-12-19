@@ -40,6 +40,8 @@ export interface UniquePrice {
   value: number;
   /** Copies listed for sale: a price from a handful of listings says little. */
   listings: number;
+  /** Art URL. */
+  icon?: string;
 }
 
 export interface UniquePlacement extends UniqueBase {
@@ -146,10 +148,54 @@ function tierRules(doc: FilterDocument): FilterBlock[] {
   );
 }
 
-/** Adds a base to a tier, switching on a tier that had run out of bases. */
+/** The unique tiers a base can be put in, in filter order (the warning rule is not one). */
+export function uniqueTierRules(doc: FilterDocument): FilterBlock[] {
+  return tierRules(doc);
+}
+
+/**
+ * Adds a base to a tier, switching on a tier that had run out of bases. A
+ * tier the loot level switched off (it still names bases) stays off.
+ */
 function addTo(tier: FilterBlock, base: string): void {
+  const empty = !tier.lines.some((l) => l.keyword === 'BaseType');
   addBaseType(tier, base);
-  tier.enabled = true;
+  if (empty) tier.enabled = true;
+}
+
+/**
+ * Every rule of the uniques list that names bases with no condition but
+ * Rarity, on or off: a base leaves all of them when it moves, so a tier the
+ * loot level switched off doesn't keep a second copy.
+ */
+function namingRules(doc: FilterDocument): FilterBlock[] {
+  return blocks(doc).filter(
+    (b) => b.type === UNIQUES && b.tier !== WARNING_TIER && b.lines.some((l) => l.keyword === 'BaseType') &&
+      otherConditions(b).every((c) => /^Rarity\b/.test(c)),
+  );
+}
+
+/**
+ * Moves bases between unique tiers: each leaves every other tier and joins
+ * its new one. A tier left with no bases is switched off (a BaseType line
+ * with no names would stop the game loading the filter).
+ */
+function moveBases(doc: FilterDocument, moves: { base: string; to: FilterBlock }[]): void {
+  const rules = namingRules(doc);
+  for (const move of moves) {
+    for (const rule of rules) if (rule !== move.to) removeBaseType(rule, move.base);
+    addTo(move.to, move.base);
+  }
+  for (const rule of rules) {
+    if (baseTypes(rule).length) continue;
+    rule.lines = rule.lines.filter((l) => l.keyword !== 'BaseType');
+    rule.enabled = false;
+  }
+}
+
+/** Puts a base in one unique tier (one of uniqueTierRules), taking it out of the others. */
+export function moveUniqueBase(doc: FilterDocument, base: string, to: FilterBlock): void {
+  moveBases(doc, [{ base, to }]);
 }
 
 /**

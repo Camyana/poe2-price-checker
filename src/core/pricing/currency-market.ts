@@ -168,7 +168,7 @@ interface Overview {
 const UNIQUE_TYPES = ['UniqueWeapons', 'UniqueArmours', 'UniqueAccessories', 'UniqueFlasks', 'UniqueCharms', 'UniqueJewels', 'UniqueTablets'];
 
 interface ItemOverview {
-  lines: { name?: string; baseType?: string; primaryValue?: number; listingCount?: number; corrupted?: boolean }[];
+  lines: { name?: string; baseType?: string; icon?: string; primaryValue?: number; listingCount?: number; corrupted?: boolean }[];
 }
 
 /** One item's daily history against each currency it trades for. */
@@ -347,7 +347,9 @@ export class PoeNinjaMarket implements MarketSource {
     const prices: UniquePrice[] = [];
     for (const line of lists.flatMap((l) => l?.lines ?? [])) {
       if (line.corrupted || !line.name || !line.baseType || !((line.primaryValue ?? 0) > 0)) continue;
-      prices.push({ base: line.baseType, name: line.name, value: line.primaryValue!, listings: line.listingCount ?? 0 });
+      const price: UniquePrice = { base: line.baseType, name: line.name, value: line.primaryValue!, listings: line.listingCount ?? 0 };
+      if (line.icon) price.icon = line.icon;
+      prices.push(price);
     }
     return prices;
   }
