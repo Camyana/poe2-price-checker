@@ -4,6 +4,7 @@ import {
   blocks,
   moveUniqueBase,
   parseFilter,
+  placementKey,
   placeUnique,
   searchUniques,
   serializeFilter,
@@ -11,6 +12,7 @@ import {
   uniqueBaseClass,
   uniqueItems,
   uniquePrice,
+  uniquesByRule,
   uniquesOnBase,
   uniqueTierRules,
   type UniqueBase,
@@ -183,6 +185,70 @@ describe('placeUnique', () => {
     const doc = parseFilter(filter);
     blocks(doc).find((b) => b.tier === 'multispecialhigh')!.enabled = false;
     expect(placeUnique(doc, 'Heavy Belt').block?.tier).toBe('restex');
+  });
+});
+
+describe('uniquesByRule', () => {
+  const prices = [
+    { base: 'Heavy Belt', name: 'Headhunter', value: 400, listings: 92 },
+    { base: 'Heavy Belt', name: 'Waistgate', value: 0.007, listings: 40 },
+    { base: 'Heavy Belt', name: "Zerphi's Genesis", value: 0.004, listings: 30 },
+    { base: 'Runemastered Heavy Belt', name: 'Waistgate', value: 0.5, listings: 6 },
+  ];
+  const summary = (doc: ReturnType<typeof parseFilter>) =>
+    uniquesByRule(doc, bases, prices).map((g) => `${g.block?.tier ?? 'none'}: ${names(g.uniques).join(', ')}`);
+
+  it('lists the uniques each rule catches, in filter order, priciest first', () => {
+    expect(summary(parseFilter(filter))).toEqual([
+      'rattlingsceptre: Font of Power (Rattling Sceptre)',
+      "t1: Kalandra's Touch (Ring), Safrin's Resolve (Ring)",
+      "t2: Alpha's Howl (Plumed Cap)",
+      "multispecialhigh: Headhunter (Heavy Belt), Waistgate (Heavy Belt), Zerphi's Genesis (Heavy Belt)",
+      "loreweaverecipe: Ming's Heart (Amethyst Ring)",
+      "hideable: Painter's Servant (Torn Gloves)",
+      "restex: Waistgate (Runemastered Heavy Belt), Alpha's Howl (Runemastered Plumed Cap), Jarngreipr (Ringmail Gauntlets), Nightwalker (Frayed Shoes)",
+    ]);
+  });
+
+  it('says how each group drops and which bases it holds', () => {
+    const groups = uniquesByRule(parseFilter(filter), bases);
+    const hideable = groups.find((g) => g.block?.tier === 'hideable')!;
+    expect(hideable.shown).toBe(false);
+    expect(hideable.bases).toEqual(['Torn Gloves']);
+    const warning = groups.find((g) => g.block?.tier === 'restex')!;
+    expect(warning.bases).toEqual(['Frayed Shoes', 'Ringmail Gauntlets', 'Runemastered Heavy Belt', 'Runemastered Plumed Cap']);
+    expect(warning.style.backgroundColor).toEqual({ r: 255, g: 0, b: 255, a: 255 });
+    // Without prices, A to Z.
+    expect(names(groups.find((g) => g.block?.tier === 'multispecialhigh')!.uniques)).toEqual([
+      'Headhunter (Heavy Belt)',
+      'Waistgate (Heavy Belt)',
+      "Zerphi's Genesis (Heavy Belt)",
+    ]);
+  });
+
+  it('keys placements by what decides them, not by styles', () => {
+    const doc = parseFilter(filter);
+    const key = placementKey(doc);
+    blocks(doc).find((b) => b.tier === 't1')!.lines.find((l) => l.keyword === 'SetFontSize')!.values = ['30'];
+    expect(placementKey(doc)).toBe(key);
+    moveUniqueBase(doc, 'Heavy Belt', blocks(doc).find((b) => b.tier === 't1')!);
+    expect(placementKey(doc)).not.toBe(key);
+    const hidden = parseFilter(filter);
+    blocks(hidden).find((b) => b.tier === 't3')!.visibility = 'Hide';
+    expect(placementKey(hidden)).not.toBe(key);
+    const off = parseFilter(filter);
+    blocks(off).find((b) => b.tier === 't3')!.enabled = false;
+    expect(placementKey(off)).not.toBe(key);
+  });
+
+  it('follows the loot level, and puts uniques no rule catches last', () => {
+    const doc = parseFilter(filter.replace('Show # $type->uniques $tier->restex', 'Show # $type->uniques $tier->restex\r\n\tAreaLevel > 80'));
+    blocks(doc).find((b) => b.tier === 't2')!.enabled = false;
+    const groups = summary(doc);
+    expect(groups.at(-1)).toBe(
+      "none: Waistgate (Runemastered Heavy Belt), Alpha's Howl (Plumed Cap), Alpha's Howl (Runemastered Plumed Cap), Jarngreipr (Ringmail Gauntlets), Nightwalker (Frayed Shoes)",
+    );
+    expect(groups.some((g) => g.startsWith('t2:'))).toBe(false);
   });
 });
 

@@ -1,7 +1,9 @@
 import { matchScore } from './catalog';
 import { findBase } from './chase-bases';
-import type { FilterDocument } from './document';
-import { placeDrop, type DropResult, type SampleDrop } from './loot-preview';
+import { CONDITION_KEYWORDS } from './constants';
+import { blocks, hasContinue, type FilterBlock, type FilterDocument } from './document';
+import { placeDrop, placeDrops, type DropResult, type SampleDrop } from './loot-preview';
+import type { FilterStyle } from './style';
 import type { UniqueBase, UniquePrice } from './unlisted-uniques';
 
 /**
@@ -91,4 +93,66 @@ export function uniqueDrop(base: string): SampleDrop {
 /** How a unique of this base drops in the filter as it stands: the rule that decides it, and its look. */
 export function placeUnique(doc: FilterDocument, base: string, areaLevel = UNIQUE_AREA_LEVEL): DropResult {
   return placeDrop(doc, uniqueDrop(base), areaLevel);
+}
+
+/**
+ * A key that changes whenever where a drop falls could (rules added, moved,
+ * switched on or off, shown or hidden, their conditions) and not when only a
+ * style does, so a list worked out from placements can be kept while a
+ * colour slider moves.
+ */
+export function placementKey(doc: FilterDocument): string {
+  return blocks(doc)
+    .map((b) => {
+      const conditions = b.lines.filter((l) => CONDITION_KEYWORDS.has(l.keyword)).map((l) => `${l.keyword}${l.operator ?? ''} ${l.values.join('\u0001')}`);
+      return `${b.enabled ? '+' : '-'}${b.visibility}${hasContinue(b) ? '>' : ''}${conditions.join('\u0002')}`;
+    })
+    .join('\u0003');
+}
+
+/** The uniques one rule decides: a unique tier, a rule above the tiers, or none. */
+export interface UniqueRuleGroup {
+  /** The rule a unique of these bases drops by; undefined when no rule catches them (the game's plain look). */
+  block?: FilterBlock;
+  /** Whether that rule shows them (a hidden tier, or one the loot level hides, doesn't). */
+  shown: boolean;
+  /** Their look, with any Continue rules above folded in. */
+  style: FilterStyle;
+  /** The bases it catches, A to Z. */
+  bases: string[];
+  /** Priciest first by poe.ninja (unpriced last), then A to Z. */
+  uniques: UniqueItem[];
+}
+
+/**
+ * Every unique, grouped by the rule its base drops by, in filter order, the
+ * uniques no rule catches last. It is where each one falls, not which tier
+ * names its base: a tier the loot level switched off passes its bases on to
+ * the next rule that takes them.
+ */
+export function uniquesByRule(
+  doc: FilterDocument,
+  bases: UniqueBase[],
+  prices: UniquePrice[] = [],
+  areaLevel = UNIQUE_AREA_LEVEL,
+): UniqueRuleGroup[] {
+  const value = new Map(prices.map((p) => [`${p.name}|${p.base}`, p.value]));
+  const placed = placeDrops(doc, bases.map((b) => uniqueDrop(b.base)), areaLevel);
+  const groups = new Map<FilterBlock | undefined, UniqueRuleGroup>();
+  bases.forEach((b, i) => {
+    const drop = placed[i]!;
+    let group = groups.get(drop.block);
+    if (!group) groups.set(drop.block, (group = { block: drop.block, shown: drop.shown, style: drop.style, bases: [], uniques: [] }));
+    group.bases.push(b.base);
+    for (const name of b.uniques) group.uniques.push({ name, base: b.base });
+  });
+  const order = new Map(blocks(doc).map((b, i) => [b, i]));
+  const at = (g: UniqueRuleGroup) => (g.block ? (order.get(g.block) ?? Infinity) : Infinity);
+  const price = (u: UniqueItem) => value.get(`${u.name}|${u.base}`) ?? -1;
+  const out = [...groups.values()].sort((a, b) => at(a) - at(b));
+  for (const g of out) {
+    g.bases.sort((a, b) => a.localeCompare(b));
+    g.uniques.sort((a, b) => price(b) - price(a) || a.name.localeCompare(b.name) || a.base.localeCompare(b.base));
+  }
+  return out;
 }

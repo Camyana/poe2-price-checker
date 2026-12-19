@@ -355,6 +355,29 @@ body:not(.mode-simple) .simple-only { display: none !important; }
 .s-unique-sibling { cursor: pointer; text-align: left; }
 .s-unique-sibling .s-result-name { flex: 1; min-width: 0; color: #e08a3c; }
 .s-unique-sibling.active { border-color: var(--gold-line); background: var(--gold-soft); }
+.s-unique-sibling .s-result-name { display: flex; flex-direction: column; line-height: 1.25; }
+.s-unique-sibling .s-result-name > .s-unique-name, .s-unique-sibling .s-result-base { white-space: nowrap; }
+.s-inline-link {
+  display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; padding: 0; border: none; background: none;
+  color: var(--gold); font-size: 13px; cursor: pointer;
+}
+.s-inline-link:hover { text-decoration: underline; }
+/* Unique tiers: every unique under the rule it drops by */
+.s-utiers-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--gold-soft); color: var(--gold); }
+.s-utiers { display: flex; flex-direction: column; gap: 8px; }
+.s-utier { border: 1px solid var(--line); border-radius: 12px; background: rgba(0, 0, 0, 0.22); }
+.s-utier[open] { border-color: var(--line-strong); }
+.s-utier > summary {
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer; list-style: none;
+}
+.s-utier > summary::-webkit-details-marker { display: none; }
+.s-utier > summary::before { content: '▸'; color: var(--gold); width: 10px; }
+.s-utier[open] > summary::before { content: '▾'; }
+.s-utier > summary:hover { background: rgba(255, 255, 255, 0.03); border-radius: 12px; }
+.s-utier > summary .item-label { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-utier-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; font-size: 13px; color: var(--text); }
+.s-utier-hidden { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.s-utier-list { padding: 2px 14px 14px; }
 
 /* Prices --------------------------------------------------------------------- */
 .s-loading { display: flex; align-items: center; gap: 10px; color: var(--muted); }

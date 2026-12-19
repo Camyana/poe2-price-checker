@@ -167,6 +167,9 @@ uniques by base type, never by name, so `unlisted-uniques.ts` places and
 re-tiers bases (`moveUniqueBase` for one) and `unique-search.ts` finds a
 unique by name or base and runs a unique drop of its base through the filter
 (`placeDrop` in `loot-preview.ts`) to say which rule catches it.
+`uniquesByRule` does that for every base at once (the unique tier lists);
+it takes tens of ms, so `uniqueGroups` in `designer.ts` keeps the answer until
+`placementKey` (rules on or off, shown or hidden, their conditions) changes.
 
 ## How to make common changes
 

@@ -266,6 +266,15 @@ warning when no tier names the base. In Advanced a unique opens its base's
 item view set to Unique, with the tier picker in the side panel. Code:
 `src/core/filter/unique-search.ts`.
 
+**Unique tiers.** Before anything is picked, the **Items** page lists every
+unique under the rule it drops by, in filter order: Tier 1, Tier 2, the mixed
+tiers and so on, with any rule above the tiers that catches a base first.
+Each tier says how many uniques and bases it holds and its priciest unique;
+open one to see its uniques, priciest first, and pick one to change its tier.
+A unique's page links to the rest of its tier ("See all 35 uniques there").
+In Advanced, each rule of the Uniques list has a folded "35 uniques drop
+here" under its bases.
+
 **Spoken item names.** Clips in the same folder named after an item
 (`Divine Orb.mp3`, apostrophes written as `_`: `Chayula_s Catalyst.mp3`) are
 matched to their item. With **Speak item names** on (the default; the switch is

@@ -100,11 +100,14 @@ import {
   placeUnique,
   searchUniques,
   uniqueBaseClass,
+  placementKey,
   uniquePrice,
+  uniquesByRule,
   uniquesOnBase,
   uniqueTierRules,
   type UniqueItem,
   type UniquePlacement,
+  type UniqueRuleGroup,
 } from '../../core/filter';
 import type {
   AlertSoundsResult,
@@ -118,7 +121,7 @@ import type {
 import * as preview from './preview';
 import { buildNavButton, renderBuildView, RELOAD_COMMAND } from './build-view';
 // Currency tab
-import { marketCount, renderCurrencyView, type CurrencyHost } from './currency-view';
+import { divinesText, exaltedPerDivine, formatExalted, marketCount, renderCurrencyView, type CurrencyHost } from './currency-view';
 import { chaseCard } from './chase-view';
 // Simple mode: setup wizard and plain pages for new players
 import { icon as uiIcon } from './icons';
@@ -188,6 +191,8 @@ interface State {
   blockId?: number;
   item?: string;
   expanded: Set<number>;
+  /** Rules whose list of uniques is unfolded on their tier card. */
+  uniquesOpen: Set<number>;
   /** Where alert sound previews come from: the game, or why not. */
   soundNote: string;
   /** Simple mode (wizard and plain pages) or the full editor. Remembered. */
@@ -219,6 +224,7 @@ const state: State = {
   uniques: { bases: [], prices: [] },
   icons: new Map(),
   expanded: new Set(),
+  uniquesOpen: new Set(),
   soundNote: 'Loading the game\'s alert sounds…',
   mode: initialMode(),
 };
@@ -243,6 +249,7 @@ function loadDocument(file: LoadedFilter): void {
   state.item = undefined;
   state.blockId = undefined;
   state.expanded.clear();
+  state.uniquesOpen.clear();
   const cats = categories(state.doc);
   state.categoryKey =
     cats.find((c) => c.key === state.categoryKey)?.key ?? cats.find((c) => c.key === 'currency')?.key ?? cats[0]?.key;
@@ -299,6 +306,35 @@ function loadUniques(): Promise<void> {
 function uniqueData(): UniqueData | undefined {
   if (!uniquesLoading && (!state.uniquesAt || Date.now() - state.uniquesAt > UNIQUES_REUSE_MS)) void loadUniques();
   return state.uniquesAt ? state.uniques : undefined;
+}
+
+let uniqueGroupsCache:
+  | { doc: FilterDocument; version: number; key: string; uniques: UniqueData; groups: UniqueRuleGroup[]; byBlock: Map<FilterBlock, UniqueRuleGroup> }
+  | undefined;
+
+/**
+ * Every unique by the rule it drops by; undefined until uniques load. It
+ * runs about 700 bases through the filter (tens of ms), so it is kept until
+ * an edit changes where drops fall, not just a style.
+ */
+function uniqueGroupsNow(): typeof uniqueGroupsCache {
+  const uniques = uniqueData();
+  const doc = state.doc;
+  if (!doc || !uniques) return undefined;
+  const c = uniqueGroupsCache;
+  if (c && c.doc === doc && c.uniques === uniques && c.version === state.version) return c;
+  const key = placementKey(doc);
+  if (c && c.doc === doc && c.uniques === uniques && c.key === key) {
+    c.version = state.version;
+    return c;
+  }
+  const groups = uniquesByRule(doc, uniques.bases, uniques.prices);
+  uniqueGroupsCache = { doc, version: state.version, key, uniques, groups, byBlock: new Map(groups.flatMap((g) => (g.block ? [[g.block, g] as const] : []))) };
+  return uniqueGroupsCache;
+}
+
+function uniqueGroups(): UniqueRuleGroup[] | undefined {
+  return uniqueGroupsNow()?.groups;
 }
 
 function uniquesNote(placed: UniquePlacement[]): string {
@@ -2346,7 +2382,7 @@ function tierCard(block: FilterBlock): HTMLElement {
     class: `tier${block.id === state.blockId ? ' selected' : ''}${block.enabled ? '' : ' off'}${receives ? ' receives' : ''}`,
     'data-block': block.id,
     onclick: (e) => {
-      if ((e.target as HTMLElement).closest('.chip, .more')) return;
+      if ((e.target as HTMLElement).closest('.chip, .more, .unique-names')) return;
       state.blockId = block.id;
       state.categoryKey = categoryKey(block);
       state.item = undefined;
@@ -2395,6 +2431,10 @@ function tierCard(block: FilterBlock): HTMLElement {
   } else {
     card.append(h('div', { class: 'conditions' }, 'Empty tier. Drop an item here to use it.'));
   }
+  // Placing every unique takes tens of ms: only for unique rules, or when it is already done.
+  const uniques = block.type === 'uniques' ? uniqueGroupsNow() : uniqueGroupsCache?.doc === state.doc ? uniqueGroupsCache : undefined;
+  const caught = uniques?.byBlock.get(block);
+  if (caught?.uniques.length) card.append(uniqueNames(block, caught));
 
   if (receives) {
     card.addEventListener('dragover', (e) => {
@@ -2410,6 +2450,47 @@ function tierCard(block: FilterBlock): HTMLElement {
     });
   }
   return card;
+}
+
+/**
+ * The uniques a rule decides, by name: a filter tiers uniques by base, so
+ * the chips above name bases. Folded until asked for; a name opens that
+ * unique's item view.
+ */
+function uniqueNames(block: FilterBlock, group: UniqueRuleGroup): HTMLElement {
+  const exPerDiv = exaltedPerDivine(currencyHost);
+  const list = h('div', { class: 'chips unique-chips' });
+  const fill = () =>
+    list.replaceChildren(
+      ...group.uniques.map((u) => {
+        const p = uniquePrice(state.uniques.prices, u);
+        const ex = p && exPerDiv ? p.value * exPerDiv : undefined;
+        const price = p ? (ex !== undefined ? (divinesText(ex, exPerDiv) ?? `${formatExalted(ex)} ex`) : `${Number(p.value.toPrecision(2))} div`) : '';
+        return h(
+          'button',
+          { class: 'chip unique-chip', 'data-unique': `${u.name}|${u.base}`, title: `${u.name}, unique ${u.base}${price ? `, ${price}` : ''}`, onclick: () => openUnique(u) },
+          p?.icon ? h('img', { class: 'item-icon', src: p.icon, alt: '', loading: 'lazy' }) : icon(u.name),
+          h('span', { class: 'chip-name unique-name' }, u.name),
+          price ? h('span', { class: 'chip-price' }, price) : null,
+        );
+      }),
+    );
+  const open = state.uniquesOpen.has(block.id);
+  if (open) fill();
+  const bases = group.bases.length;
+  const details = h(
+    'details',
+    { class: 'unique-names', open },
+    h('summary', {}, `${group.uniques.length} unique${group.uniques.length === 1 ? '' : 's'} drop here${bases > 1 ? ` (${bases} bases)` : ''}`),
+    list,
+  );
+  details.addEventListener('toggle', () => {
+    if (details.open) {
+      state.uniquesOpen.add(block.id);
+      if (!list.childElementCount) fill();
+    } else state.uniquesOpen.delete(block.id);
+  });
+  return details;
 }
 
 function chip(name: string, block: FilterBlock): HTMLElement {
@@ -2552,6 +2633,7 @@ const simpleHost: SimpleHost = {
   },
   currency: { ...currencyHost, rerender: queueSimpleRender },
   uniques: uniqueData,
+  uniqueGroups,
   advanced: (view) => setMode('advanced', view),
   rerender: () => renderAll(),
 };
