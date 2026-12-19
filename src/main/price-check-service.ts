@@ -3,6 +3,7 @@ import type { ParsedItem } from '../core/item/types';
 import type { PriceChecker } from '../core/pricing/price-checker';
 import type { ExchangeDraft, HistoryRange, PriceHistory, QueryDraft } from '../core/pricing/types';
 import { weighKey } from '../core/pricing/stat-weights';
+import { isWaystone, waystoneTier } from '../core/pricing/waystone';
 import type { ItemSummary } from '../shared/ipc';
 import type { ModifierKey } from '../core/copy-keys';
 import { userActivity } from '../core/trade/activity';
@@ -208,6 +209,7 @@ function summarizeItem(item: ParsedItem): ItemSummary {
     exceptional: item.exceptional,
     itemLevel: item.itemLevel,
     quality: item.quality,
+    waystoneTier: isWaystone(item) ? waystoneTier(item) : item.waystoneTier,
     corrupted: item.corrupted,
     stack: item.stackSize?.current,
   };

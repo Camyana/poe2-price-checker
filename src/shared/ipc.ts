@@ -41,6 +41,8 @@ export interface ItemSummary {
   exceptional?: boolean;
   itemLevel?: number;
   quality?: number;
+  /** A waystone's tier (its base, "Waystone (Tier 15)"), shown while the tier filter is edited. */
+  waystoneTier?: number;
   corrupted: boolean;
   stack?: number;
 }

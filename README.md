@@ -61,6 +61,16 @@ leave that slot empty or pick another key.
   Damage", unique effects) are filters too. A line the trade site has no
   filter for is shown greyed out. Relic lines are searched as the site's
   Sanctum stats. A corrupted item is compared with other corrupted ones.
+- **Waystones** are priced by what running them gives, not by their mods.
+  The search takes the waystone's **Item Rarity**, **Pack Size**, **Monster
+  Rarity**, **Monster Effectiveness** and **Waystone Drop Chance**, each
+  with its own min and max (all on, mins 5% under yours), plus **Revives
+  Available** (off). **Waystone Tier** searches your tier only; clear its
+  Max to take in higher tiers too. **Modifiers** is how many mods it has (a
+  mod with two lines counts once), off until you switch it on. Its mod lines
+  are shown and can be switched on, but start off: they're the dangers that
+  pay for the totals. A corrupted waystone is compared with corrupted ones,
+  a clean one with clean ones. **Weigh stats** weighs the five totals.
 - **Weigh stats** finds which of your item's stats raise its price. It
   prices any copy with no stat filters (for a unique, any copy of it; for a
   rare or magic item, any rare or magic item of the base), shown as "Any

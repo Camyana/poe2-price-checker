@@ -14,10 +14,14 @@ export function statBounds(value: number, percent: number): { min?: number; max?
   return { max: whole ? Math.ceil(scaled) : Math.ceil(scaled * 10) / 10 };
 }
 
-/** A property filter (armour, DPS...): whole numbers for big values, two decimals for small ones (1.65 attacks per second). */
-export function propertyMin(value: number, percent: number): number {
+/**
+ * A property filter (armour, DPS...): whole numbers for big values, two
+ * decimals for small ones (1.65 attacks per second). `whole`: always a whole
+ * number (a waystone's +4% pack size starts at 3, not 3.8).
+ */
+export function propertyMin(value: number, percent: number, whole = false): number {
   const scaled = (value * percent) / 100;
-  return value >= 10 ? Math.floor(scaled) : Math.floor(scaled * 100) / 100;
+  return whole || value >= 10 ? Math.floor(scaled) : Math.floor(scaled * 100) / 100;
 }
 
 /** The percent a draft's mins start at: its configured margin, or 100 for exact values. */

@@ -14,6 +14,7 @@ import { compareWithYours } from './compare';
 import { uniqueRolls, type UniqueRoll } from './unique-rolls';
 import { isLocalLine } from './local-stats';
 import { affixCounts, MID_SCORE, modValues, type ModValue } from './mod-value';
+import { isWaystone, modifierCount, WAYSTONE_CATEGORY, WAYSTONE_MOD_WHY, waystoneDrafts, waystoneTier } from './waystone';
 import type {
   Listing,
   PriceProvider,
@@ -56,9 +57,15 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
 
     const isUnique = item.rarity === 'Unique';
     const isEquipment = ['Normal', 'Magic', 'Rare', 'Unique'].includes(item.rarity);
+    // A waystone is searched by category and tier rather than by its base
+    // ("Waystone (Tier 15)"), so the tier filter can take in other tiers.
+    const waystone = isWaystone(item);
 
     draft.type = item.baseType;
-    if (item.rarity === 'Magic') {
+    if (waystone) {
+      delete draft.type;
+      draft.category = WAYSTONE_CATEGORY;
+    } else if (item.rarity === 'Magic') {
       const bases = await ctx.data.baseTypes();
       draft.type = bases.resolve(item.baseType) ?? item.baseType;
     }
@@ -86,6 +93,11 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
         enableWhenFedBy: rolls ? rolledBoosts(item, rolls) : undefined,
       });
       if (properties.drafts.length) draft.properties = properties.drafts;
+      // A waystone's pack size, rarity and the like: what it sells for.
+      if (waystone) {
+        const totals = waystoneDrafts(item, minPercent);
+        if (totals.length) draft.properties = [...(draft.properties ?? []), ...totals];
+      }
       const values = isUnique ? undefined : modValues(item);
       const { autoSelectMods, preferPseudo } = ctx.config.pricing;
       // Added attack damage of any element at the item's tier, in place of
@@ -112,6 +124,16 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
       if (unmatched.length) draft.unsearchable = unmatched;
       const counts = values ? affixCounts(item) : undefined;
       if (counts) draft.affixCounts = counts;
+      if (waystone) {
+        // Its mods are the dangers that pay for its totals: shown, not searched.
+        for (const stat of draft.stats) {
+          stat.enabled = false;
+          if (stat.source !== 'pseudo') stat.why = WAYSTONE_MOD_WHY;
+        }
+        // How many mods it has, for the player to switch on.
+        const mods = modifierCount(item, counts);
+        if (mods !== undefined) draft.misc.modifiers = { enabled: false, value: { min: mods }, itemValue: mods };
+      }
       // Value rules only switch on what sets the price, so every one of those
       // must match (a listing missing the resistance isn't the same ring).
       // The missing-filter allowance is for the old everything-on default.
@@ -120,8 +142,9 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
     }
 
     if (item.itemLevel !== undefined && isEquipment && !isUnique) {
-      // Item level matters most for bases and unidentified items.
-      const relevant = item.rarity === 'Normal' || !item.identified;
+      // Item level matters most for bases and unidentified items; a
+      // waystone's tier already says what it is.
+      const relevant = !waystone && (item.rarity === 'Normal' || !item.identified);
       draft.misc.itemLevel = { enabled: relevant, value: { min: item.itemLevel } };
     }
     if (item.gemLevel !== undefined) {
@@ -140,10 +163,15 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
       if (item.quality !== undefined) draft.misc.quality = { enabled: overQuality, value: { min: item.quality } };
       if (item.sockets) draft.misc.sockets = { enabled: !overQuality, value: { min: item.sockets } };
     }
-    if (item.waystoneTier !== undefined) {
-      draft.misc.waystoneTier = { enabled: true, value: { min: item.waystoneTier } };
+    // A higher tier sells for more, so a waystone is compared with its own
+    // tier; clearing Max takes in higher ones.
+    const tier = waystone ? waystoneTier(item) : item.waystoneTier;
+    if (tier !== undefined) {
+      draft.misc.waystoneTier = { enabled: true, value: waystone ? { min: tier, max: tier } : { min: tier } };
     }
-    if (isUnique || item.rarity === 'Gem') {
+    // A corrupted waystone can't be rolled again (and may carry an extra
+    // mod); a clean one still can. Each is compared with its own kind.
+    if (isUnique || item.rarity === 'Gem' || waystone) {
       draft.misc.corrupted = { enabled: true, value: item.corrupted };
     } else if (isEquipment && item.corrupted) {
       // A corrupted item can't be changed any more, so it is compared with

@@ -38,12 +38,13 @@ export function compareWithYours(item: ListedItem, draft: SearchDraft): ListedIt
     if (mine) mod.vs = versus(listed.get(key)!, mine.value, mine.text.join(', '));
   }
 
-  // Defences at 20% quality (corrupted items keep theirs), as the filters compare them.
+  // Defences at 20% quality (corrupted items keep theirs), as the filters
+  // compare them; a waystone's totals as shown.
   const quality = qualityOf(item);
   const locked = item.flags.some((f) => /^(Corrupted|Mirrored|Sanctified)$/.test(f.text));
   const target = locked ? quality : Math.max(20, quality);
   for (const prop of item.properties) {
-    const mine = (draft.properties ?? []).find((p) => DEFENCES[p.id]?.test(prop.label));
+    const mine = (draft.properties ?? []).find((p) => COMPARED_PROPERTIES[p.id]?.test(prop.label));
     const shown = prop.values[0] ? extractNumbers(prop.values[0].text)[0] : undefined;
     if (!mine || shown === undefined) continue;
     const value = mine.atQuality !== undefined ? Math.round((shown * (100 + target)) / (100 + quality)) : shown;
@@ -68,10 +69,16 @@ export function compareWithYours(item: ListedItem, draft: SearchDraft): ListedIt
   return item;
 }
 
-const DEFENCES: Record<string, RegExp> = {
+const COMPARED_PROPERTIES: Record<string, RegExp> = {
   ar: /^armour$/i,
   ev: /^evasion rating$/i,
   es: /^energy shield$/i,
+  map_iir: /^item rarity$/i,
+  map_packsize: /^pack size$/i,
+  map_rare_monsters: /^monster rarity$/i,
+  map_magic_monsters: /^monster effectiveness$/i,
+  map_bonus: /^waystone drop chance$/i,
+  map_revives: /^revives available$/i,
 };
 
 /** Kinds that share a stat: an explicit line compares with a fractured or crafted one, not an implicit. */

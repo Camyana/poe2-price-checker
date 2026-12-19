@@ -23,6 +23,7 @@
 import { expectedOf } from './estimate';
 import type { Listing, Price, PriceResult, PropertyFilterDraft, SearchDraft, StatFilterDraft } from './types';
 import { describeCheckError } from '../trade/check-error';
+import { isWaystoneDraft } from './waystone';
 
 /** How much a line raises the price: drives it, some, none, or no other copy listed has a value this good. */
 export type WeightVerdict = 'drives' | 'some' | 'none' | 'unlisted';
@@ -36,8 +37,11 @@ export const MAX_WEIGHED = 10;
 
 /** The item's own mod lines that are weighed: not implicits (the base's), runes or enchants (added by players). */
 const OWN_SOURCES = new Set(['explicit', 'fractured', 'desecrated', 'crafted', 'sanctified']);
-/** Totals weighed first, in this order: damage, then defences. */
-const MAIN_PROPERTIES = ['dps', 'pdps', 'edps', 'ar', 'ev', 'es', 'ward', 'spirit'];
+/** Totals weighed first, in this order: damage, then defences, then a waystone's totals. */
+const MAIN_PROPERTIES = [
+  'dps', 'pdps', 'edps', 'ar', 'ev', 'es', 'ward', 'spirit',
+  'map_iir', 'map_packsize', 'map_rare_monsters', 'map_magic_monsters', 'map_bonus',
+];
 /** Weighed after the mod lines. Attacks per second isn't: DPS already counts it. */
 const LATE_PROPERTIES = ['crit', 'block'];
 
@@ -109,7 +113,9 @@ export function weighKey(draft: SearchDraft): string {
   const lines = draft.stats.filter((s) => s.source !== 'pseudo').map((s) => `${s.id}=${s.itemValue ?? ''}`);
   const props = (draft.properties ?? []).map((p) => `${p.id}=${p.itemValue}`);
   const rarity = draft.itemRarity ?? draft.rarity ?? '';
-  return [draft.name ?? '', draft.type ?? '', rarity, String(draft.misc.corrupted?.value ?? ''), ...props, ...lines].join('|');
+  // A waystone has no type: its tier is part of what it is.
+  const tier = isWaystoneDraft(draft) ? `${draft.category}:${draft.misc.waystoneTier?.value.min ?? ''}` : '';
+  return [draft.name ?? '', draft.type ?? '', tier, rarity, String(draft.misc.corrupted?.value ?? ''), ...props, ...lines].join('|');
 }
 
 /** "Any copy" for a unique, "Any rare" for a rare...: what the lines are compared with. */
@@ -134,7 +140,9 @@ const propertyLine = (p: PropertyFilterDraft): WeighLine => ({
  * The lines worth weighing, most telling first (at most MAX_WEIGHED):
  *
  * 1. Damage and defence totals that a mod on the item raises (Total,
- *    Physical and Elemental DPS, Armour, Evasion, Energy Shield, Spirit).
+ *    Physical and Elemental DPS, Armour, Evasion, Energy Shield, Spirit),
+ *    and a waystone's item rarity, pack size, monster rarity, effectiveness
+ *    and drop chance. A waystone has nothing else weighed.
  * 2. On rares and magic items, key pseudo totals (resistances, life,
  *    attributes) that two or more of its lines feed, once per set of lines.
  * 3. The item's own mod lines with a number that goes up, unless they feed a
@@ -153,7 +161,7 @@ export function weighableLines(draft: SearchDraft): WeighLine[] {
   const weighed = new Set([...main, ...late].map((p) => `property:${p.id}`));
 
   const totals: StatFilterDraft[] = [];
-  if (draft.rarity !== 'unique') {
+  if (draft.rarity !== 'unique' && !isWaystoneDraft(draft)) {
     const sets = new Set<string>();
     for (const total of draft.stats) {
       if (total.source !== 'pseudo' || !total.keyTotal || !((total.itemValue ?? 0) > 0)) continue;
@@ -166,9 +174,12 @@ export function weighableLines(draft: SearchDraft): WeighLine[] {
     for (const t of totals) weighed.add(t.id);
   }
 
-  const lines = draft.stats.filter(
-    (s) => OWN_SOURCES.has(s.source) && !s.fixed && s.itemValue !== undefined && s.itemValue > 0 && !s.feeds?.some((f) => weighed.has(f)),
-  );
+  // A waystone's mods are its dangers: its totals above are what they buy.
+  const lines = isWaystoneDraft(draft)
+    ? []
+    : draft.stats.filter(
+        (s) => OWN_SOURCES.has(s.source) && !s.fixed && s.itemValue !== undefined && s.itemValue > 0 && !s.feeds?.some((f) => weighed.has(f)),
+      );
   return [...main.map(propertyLine), ...totals.map(statLine), ...lines.map(statLine), ...late.map(propertyLine)].slice(0, MAX_WEIGHED);
 }
 
@@ -185,6 +196,7 @@ export function anyCopyDraft(draft: SearchDraft): SearchDraft {
   for (const s of copy.stats) s.enabled = false;
   for (const g of copy.groups ?? []) g.enabled = false;
   for (const p of copy.properties ?? []) p.enabled = false;
+  if (copy.misc.modifiers) copy.misc.modifiers = { ...copy.misc.modifiers, enabled: false };
   copy.statCount = undefined;
   copy.statCountTyped = false;
   if (copy.misc.priceCurrency) copy.misc.priceCurrency = { ...copy.misc.priceCurrency, enabled: false };

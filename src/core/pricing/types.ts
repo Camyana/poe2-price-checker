@@ -82,11 +82,14 @@ export interface StatGroupDraft {
 
 /**
  * A filter on an item property the trade site computes itself: armour,
- * evasion, energy shield, runic ward, block or spirit.
+ * evasion, energy shield, runic ward, block or spirit; on a waystone its
+ * pack size, rarity and the other totals (see waystone.ts).
  */
 export interface PropertyFilterDraft {
-  /** Key in the trade site's equipment_filters, e.g. "ar". */
+  /** Key in the trade site's equipment_filters, e.g. "ar", or map_filters with `group` "map". */
   id: string;
+  /** "map": a waystone total, searched in the site's map_filters ("Endgame Filters"). */
+  group?: 'map';
   label: string;
   enabled: boolean;
   /**
@@ -120,6 +123,12 @@ export interface SearchDraft {
   status: string;
   name?: string;
   type?: string;
+  /**
+   * The trade site's item category (type_filters.category), for a search
+   * that leaves the type open: a waystone is searched as "map.waystone" with
+   * its tier as a filter, so the tier can be widened.
+   */
+  category?: string;
   /** The trade site's rarity option: a check searches unique or nonunique; Weigh stats compares a rare with other rares. */
   rarity?: 'unique' | 'nonunique' | 'rare' | 'magic';
   /** The checked item's own rarity (equipment), for Weigh stats' "any copy" search. */
@@ -166,6 +175,11 @@ export interface SearchDraft {
     quality?: Toggle<Range>;
     gemLevel?: Toggle<Range>;
     waystoneTier?: Toggle<Range>;
+    /**
+     * How many mods (prefixes and suffixes) to ask for: the site's "#
+     * Modifiers". Set for waystones; itemValue is the item's own count.
+     */
+    modifiers?: Toggle<Range> & { itemValue?: number };
     /** Augment sockets, filled or empty: set for Exceptional bases. */
     sockets?: Toggle<Range>;
     corrupted?: Toggle<boolean>;

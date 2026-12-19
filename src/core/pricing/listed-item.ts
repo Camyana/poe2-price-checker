@@ -286,6 +286,13 @@ const PROPERTY_LINES: Record<string, RegExp> = {
   pdps: /^physical damage$/i,
   edps: /^(elemental|fire|cold|lightning) damage$/i,
   dps: /damage$/i,
+  // A waystone's totals (waystone.ts).
+  map_iir: /^item rarity$/i,
+  map_packsize: /^pack size$/i,
+  map_rare_monsters: /^monster rarity$/i,
+  map_magic_monsters: /^monster effectiveness$/i,
+  map_bonus: /^waystone drop chance$/i,
+  map_revives: /^revives available$/i,
 };
 
 /**

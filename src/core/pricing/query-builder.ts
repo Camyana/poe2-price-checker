@@ -1,6 +1,7 @@
 import type { Range, SearchQuery } from '../trade/types';
 import { groupUnits } from './stat-count';
 import type { SearchDraft } from './types';
+import { MODIFIER_COUNT_STAT } from './waystone';
 
 /**
  * Turns an editable SearchDraft into the JSON body for POST /search.
@@ -43,6 +44,10 @@ export function buildSearchQuery(draft: SearchDraft): SearchQuery {
     if (statFilters.length > 0) query.stats = [{ type: 'and', filters: statFilters }];
     for (const g of groups) (query.stats ??= []).push({ type: 'count', filters: g.filters, value: { min: g.min } });
   }
+  // How many mods: a group of its own, so "match n of m" never counts it.
+  const modifiers = draft.misc.modifiers;
+  const modRange = modifiers?.enabled ? cleanRange(modifiers.value) : undefined;
+  if (modRange) (query.stats ??= []).push({ type: 'and', filters: [{ id: MODIFIER_COUNT_STAT, value: modRange }] });
 
   const typeFilters: Record<string, unknown> = {};
   const miscFilters: Record<string, unknown> = {};
@@ -51,9 +56,10 @@ export function buildSearchQuery(draft: SearchDraft): SearchQuery {
   const tradeFilters: Record<string, unknown> = {};
 
   for (const p of draft.properties ?? []) {
-    addRange(equipmentFilters, p.id, { enabled: p.enabled, value: { min: p.min, max: p.max } });
+    addRange(p.group === 'map' ? mapFilters : equipmentFilters, p.id, { enabled: p.enabled, value: { min: p.min, max: p.max } });
   }
 
+  if (draft.category) typeFilters.category = { option: draft.category };
   if (draft.rarity) typeFilters.rarity = { option: draft.rarity };
   addRange(typeFilters, 'ilvl', draft.misc.itemLevel);
   addRange(typeFilters, 'quality', draft.misc.quality);

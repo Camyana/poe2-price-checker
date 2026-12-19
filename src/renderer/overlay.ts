@@ -16,6 +16,7 @@ import type {
 import { reliabilityLevel, type ValueEstimate } from '../core/pricing/estimate';
 import { clampStatCount, defaultStatCount, matchUnits } from '../core/pricing/stat-count';
 import { minPercentFor, propertyMin, statBounds } from '../core/pricing/bounds';
+import { isWaystoneDraft } from '../core/pricing/waystone';
 import type { ListedItem, ListedModKind, Versus } from '../core/pricing/listed-item';
 import type { AffixCounts } from '../core/pricing/mod-value';
 import { anyCopyLabel, linesThatMatter, weighableLines, weighKey, weighLineKey, type StatWeight, type WeighReport } from '../core/pricing/stat-weights';
@@ -724,14 +725,30 @@ function groupLine(group: StatGroupDraft): HTMLElement {
 }
 
 /** Units the game prints after a property's value. */
-const PROPERTY_UNITS: Record<string, string> = { crit: '%', block: '%' };
+const PROPERTY_UNITS: Record<string, string> = {
+  crit: '%',
+  block: '%',
+  map_iir: '%',
+  map_packsize: '%',
+  map_rare_monsters: '%',
+  map_magic_monsters: '%',
+  map_bonus: '%',
+};
 
-/** Armour, evasion, energy shield, DPS...: the item's own total. */
+/** "+26%" as a waystone shows its pack size; "1.65" or "12%" for the rest. */
+function propertyValue(prop: PropertyFilterDraft): string {
+  const unit = PROPERTY_UNITS[prop.id] ?? '';
+  const value = `${formatAmount(prop.itemValue)}${unit}`;
+  return prop.group === 'map' && unit && prop.itemValue > 0 ? `+${value}` : value;
+}
+
+/** Armour, evasion, energy shield, DPS, a waystone's pack size...: the item's own total. */
 function propertyLine(prop: PropertyFilterDraft): HTMLElement {
   const tags: (HTMLElement | null)[] = prop.atQuality !== undefined ? [tag(`q${prop.atQuality}`, `Your value at ${prop.atQuality}% quality, as the trade site compares it`)] : [];
   tags.push(weightSlot({ kind: 'property', id: prop.id, label: prop.label }));
   return ttLine({
-    text: kv(prop.label, `${formatAmount(prop.itemValue)}${PROPERTY_UNITS[prop.id] ?? ''}`),
+    // A waystone's totals read blue, as the game shows them (raised by its mods).
+    text: kv(prop.label, propertyValue(prop), prop.group === 'map' ? 'v-aug' : ''),
     tone: 'prop',
     on: prop.enabled,
     onToggle: (on) => (prop.enabled = on),
@@ -748,7 +765,7 @@ function propertyLine(prop: PropertyFilterDraft): HTMLElement {
 }
 
 /** Item level, gem level, waystone tier, quality: a line that is also a filter. */
-function miscLine(label: string, t: Toggle<Range> | undefined, yours?: number, suffix = ''): HTMLElement | null {
+function miscLine(label: string, t: Toggle<Range> | undefined, yours?: number, suffix = '', title?: string): HTMLElement | null {
   if (!t) return null;
   const value = yours ?? t.value.min;
   return ttLine({
@@ -756,6 +773,7 @@ function miscLine(label: string, t: Toggle<Range> | undefined, yours?: number, s
     tone: 'prop',
     on: t.enabled,
     onToggle: (on) => (t.enabled = on),
+    title,
     range: { min: t.value.min, max: t.value.max, set: (r) => (t.value = r) },
   });
 }
@@ -797,18 +815,33 @@ function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
   };
 
   // Rarity, item level and the like.
-  const rarity = item && !['Unknown', 'Currency', 'Gem'].includes(item.rarity) ? ttLine({ text: kv('Item Rarity', item.rarity, `rarity-${item.rarity}`), tone: 'prop' }) : null;
+  // A waystone has an Item Rarity line of its own (+27%), so its rarity is just "Rarity".
+  const rarityLabel = isWaystoneDraft(draft) ? 'Rarity' : 'Item Rarity';
+  const rarity = item && !['Unknown', 'Currency', 'Gem'].includes(item.rarity) ? ttLine({ text: kv(rarityLabel, item.rarity, `rarity-${item.rarity}`), tone: 'prop' }) : null;
   const ilvl =
     miscLine('Item Level', misc.itemLevel, item?.itemLevel) ??
     (item?.itemLevel !== undefined ? ttLine({ text: kv('Item Level', String(item.itemLevel)), tone: 'prop' }) : null);
   const quality =
     miscLine('Quality', misc.quality, item?.quality, '%') ??
     (item?.quality ? ttLine({ text: kv('Quality', `+${item.quality}%`, 'v-aug'), tone: 'prop' }) : null);
+  // A waystone's tier sets its monster level (tier 15 is level 79).
+  const tier = item?.waystoneTier ?? misc.waystoneTier?.value.min;
+  const tierTitle =
+    tier !== undefined && isWaystoneDraft(draft)
+      ? `Monster level ${64 + tier}. Searches tier ${tier} only: clear Max to take in higher tiers too.`
+      : undefined;
   add([
     rarity,
     ilvl,
     miscLine('Gem Level', misc.gemLevel),
-    miscLine('Waystone Tier', misc.waystoneTier),
+    miscLine('Waystone Tier', misc.waystoneTier, item?.waystoneTier, '', tierTitle),
+    miscLine(
+      'Modifiers',
+      misc.modifiers,
+      misc.modifiers?.itemValue,
+      '',
+      'How many mods it has, a mod with two lines counted once. Off: any number.',
+    ),
     quality,
     miscLine('Sockets', misc.sockets),
     item?.stack ? ttLine({ text: kv('Stack Size', String(item.stack)), tone: 'prop' }) : null,
@@ -1145,7 +1178,7 @@ function profileRow(draft: SearchDraft): HTMLElement | null {
     draft.exactMins = exact;
     const percent = minPercentFor(draft);
     for (const s of draft.stats) if (s.itemValue !== undefined) Object.assign(s, { min: undefined, max: undefined }, statBounds(s.itemValue, percent));
-    for (const p of draft.properties ?? []) p.min = propertyMin(p.itemValue, percent);
+    for (const p of draft.properties ?? []) p.min = propertyMin(p.itemValue, percent, p.group === 'map');
     api.setExactMins(exact);
     rerender(draft);
   };
