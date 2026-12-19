@@ -14,6 +14,7 @@ import { compareWithYours } from './compare';
 import { uniqueRolls, type UniqueRoll } from './unique-rolls';
 import { isLocalLine } from './local-stats';
 import { affixCounts, MID_SCORE, modValues, type ModValue } from './mod-value';
+import { startingRarity } from './rarity';
 import type {
   Listing,
   PriceProvider,
@@ -64,7 +65,8 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
     }
     if (isUnique && item.identified && item.name) draft.name = item.name;
     if (isUnique && !item.identified) await addUniqueChoices(draft, item.baseType, ctx);
-    if (isEquipment) draft.rarity = isUnique ? 'unique' : 'nonunique';
+    // Normal and magic items are compared with their own rarity; rares with any non-unique.
+    if (isEquipment) draft.rarity = startingRarity(item.rarity);
     if (isEquipment) draft.itemRarity = item.rarity as SearchDraft['itemRarity'];
 
     if (isEquipment && item.identified) {

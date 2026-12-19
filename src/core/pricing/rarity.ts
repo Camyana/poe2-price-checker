@@ -1,38 +1,41 @@
+import type { ParsedItem } from '../item/types';
 import type { SearchDraft } from './types';
 
 /** A trade site Item Rarity option a search can use. */
 export type SearchRarity = NonNullable<SearchDraft['rarity']>;
 
-/** One rarity the overlay offers to search: the trade site's option, its label and its colour class. */
-export interface RarityChoice {
-  id: SearchRarity;
-  label: string;
-  /** The item rarity it is coloured as (rarity-Rare...), or none for Any. */
-  rarity?: 'Normal' | 'Magic' | 'Rare';
-  title: string;
-}
-
-const CHOICES: RarityChoice[] = [
-  { id: 'nonunique', label: 'Any', title: 'Any rarity but unique: normal, magic and rare items' },
-  { id: 'normal', label: 'Normal', rarity: 'Normal', title: 'Normal (white) items only' },
-  { id: 'magic', label: 'Magic', rarity: 'Magic', title: 'Magic items only' },
-  { id: 'rare', label: 'Rare', rarity: 'Rare', title: 'Rare items only' },
-];
+/** The item's own rarity as a trade site option, for the overlay's Item Rarity line. */
+const OWN: Partial<Record<string, SearchRarity>> = { Normal: 'normal', Magic: 'magic', Rare: 'rare' };
 
 /**
- * The rarities the player can pick for a search, or none when there is no
- * choice to make: a unique is searched by its name (or its base's uniques),
- * and gems, currency and the like have no rarity filter. A non-unique starts
- * on Any (any rarity but unique), as before there was a choice.
+ * The rarity a check starts with. A normal or magic item is compared with
+ * items of its own rarity: a plain base with plain bases, not with cheap
+ * magic and rare copies of it that would set its price. A rare starts on any
+ * rarity but unique, its rarity line off until the player switches it on
+ * (asked for 2026-12-19). A unique is a unique.
  */
-export function rarityChoices(draft: Pick<SearchDraft, 'rarity'>): RarityChoice[] {
-  if (!draft.rarity || draft.rarity === 'unique') return [];
-  return CHOICES;
+export function startingRarity(rarity: ParsedItem['rarity']): SearchRarity | undefined {
+  if (rarity === 'Unique') return 'unique';
+  if (rarity === 'Normal' || rarity === 'Magic') return OWN[rarity];
+  if (rarity === 'Rare') return 'nonunique';
+  return undefined;
 }
 
 /**
- * The rarity Weigh stats compares the item with: the one the player picked,
- * or, on Any, the item's own (a rare with other rares, not plain bases).
+ * The item's own rarity as a trade site option, when its Item Rarity line
+ * is a filter: on searches only that rarity, off any rarity but unique. None
+ * for a unique (its name or base already pins it) or an item with no rarity
+ * filter.
+ */
+export function ownRarity(draft: Pick<SearchDraft, 'rarity' | 'itemRarity'>): SearchRarity | undefined {
+  if (!draft.rarity || draft.rarity === 'unique' || !draft.itemRarity) return undefined;
+  return OWN[draft.itemRarity];
+}
+
+/**
+ * The rarity Weigh stats compares the item with: the one searched, or, on
+ * any rarity but unique, the item's own (a rare with other rares, not plain
+ * bases).
  */
 export function comparedRarity(draft: Pick<SearchDraft, 'rarity' | 'itemRarity'>): SearchRarity | undefined {
   if (draft.rarity !== 'nonunique') return draft.rarity;

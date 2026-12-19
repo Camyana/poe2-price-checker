@@ -95,13 +95,10 @@ test('prices a rare item with stat filters and re-searches after edits', async (
   await expect(page.locator('.est-score')).toHaveText('65');
   await expect(page.locator('.listing')).toHaveCount(5);
   await expect(page.locator('.results-count')).toHaveText('5/42');
-  // Each tooltip line is a filter: item level, 6 mods, the any-element damage
-  // group and 6 pseudo totals. The rarity line is a picker, not a switch.
-  await expect(page.locator('.tt-line.selectable')).toHaveCount(14);
-  await expect(page.locator('.tt-line', { hasText: 'Item Rarity' })).not.toHaveClass(/selectable/);
-  await expect(page.locator('.rarity-choice')).toHaveText(['Any', 'Normal', 'Magic', 'Rare']);
-  await expect(page.locator('.rarity-choice[aria-checked="true"]')).toHaveText('Any');
-  await expect(page.locator('.rarity-choice.own')).toHaveText('Rare');
+  // Each tooltip line is a filter: rarity, item level, 6 mods, the
+  // any-element damage group and 6 pseudo totals. A rare's rarity starts off.
+  await expect(page.locator('.tt-line.selectable')).toHaveCount(15);
+  await expect(line(page, /^Item Rarity: Rare/)).toHaveAttribute('aria-checked', 'false');
   // Prefix and suffix tiers in the gutter, like the game's advanced tooltip.
   await expect(page.locator('.tt-gutter:not(:empty)')).toHaveText(['P3', 'P6', 'S3', 'S7']);
   // Totals that are off fold away; the two that are on stay in view.
@@ -160,12 +157,13 @@ test('prices a rare item with stat filters and re-searches after edits', async (
   expect(second.query.stats[0].filters.map((f: any) => f.id)).not.toContain('pseudo.pseudo_total_life');
   await expect(page.locator('.listing')).toHaveCount(5);
 
-  // Picking a rarity searches only that rarity, straight away.
-  await page.locator('.rarity-choice[data-rarity="rare"]').click();
+  // Switching the rarity line on searches rares only.
+  await line(page, /^Item Rarity/).locator('.tt-text').click();
+  await page.keyboard.press('Enter');
   await expect.poll(() => server.searches.length).toBe(3);
   const third = server.searches[2] as any;
   expect(third.query.filters.type_filters.filters.rarity.option).toBe('rare');
-  await expect(page.locator('.rarity-choice[aria-checked="true"]')).toHaveText('Rare');
+  await expect(line(page, /^Item Rarity/)).toHaveAttribute('aria-checked', 'true');
 });
 
 test('searches on defences at 20% quality', async () => {
@@ -329,11 +327,13 @@ test('prices an Exceptional base by its plain base and extra socket', async () =
   await expect(page.locator('.listing')).toHaveCount(5);
   await expect(line(page, /^Sockets/)).toContainText('3');
   await expect(line(page, /^Sockets/)).toHaveAttribute('aria-checked', 'true');
+  // A plain base is compared with plain bases, not cheap magic or rare copies.
+  await expect(line(page, /^Item Rarity: Normal/)).toHaveAttribute('aria-checked', 'true');
   await snapshot(page, 'exceptional-base');
 
   const first = server.searches[0] as any;
   expect(first.query.type).toBe('Spiny Talisman');
-  expect(first.query.filters.type_filters.filters.rarity.option).toBe('nonunique');
+  expect(first.query.filters.type_filters.filters.rarity.option).toBe('normal');
   expect(first.query.filters.equipment_filters.filters.total_augment_sockets).toEqual({ min: 3 });
 });
 

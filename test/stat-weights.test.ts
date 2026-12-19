@@ -174,14 +174,14 @@ describe('the searches', () => {
     expect(anyCopyDraft(await draftOf(WAVESHAPER)).rarity).toBe('unique');
   });
 
-  it('compares with the rarity picked in the overlay, and weighs again when it changes', async () => {
+  it('compares with the rarity searched, and weighs again when that changes', async () => {
     const d = await draftOf(RING);
     expect(anyCopyLabel(d)).toBe('Any rare');
     const magic = { ...d, rarity: 'magic' as const };
     expect(anyCopyDraft(magic).rarity).toBe('magic');
     expect(anyCopyLabel(magic)).toBe('Any magic');
     expect(weighKey(magic)).not.toBe(weighKey(d));
-    // Picking the item's own rarity compares with the same copies as Any.
+    // Switching a rare's rarity line on compares with the same copies as off.
     expect(weighKey({ ...d, rarity: 'rare' })).toBe(weighKey(d));
   });
 });

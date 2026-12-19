@@ -464,33 +464,6 @@ html, body {
 .tt-value { color: #fff; }
 .tt-value.v-aug { color: var(--magic); }
 
-/*
- * Item Rarity's picker: the rarities a search can pick, each in its own
- * colour. The one searched wears the search highlight; the others read
- * fainter until hovered. Your item's own rarity is underlined.
- */
-.rarity-line .tt-chip { padding: 0; }
-.rarity-choices { display: inline-flex; gap: 2px; }
-.rarity-choice {
-  padding: 1px 5px;
-  font: inherit;
-  background: none;
-  border: none;
-  border-radius: 2px;
-  opacity: 0.5;
-  cursor: pointer;
-  transition: opacity 0.1s, background-color 0.1s;
-}
-.rarity-choice[data-rarity='nonunique'] { color: var(--text); }
-.rarity-choice.own { text-decoration: underline 1px; text-underline-offset: 3px; }
-.rarity-choice:hover { opacity: 0.9; background: rgba(255, 255, 255, 0.07); }
-.rarity-choice.on,
-.rarity-choice.on:hover {
-  opacity: 1;
-  background: var(--chip-on);
-  box-shadow: inset 0 0 0 1px var(--chip-on-edge);
-}
-
 .tone-prop { color: var(--label); }
 .tone-total { color: var(--soft-text); }
 .tone-total .tt-label { color: var(--soft-text); }
