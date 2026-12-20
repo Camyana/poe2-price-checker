@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
@@ -19,9 +19,8 @@ const line = (page: Page, text: string | RegExp) => page.locator('.tt-line', { h
 let server: MockTradeServer;
 let app: ElectronApplication;
 
-/** Starts the app with a fresh user data folder, optionally seeded with a config. */
-async function launch(config?: object): Promise<void> {
-  const userData = mkdtempSync(join(tmpdir(), 'poe2pc-e2e-'));
+/** Starts the app with a fresh user data folder (or `userData`), optionally seeded with a config. */
+async function launch(config?: object, userData = mkdtempSync(join(tmpdir(), 'poe2pc-e2e-'))): Promise<void> {
   if (config) writeFileSync(join(userData, 'config.json'), JSON.stringify(config));
   app = await electron.launch({
     args: [root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
@@ -95,10 +94,11 @@ test('prices a rare item with stat filters and re-searches after edits', async (
   await expect(page.locator('.est-score')).toHaveText('65');
   await expect(page.locator('.listing')).toHaveCount(5);
   await expect(page.locator('.results-count')).toHaveText('5/42');
-  // Each tooltip line is a filter: item level, 6 mods, the any-element damage
-  // group and 6 pseudo totals. The rarity line is just text.
-  await expect(page.locator('.tt-line.selectable')).toHaveCount(14);
-  await expect(page.locator('.tt-line', { hasText: 'Item Rarity' })).not.toHaveClass(/selectable/);
+  // Each tooltip line is a filter: rarity, item level, 6 mods, the
+  // any-element damage group, 6 pseudo totals and "Not corrupted, mirrored or
+  // sanctified". A rare's rarity starts off.
+  await expect(page.locator('.tt-line.selectable')).toHaveCount(16);
+  await expect(line(page, /^Item Rarity: Rare/)).toHaveAttribute('aria-checked', 'false');
   // Prefix and suffix tiers in the gutter, like the game's advanced tooltip.
   await expect(page.locator('.tt-gutter:not(:empty)')).toHaveText(['P3', 'P6', 'S3', 'S7']);
   // Totals that are off fold away; the two that are on stay in view.
@@ -138,8 +138,8 @@ test('prices a rare item with stat filters and re-searches after edits', async (
   // Pseudo totals are preferred: total life replaces the life line.
   const filters = first.query.stats[0].filters;
   const ids = filters.map((f: any) => f.id);
-  expect(filters.find((f: any) => f.id === 'pseudo.pseudo_total_life').value).toEqual({ min: 77 });
-  expect(filters.find((f: any) => f.id === 'pseudo.pseudo_total_elemental_resistance').value).toEqual({ min: 63 });
+  expect(filters.find((f: any) => f.id === 'pseudo.pseudo_total_life').value).toEqual({ min: 78 });
+  expect(filters.find((f: any) => f.id === 'pseudo.pseudo_total_elemental_resistance').value).toEqual({ min: 64 });
   expect(ids).not.toContain('explicit.stat_3299347043');
   // Only valuable mods start on: the tier 6 physical damage roll is left out.
   expect(ids).not.toContain('explicit.stat_3032590688');
@@ -156,6 +156,62 @@ test('prices a rare item with stat filters and re-searches after edits', async (
   const second = server.searches[1] as any;
   expect(second.query.stats[0].filters.map((f: any) => f.id)).not.toContain('pseudo.pseudo_total_life');
   await expect(page.locator('.listing')).toHaveCount(5);
+
+  // Switching the rarity line on searches rares only.
+  await line(page, /^Item Rarity/).locator('.tt-text').click();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => server.searches.length).toBe(3);
+  const third = server.searches[2] as any;
+  expect(third.query.filters.type_filters.filters.rarity.option).toBe('rare');
+  await expect(line(page, /^Item Rarity/)).toHaveAttribute('aria-checked', 'true');
+});
+
+test('unused pseudo totals start folded and fainter on each new item', async () => {
+  const page = await priceCheck(item('rare-ring.txt'));
+  const more = page.locator('.tt-more');
+  const opacity = (row: ReturnType<typeof line>) => row.locator('.tt-text').evaluate((t) => Number(getComputedStyle(t).opacity));
+  /** Marks the tooltip, so the next step waits for the new result's. */
+  const markOld = () => page.locator('.tooltip').evaluate((t) => t.setAttribute('data-old', ''));
+  await expect(more).toHaveText('Show 5 more totals');
+  await more.click();
+  await expect(more).toHaveText('Hide unused totals');
+  await expect(page.locator('.tt-totals .tt-line:visible')).toHaveCount(7);
+  // The totals being searched read at full strength, the rest fainter.
+  await page.mouse.move(2, 2);
+  await expect.poll(() => opacity(line(page, 'Total Elemental Resistance'))).toBe(1);
+  await expect.poll(() => opacity(line(page, 'Total Cold Resistance'))).toBeLessThan(1);
+  await snapshot(page, 'totals-open');
+
+  // A search from the overlay keeps them open.
+  await markOld();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => server.searches.length).toBe(2);
+  await expect(page.locator('.tooltip:not([data-old])')).toBeVisible();
+  await expect(more).toHaveText('Hide unused totals');
+
+  // The next item checked starts with them folded again.
+  await markOld();
+  await app.evaluate((_electron, t) => {
+    void (globalThis as any).__poe2pc.checkText(t);
+  }, item('rare-ring.txt'));
+  await expect(page.locator('.tooltip:not([data-old])')).toBeVisible();
+  await expect(more).toHaveText('Show 5 more totals');
+  await expect(page.locator('.tt-totals .tt-line:visible')).toHaveCount(2);
+
+  // Switching off a total while they're folded leaves it in view, fainter, to switch back on.
+  const life = line(page, 'Total maximum Life');
+  await life.locator('.tt-text').click();
+  await expect(life).toHaveAttribute('aria-checked', 'false');
+  await expect(life).toBeVisible();
+  // (Hovered, it brightens: move away first.)
+  await page.mouse.move(2, 2);
+  await expect.poll(() => opacity(life)).toBeLessThan(1);
+  await expect(more).toHaveText('Show 5 more totals');
+  // Folding them again (open, then hide) puts it away with the others.
+  await more.click();
+  await more.click();
+  await expect(life).toBeHidden();
+  await expect(more).toHaveText('Show 6 more totals');
 });
 
 test('searches on defences at 20% quality', async () => {
@@ -319,12 +375,31 @@ test('prices an Exceptional base by its plain base and extra socket', async () =
   await expect(page.locator('.listing')).toHaveCount(5);
   await expect(line(page, /^Sockets/)).toContainText('3');
   await expect(line(page, /^Sockets/)).toHaveAttribute('aria-checked', 'true');
+  // A plain base is compared with plain bases, not cheap magic or rare copies.
+  await expect(line(page, /^Item Rarity: Normal/)).toHaveAttribute('aria-checked', 'true');
   await snapshot(page, 'exceptional-base');
 
   const first = server.searches[0] as any;
   expect(first.query.type).toBe('Spiny Talisman');
-  expect(first.query.filters.type_filters.filters.rarity.option).toBe('nonunique');
+  expect(first.query.filters.type_filters.filters.rarity.option).toBe('normal');
   expect(first.query.filters.equipment_filters.filters.total_augment_sockets).toEqual({ min: 3 });
+});
+
+test("offers gear's rune sockets as a line to switch on", async () => {
+  // 2026-12-20: gear with sockets had no Sockets line to search on.
+  const page = await priceCheck(item('rare-helmet-es.txt'));
+  await expect(page.locator('.listing')).toHaveCount(5);
+  const sockets = line(page, /^Sockets/);
+  await expect(sockets).toContainText('1');
+  await expect(sockets).toHaveAttribute('aria-checked', 'false');
+  expect((server.searches[0] as any).query.filters.equipment_filters?.filters?.total_augment_sockets).toBeUndefined();
+
+  await sockets.locator('.tt-text').click();
+  await expect(sockets).toHaveAttribute('aria-checked', 'true');
+  await snapshot(page, 'sockets-line');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => server.searches.length).toBe(2);
+  expect((server.searches[1] as any).query.filters.equipment_filters.filters.total_augment_sockets).toEqual({ min: 1 });
 });
 
 test('says the trade site is having trouble and tries again', async () => {
@@ -389,3 +464,47 @@ test('says when the price checker built a search the trade site rejects, and goe
   await expect(page.locator('#league')).toHaveText('Mock League');
 });
 
+test('shows the last check of a unique greyed out while the trade site answers, and under the error when it fails', async () => {
+  const userData = mkdtempSync(join(tmpdir(), 'poe2pc-e2e-'));
+  const restart = async () => {
+    await app.close();
+    await launch(undefined, userData);
+  };
+  await restart();
+  const first = await priceCheck(item('unique-body.txt'));
+  await expect(first.locator('.listing')).toHaveCount(5);
+  // Nothing to show the first time.
+  await expect(first.locator('.stale, .stale-note')).toHaveCount(0);
+  await expect.poll(() => existsSync(join(userData, 'last-prices.json'))).toBe(true);
+
+  // The next run, with a slow trade site: the last check shows meanwhile, greyed out and dead to the mouse.
+  await restart();
+  server.delays.push({ path: '/api/trade2/fetch/', ms: 2500 });
+  const page = await priceCheck(item('unique-body.txt'));
+  const note = page.locator('.stale-note');
+  await expect(note).toHaveText(/Checking prices\.\.\.\s*Last check · just now/);
+  await expect(page.locator('.tooltip.stale')).toHaveCount(1);
+  await expect(page.locator('.stale .listing')).toHaveCount(5);
+  expect(await page.locator('.tooltip.stale').evaluate((e) => (e as HTMLElement).inert)).toBe(true);
+  expect(await page.locator('.estimate.stale').evaluate((e) => Number(getComputedStyle(e).opacity))).toBeLessThan(1);
+  await expect(page.locator('#item-name')).toHaveText('Bristleboar');
+  await snapshot(page, 'unique-last-check');
+  // Then the new result takes its place.
+  await expect(page.locator('.stale, .stale-note')).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.locator('.listing')).toHaveCount(5);
+  await expect(page.locator('.tooltip')).toHaveCount(1);
+
+  // Another copy, and the trade site fails: the error card, then the last check under it.
+  await restart();
+  server.failures.push({ path: '/api/trade2/fetch/', status: 502, body: '<html>502 Bad Gateway</html>' });
+  const other = await priceCheck(item('unique-body.txt').replace('+30 to maximum Life', '+40 to maximum Life'));
+  await expect(other.locator('.check-error')).toBeVisible();
+  await expect(other.locator('.stale-note')).toHaveText('Last check (another copy) · just now');
+  await expect(other.locator('.tooltip.stale')).toHaveCount(1);
+  await snapshot(other, 'unique-last-check-error');
+  // Enter is still Try again, not the greyed-out search.
+  await other.keyboard.press('Enter');
+  await expect(other.locator('.check-error')).toHaveCount(0);
+  await expect(other.locator('.stale')).toHaveCount(0);
+  await expect(other.locator('.listing')).toHaveCount(5);
+});

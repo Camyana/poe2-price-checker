@@ -10,6 +10,7 @@ import {
   parseGemReward,
   priceRewardRows,
   rewardColumnX,
+  splitAtGaps,
   splitCount,
 } from '../src/core/pricing/reward-rows';
 import { BaseTypeIndex, StaticIndex } from '../src/core/trade/static-index';
@@ -273,6 +274,100 @@ describe('A live Runes of Aldur page (Windows OCR of test/fixtures/reveal/aldur-
     expect(stray.dropped.map((d) => d.reason)).toEqual(['not lined up with the list']);
   });
 
+  it('keeps rows that picked up a scrap of the frame where the closer read\'s crop ends', () => {
+    // Seen live (Dec 18 2026): the 2x read ended just past the list, and two rows came
+    // back as "lx Orb of Transmutation x." and "... Rune of Winter ,". The names still
+    // matched, but with the scrap in their box they no longer lined up with the list.
+    const withScrap = (l: OcrLine, scrap: string): OcrLine => {
+      const parts = l.text.split(' ');
+      const letters = parts.join('').length;
+      const gap = 18;
+      const per = (l.width - gap * (parts.length - 1)) / letters;
+      let x = l.x;
+      const words = parts.map((text) => {
+        const w = { text, x, y: l.y, width: text.length * per, height: l.height };
+        x += w.width + gap;
+        return w;
+      });
+      words.push({ text: scrap, x: l.x + l.width + 90, y: l.y + 8, width: 16, height: 26 });
+      return { ...l, text: `${l.text} ${scrap}`, width: l.width + 106, words };
+    };
+    const scrapped = TWO_X.map((l) =>
+      l.text === 'lx Greater Orb of Transmutation' ? withScrap(l, 'x.') : l.text === 'lx Chaos Orb' ? withScrap(l, ',') : l,
+    );
+    const r = findRewardList(scrapped, lookup, (id) => index.groupFor(id));
+    expect(summary(scrapped)).toEqual(summary(TWO_X));
+    expect(r.columnX).toBe(1344);
+    expect(r.dropped).toEqual([]);
+    expect(r.rows.find((row) => row.id === 'greater-orb-of-transmutation')!.name).toBe('Greater Orb of Transmutation');
+  });
+
+  it('keeps all six rows of a real closer read whose crop cut into the frame (Dec 18 2026)', () => {
+    // The 2x read of a live check, as saved in screen-check-last.json: the crop ended at x 768, just past
+    // the list, and two rows picked up a scrap of the frame there ("," and "x." about 45px on). Before the
+    // lines were split at wide gaps, both rows were left out as not lined up and this read lost to the 1x
+    // read, where OCR had dropped "Hestra's" and the rune went unpriced.
+    const w = (text: string, x: number, y: number, width: number, height: number) => ({ text, x, y, width, height });
+    const read = (x: number, y: number, width: number, height: number, text: string, words: ReturnType<typeof w>[]): OcrLine => ({
+      text,
+      x,
+      y,
+      width,
+      height,
+      words,
+    });
+    const CLOSER = [
+      read(275.5, 160.5, 224, 29.5, 'Ruweshape Combim\u00fcou', [w('Ruweshape', 275.5, 162, 95.5, 28), w('Combim\u00fcou', 377, 160.5, 122.5, 24.5)]),
+      read(514, 268, 201, 20, 'lx Breath of Aldur', [w('lx', 514, 272, 20, 15.5), w('Breath', 544, 268, 70, 20), w('of', 625, 268, 22.5, 19.5), w('Aldur', 654, 268, 61, 20)]),
+      read(353, 327.5, 362.5, 22.5, "lx Courtesan Mannan's Rune of Cruelty", [
+        w('lx', 353, 331, 17, 13.5),
+        w('Courtesan', 377, 329.5, 92, 15),
+        w("Mannan's", 478, 327.5, 86, 17),
+        w('Rune', 572.5, 329.5, 44, 15),
+        w('of', 623.5, 328, 19.5, 17),
+        w('Cruelty', 649, 328, 66.5, 22),
+      ]),
+      read(356, 388.5, 412, 26.5, "lx Lady Hestra's Rune of Winter ,", [
+        w('lx', 356, 393, 20, 15.5),
+        w('Lady', 386, 388.5, 49.5, 26.5),
+        w("Hestra's", 446, 388.5, 89, 20.5),
+        w('Rune', 546, 391, 54.5, 18),
+        w('of', 610, 389, 22.5, 19.5),
+        w('Winter', 639, 390.5, 77, 18.5),
+        w(',', 766, 408, 2, 5.5),
+      ]),
+      read(483, 453.5, 232, 18.5, 'lx Lesser Stone Rune', [w('lx', 483, 456, 20, 15.5), w('Lesser', 513, 453.5, 66.5, 18.5), w('Stone', 588, 454, 61.5, 18), w('Rune', 660, 454, 55, 17.5)]),
+      read(422, 516, 292.5, 24.5, 'lx Lesser Inspiration Rune', [
+        w('lx', 422, 519, 20, 15.5),
+        w('Lesser', 452, 517, 66.5, 18),
+        w('Inspiration', 528, 516, 120, 24.5),
+        w('Rune', 660, 517, 54.5, 18),
+      ]),
+      read(439, 577.5, 326, 20, 'lx Orb of Transmutation x.', [
+        w('lx', 439, 582, 20, 15.5),
+        w('Orb', 468, 577.5, 39, 20),
+        w('of', 517, 578, 22.5, 19.5),
+        w('Transmutation', 546, 579, 167, 18.5),
+        w('x.', 757, 590, 8, 5.5),
+      ]),
+    ];
+    const r = findRewardList(CLOSER, lookup, (id) => index.groupFor(id));
+    expect(r.rows.map((row) => row.id)).toEqual([
+      'breath-of-aldur',
+      'courtesan-mannans-rune-of-cruelty',
+      'lady-hestras-rune-of-winter',
+      'lesser-stone-rune',
+      'lesser-inspiration-rune',
+      'transmute',
+    ]);
+    expect(r.columnX).toBe(715);
+    expect(r.dropped).toEqual([]);
+    // Without the words to split at, the two rows reach the scraps and are left out, as the app did.
+    const whole = findRewardList(CLOSER.map(({ words: _, ...l }) => l), lookup, (id) => index.groupFor(id));
+    expect(whole.rows).toHaveLength(4);
+    expect(whole.dropped.map((d) => d.reason)).toEqual(['not lined up with the list', 'not lined up with the list']);
+  });
+
   it('finds all nine rows read at 2x', () => {
     expect(summary(TWO_X)).toEqual([
       '1x alch',
@@ -385,7 +480,10 @@ describe('A live Runeshape Combinations list (Windows OCR of test/fixtures/revea
 
   it('without the gem list, only the pile is known: too little to call it a reward list', () => {
     // Why the list used to fall through to the Well of Souls check ("Not recognised" beside each row).
-    expect(findRewardRows(TWO_X, idFor, (id) => index.groupFor(id)).filter(isKnownRow)).toHaveLength(1);
+    // The pile is far below the heading and gives no count, so it can't be a list of one either.
+    const r = findRewardList(TWO_X, idFor, (id) => index.groupFor(id));
+    expect(r.rows).toEqual([]);
+    expect(r.dropped.map((d) => [d.row.name, d.reason])).toEqual([['Verisium Pile', 'a lone match with no count or list heading']]);
   });
 
   it('prices the pile per Verisium and leaves the gems for the trade site', async () => {
@@ -405,5 +503,160 @@ describe('A live Runeshape Combinations list (Windows OCR of test/fixtures/revea
     expect(r.best).toBeUndefined();
     // Trade prices are counted in exalted: 1 ex is 1/70 div.
     expect(r.perExalted).toBeCloseTo(1 / 70);
+  });
+});
+
+describe('A Runeshape Combinations list of one row (Windows OCR of a live 1x read, Dec 18 2026)', () => {
+  const statics = JSON.parse(readFileSync(join(__dirname, 'fixtures/live-static.json'), 'utf8')) as { result: TradeStaticGroup[] };
+  const items = JSON.parse(readFileSync(join(__dirname, 'fixtures/live-gems.json'), 'utf8')) as { result: TradeItemGroup[] };
+  const index = new StaticIndex(statics.result);
+  const bases = new BaseTypeIndex(items.result);
+  const idFor = fuzzyNameLookup((n) => index.idFor(n), index.names());
+  const gemFor = fuzzyNameLookup((n) => bases.gemFor(n), bases.gemNames());
+  const groupFor = (id: string) => index.groupFor(id);
+  const line = (x: number, y: number, width: number, height: number, text: string): OcrLine => ({ text, x, y, width, height });
+  // The panel with one combination, an Omen: the heading, then the row right-aligned in the panel.
+  const HEADING = line(243, 145, 225, 22, 'Runeshape Combinations');
+  const SAGA = line(505, 250, 178, 25, "1x Olroth's Saga");
+  const HUD = [line(940, 160, 270, 30, 'GAME PAUSED'), line(612, 650, 60, 14, 'TERS')];
+
+  it('knows the Omen', () => {
+    expect(index.idFor("Olroth's Saga")).toBe('olroths-saga');
+  });
+
+  it('prices the lone row under the heading, in a column at its right edge', () => {
+    const r = findRewardList([HEADING, SAGA, ...HUD], idFor, groupFor, gemFor);
+    expect(r.rows.map((row) => [row.count, row.name, row.id])).toEqual([[1, "Olroth's Saga", 'olroths-saga']]);
+    expect(r.side).toBe('right');
+    expect(r.columnX).toBe(683);
+    expect(r.dropped).toEqual([]);
+  });
+
+  it('reads it with a curly apostrophe, a dropped one, or "IX"', () => {
+    for (const text of ['1x Olroth\u2019s Saga', 'IX Olroths Saga', 'lx Olroth s Saga']) {
+      expect(findRewardList([HEADING, { ...SAGA, text }], idFor, groupFor, gemFor).rows.map((row) => row.id)).toEqual(['olroths-saga']);
+    }
+  });
+
+  it('reads it at 2x too, with the heading as the title font reads at that size', () => {
+    const r = findRewardList([line(486, 290, 450, 44, 'Ruweshape Combimüou'), line(1010, 500, 356, 50, "1x Olroth's Saga")], idFor, groupFor, gemFor);
+    expect(r.rows.map((row) => row.id)).toEqual(['olroths-saga']);
+    expect(r.columnX).toBe(1366);
+  });
+
+  it('a row that gives a count is a list even when the heading is missed', () => {
+    expect(findRewardList([SAGA, ...HUD], idFor, groupFor, gemFor).rows.map((row) => row.id)).toEqual(['olroths-saga']);
+  });
+
+  it('a lone row with no count counts under the heading only', () => {
+    const pile = line(535, 250, 148, 25, 'Verisium Pile');
+    expect(findRewardList([HEADING, pile], idFor, groupFor, gemFor).rows.map((row) => row.name)).toEqual(['Verisium Pile']);
+    expect(findRewardList([pile], idFor, groupFor, gemFor).rows).toEqual([]);
+  });
+
+  it('a lone gem row is a list', () => {
+    const r = findRewardList([line(420, 250, 263, 25, 'Skill Level 20: Repulsion')], idFor, groupFor, gemFor);
+    expect(r.rows.map((row) => row.gem)).toEqual([{ name: 'Repulsion', level: 20, support: false }]);
+  });
+
+  it('a bare item name alone (a tooltip title, a ground label) is no list', () => {
+    const r = findRewardList([line(1500, 300, 160, 22, 'Exalted Orb'), ...HUD], idFor, groupFor, gemFor);
+    expect(r.rows).toEqual([]);
+    expect(r.dropped.map((d) => d.reason)).toEqual(['a lone match with no count or list heading']);
+  });
+
+  it('keeps the row and leaves out a stray tooltip title beside it', () => {
+    const tooltip = line(1500, 300, 160, 22, 'Exalted Orb');
+    const r = findRewardList([SAGA, tooltip], idFor, groupFor, gemFor);
+    expect(r.rows.map((row) => row.id)).toEqual(['olroths-saga']);
+    expect(r.dropped.map((d) => [d.row.name, d.reason])).toEqual([['Exalted Orb', 'not lined up with the list']]);
+    expect(r.columnX).toBe(683);
+  });
+
+  it('two counted rows that don\'t line up, and no heading: no telling which is the list', () => {
+    const r = findRewardList([SAGA, line(1200, 900, 150, 22, '2x Chaos Orb')], idFor, groupFor, gemFor);
+    expect(r.rows).toEqual([]);
+    expect(r.dropped.map((d) => d.reason)).toEqual(['no two rows line up', 'no two rows line up']);
+  });
+});
+
+describe('splitAtGaps', () => {
+  const word = (text: string, x: number, width: number) => ({ text, x, y: 100, width, height: 22 });
+  const line = (...words: ReturnType<typeof word>[]): OcrLine => {
+    const right = Math.max(...words.map((w) => w.x + w.width));
+    return { text: words.map((w) => w.text).join(' '), x: words[0]!.x, y: 100, width: right - words[0]!.x, height: 22, words };
+  };
+
+  it('keeps a line whose words sit at normal spacing', () => {
+    const l = line(word('1x', 500, 20), word('Chaos', 528, 66), word('Orb', 602, 41));
+    expect(splitAtGaps(l)).toEqual([l]);
+  });
+
+  it('keeps a line without words whole', () => {
+    const l: OcrLine = { text: '1x Chaos Orb 1,234', x: 510, y: 284, width: 245, height: 22 };
+    expect(splitAtGaps(l)).toEqual([l]);
+  });
+
+  it('parts a line at a gap wider than a word height or so', () => {
+    const l = line(word('1x', 500, 20), word('Chaos', 528, 66), word('Orb', 602, 41), word('x.', 688, 12));
+    expect(splitAtGaps(l).map((p) => [p.text, p.x, p.width])).toEqual([
+      ['1x Chaos Orb', 500, 143],
+      ['x.', 688, 12],
+    ]);
+  });
+});
+
+describe('A real 8-row Runeshape list whose top row OCR read as "IOX Chaos Orb" (Dec 18 2026, 22:04)', () => {
+  const statics = JSON.parse(readFileSync(join(__dirname, 'fixtures/live-static.json'), 'utf8')) as { result: TradeStaticGroup[] };
+  const items = JSON.parse(readFileSync(join(__dirname, 'fixtures/live-gems.json'), 'utf8')) as { result: TradeItemGroup[] };
+  const index = new StaticIndex(statics.result);
+  const bases = new BaseTypeIndex(items.result);
+  const idFor = fuzzyNameLookup((n) => index.idFor(n), index.names());
+  const gemFor = fuzzyNameLookup((n) => bases.gemFor(n), bases.gemNames());
+  const groupFor = (id: string) => index.groupFor(id);
+  const line = (x: number, y: number, width: number, height: number, text: string): OcrLine => ({ text, x, y, width, height });
+  const word = ([text, x, y, width, height]: [string, number, number, number, number]) => ({ text, x, y, width, height });
+  // The closer read as recorded (screen px). Tall rows (runes above the text)
+  // are 108 px apart, the short ones below about 60. The crop cut the heading.
+  const LIST: OcrLine[] = [
+    { ...line(377, 168, 122.5, 17, 'comvmuows'), words: [word(['comvmuows', 377, 168, 122.5, 17])] },
+    {
+      ...line(556, 268, 158, 20, 'IOX Chaos Orb'),
+      words: [word(['IOX', 556, 272, 34, 15.5]), word(['Chaos', 599, 268, 66, 19.5]), word(['Orb', 675, 268, 39, 20])],
+    },
+    {
+      ...line(538, 375.5, 176.5, 26, "lx Olroth's Saga"),
+      words: [word(['lx', 538, 380, 20, 15.5]), word(["Olroth's", 567, 375.5, 88, 20.5]), word(['Saga', 665, 377.5, 49.5, 24])],
+    },
+    line(530.5, 483.5, 184, 26.5, "1x Vorana's Saga"),
+    line(532, 591.5, 182.5, 26, "1x Uhtred's Saga"),
+    line(523, 699.5, 191.5, 26, "1x Medved's Saga"),
+    line(527.5, 757.5, 186.5, 22, "3x Artificer's Orb"),
+    line(452, 821, 262.5, 20, '1x Greater Robust Rune'),
+    line(447, 883.5, 267.5, 20.5, '1x Greater Resolve Rune'),
+  ];
+
+  it('reads a letter O in the count as a 0', () => {
+    expect(splitCount('IOX Chaos Orb')).toEqual({ count: 10, name: 'Chaos Orb' });
+    expect(splitCount('1O x Exalted Orb')).toEqual({ count: 10, name: 'Exalted Orb' });
+    // A lone O is no count.
+    expect(splitCount('Ox Chaos Orb')).toEqual({ count: 1, name: 'Ox Chaos Orb' });
+  });
+
+  it('prices all eight rows, the 10 Chaos Orbs at the top too, in one column', () => {
+    const r = findRewardList(LIST, idFor, groupFor, gemFor);
+    expect(r.rows.map((row) => `${row.count}x ${row.id}`)).toEqual([
+      '10x chaos',
+      '1x olroths-saga',
+      '1x voranas-saga',
+      '1x uhtreds-saga',
+      '1x medveds-saga',
+      '3x artificers',
+      '1x greater-robust-rune',
+      '1x greater-resolve-rune',
+    ]);
+    expect(r.rows[0]!.box).toEqual({ x: 556, y: 268, width: 158, height: 20 });
+    expect(r.columnX).toBe(714.5);
+    expect(r.dropped).toEqual([]);
   });
 });

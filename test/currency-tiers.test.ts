@@ -5,6 +5,7 @@ import {
   currencyStatus,
   DEFAULT_TIER_PRICES,
   exchangeCategoryLabel,
+  mainValueList,
   moveToTier,
   nearestTier,
   parseFilter,
@@ -12,6 +13,8 @@ import {
   planAutoTier,
   serializeFilter,
   tierForValue,
+  tierLook,
+  tierSample,
   tierThresholds,
   unreachableTiers,
   valueLists,
@@ -95,7 +98,8 @@ describe('currency tab: tiers by exalted value', () => {
     expect(currencyStatus(doc, 'Omen of Chance', 'Ritual')).toMatchObject({ list: 'currency->omen', named: false });
     expect(currencyStatus(doc, 'Ahn\'s Citadel', 'LineageSupportGems')).toMatchObject({ list: 'gems->lineage', named: false });
     expect(currencyStatus(doc, 'Reaver Catalyst', 'Breach').fixed).toBe('nolist');
-    expect(currencyStatus(doc, 'Expedition Logbook', 'Expedition').fixed).toBe('nolist');
+    // Logbooks go to currency too: moving one in adds its class to the tier's Class line.
+    expect(currencyStatus(doc, 'Expedition Logbook', 'Expedition')).toMatchObject({ list: 'currency', named: false });
   });
 
   it('plans moves by value; a tier the list doesn\'t use sends items to the next tier down that shows', () => {
@@ -181,6 +185,45 @@ describe('currency tab: tiers by exalted value', () => {
     expect(nearestTier(noD, 'e')).toBe('e');
   });
 
+  it('previews each tier price with the look its items get', () => {
+    const doc = load();
+    const lists = valueLists(doc);
+    const currency = mainValueList(lists)!;
+    expect(currency.key).toBe('currency');
+    // S shows as itself; A is off between S and B, so A-priced currency drops as B.
+    expect(tierLook(currency, 's')).toMatchObject({ tier: 's', rule: rule(doc, 'currency', 's'), shown: true });
+    expect(tierLook(currency, 'a')).toMatchObject({ tier: 'b', rule: rule(doc, 'currency', 'b'), shown: true });
+    // E is off below the lowest tier that is on: the strictness hides what lands there.
+    expect(tierLook(currency, 'e')).toMatchObject({ tier: 'e', shown: false });
+    // An emptied tier switches on again when it is filled, so it shows.
+    rule(doc, 'currency', 'd').lines = rule(doc, 'currency', 'd').lines.filter((l) => l.keyword !== 'BaseType');
+    rule(doc, 'currency', 'd').enabled = false;
+    expect(tierLook(valueLists(doc).get('currency')!, 'd')).toMatchObject({ tier: 'd', shown: true });
+    // No currency list: the list naming the most items (4 lineage gems to 3 omens).
+    lists.delete('currency');
+    expect(mainValueList(lists)!.key).toBe('gems->lineage');
+    expect(mainValueList(new Map())).toBeUndefined();
+  });
+
+  it('names a tier\'s preview after the most traded item at that price', () => {
+    const items = [
+      { name: 'Mirror of Kalandra', type: 'Currency', exalted: 50000, volume: 400 },
+      { name: 'Divine Orb', type: 'Currency', exalted: 150, volume: 90000 },
+      { name: 'Omen of Light', type: 'Ritual', exalted: 300, volume: 120000 },
+      { name: 'Chaos Orb', type: 'Currency', exalted: 6, volume: 70000 },
+      { name: 'Orb of Annulment', type: 'Currency', exalted: 6, volume: 70000 },
+      { name: 'Orb of Augmentation', type: 'Currency', exalted: 0.1 },
+      { name: 'Free', type: 'Currency', exalted: 0, volume: 1e9 },
+    ];
+    const t: TierThresholds = { s: 150, a: 15, b: 4, c: 1, d: 0.25, e: 0.2 };
+    expect(tierSample(items, t, 's')?.name).toBe('Omen of Light');
+    expect(tierSample(items, t, 's', 'Currency')?.name).toBe('Divine Orb');
+    // Same volume: the dearer one, else the first.
+    expect(tierSample(items, t, 'b')?.name).toBe('Chaos Orb');
+    expect(tierSample(items, t, 'hide')?.name).toBe('Orb of Augmentation');
+    expect(tierSample(items, t, 'a')).toBeUndefined();
+  });
+
   it('hides items cheaper than E\'s minimum, and brings them back when they rise', () => {
     const doc = load();
     const floor: TierThresholds = { s: 100, a: 15, b: 4, c: 2, d: 1.5, e: 1 };
@@ -254,6 +297,37 @@ describe('currency tab: tiers by exalted value', () => {
     moveToTier(doc, 'Exalted Orb', rule(doc, 'currency', 'b'));
     expect(currencyStatus(doc, 'Exalted Orb', 'Currency').tier).toBe('b');
     expect(rule(doc, 'currency', 'c').lines.find((l) => l.keyword === 'BaseType')!.values).toEqual(['Orb of Chance']);
+  });
+
+  it('tiers Expedition Logbooks by price, out of NeverSink\'s S-look rule for their class', () => {
+    const text = fixture('filters/currency-tiers.filter') +
+      '\nShow # $type->maplike->special $tier->logbookshigh !apex_stier\n\tClass == "Expedition Logbook"\n\tSetFontSize 45\n';
+    const doc = parseFilter(text);
+    const own = blocks(doc).find((b) => b.tier === 'logbookshigh')!;
+    const LOGBOOK = 'Expedition Logbook';
+    const status = currencyStatus(doc, LOGBOOK, 'Expedition');
+    expect(status).toMatchObject({ list: 'currency', named: false });
+    expect(status.fixed).toBeUndefined();
+    expect(status.shownBy).toBe(own);
+
+    // 36 ex is an A price; this list leaves A unused, so B.
+    const items: ValuedItem[] = [{ name: LOGBOOK, type: 'Expedition', exalted: 36 }];
+    const plan = planAutoTier(doc, items, T);
+    expect(plan.map((m) => [m.name, m.from, m.to])).toEqual([[LOGBOOK, undefined, 'b']]);
+    applyAutoTier(doc, plan);
+    expect(placeItem(doc, LOGBOOK).block).toBe(rule(doc, 'currency', 'b'));
+    expect(own.enabled).toBe(false);
+    expect(rule(doc, 'currency', 'b').lines.find((l) => l.keyword === 'Class')!.values).toEqual(['Stackable Currency', LOGBOOK]);
+    expect(planAutoTier(doc, items, T)).toEqual([]);
+
+    // Cheaper than E's minimum: the hide rule takes it, Class line and all.
+    applyAutoTier(doc, planAutoTier(doc, [{ ...items[0]!, exalted: 0.1 }], { ...T, e: 0.5 }));
+    expect(currencyStatus(doc, LOGBOOK, 'Expedition')).toMatchObject({ hidden: true });
+    const hide = valueLists(doc).get('currency')!.hideFallback!;
+    expect(hide.lines.find((l) => l.keyword === 'Class')!.values).toEqual(['Stackable Currency', LOGBOOK]);
+    expect(rule(doc, 'currency', 'b').lines.find((l) => l.keyword === 'Class')!.values).toEqual(['Stackable Currency']);
+    const out = serializeFilter(doc);
+    expect(serializeFilter(parseFilter(out))).toBe(out);
   });
 
   it('places every Currency Exchange item of a real snapshot sensibly', () => {

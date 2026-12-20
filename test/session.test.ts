@@ -88,6 +88,9 @@ describe('Client.txt lines for the session tracker', () => {
     expect(zoneKind('G6_town')).toBe('town');
     expect(zoneKind('Abyss_Depths1')).toBe('other');
     expect(zoneKind('SanctumFoyer_1_1')).toBe('other');
+    // An Expedition logbook is a map; a boss arena inside it is part of it.
+    expect(zoneKind('ExpeditionLogBook_Tropical')).toBe('map');
+    expect(zoneKind('ExpeditionSubArea_MedvedBoss')).toBe('other');
   });
 });
 
@@ -207,7 +210,7 @@ describe('play session stats', () => {
       ...[58, 59, 60, 61].map((l, i) => line(`20:${i}5:00`, `: Duskwalker (Shadow) is now level ${l}`, { day: '2026/12/16' })),
     ];
     // A party member who levelled once doesn't count, even at a closer level.
-    history.push(line('20:40:00', ': Selubun (Infernalist) is now level 84', { day: '2026/12/16' }));
+    history.push(line('20:40:00', ': Thornvale (Infernalist) is now level 84', { day: '2026/12/16' }));
     const mapping = logOf([...history, opening('13:00:00'), ...area('13:01:00', 'HideoutCanal', 65, 1, 'Canal Hideout'), ...area('13:05:00', 'MapPort', 79, 7, 'Port')]);
     expect(mapping.snapshot({ now: at('13:30:00'), running: true }).character).toMatchObject({ name: 'Trapwright', guessed: true, auto: true });
     const campaign = logOf([...history, opening('13:00:00'), ...area('13:01:00', 'G3_2', 58, 8, 'Jungle Ruins')]);
@@ -306,33 +309,36 @@ describe('dashboard formats', () => {
 });
 
 describe('dashboard feature tiles', () => {
-  it('lists every feature with its key, and greys out what has no launcher', () => {
-    const launchable = new Set<FeatureId>(['filterDesigner', 'moneyGuides', 'sales', 'guide', 'appearance']);
-    const tiles = featureTiles(DEFAULT_CONFIG.hotkeys, { guideVisible: true, launchable });
+  it('lists the apps and the settings pages, and greys out what has no launcher', () => {
+    const launchable = new Set<FeatureId>(['filterDesigner', 'moneyGuides', 'sales', 'appearance']);
+    const tiles = featureTiles(DEFAULT_CONFIG.hotkeys, { launchable });
     expect(tiles.map((t) => [t.group, t.name, t.key])).toEqual([
-      ['overlay', 'Price check', 'Ctrl+E'],
-      ['overlay', 'Screen check', 'Ctrl+Q'],
-      ['overlay', 'Campaign guide', 'Ctrl+Shift+G'],
       ['app', 'Currency exchange', 'F9'],
       ['app', 'Loot filter designer', 'Ctrl+F'],
       ['app', 'Money making guides', 'Ctrl+O'],
       ['app', 'My sales', ''],
-      ['app', 'Overlay appearance', ''],
+      ['app', 'Map history', ''],
+      ['settings', 'Keybinds', ''],
+      ['settings', 'Overlay appearance', ''],
+      ['settings', 'General', ''],
     ]);
     expect(tiles.find((t) => t.id === 'currencyExchange')?.unavailable).toBe(true);
-    expect(tiles.find((t) => t.id === 'priceCheck')).toMatchObject({ kind: 'key' });
-    expect(tiles.find((t) => t.id === 'priceCheck')?.unavailable).toBeUndefined();
-    expect(tiles.find((t) => t.id === 'guide')?.state).toBe('On screen');
-    expect(featureTiles({ ...DEFAULT_CONFIG.hotkeys, screenCheck: '' }, { guideVisible: false, launchable }).find((t) => t.id === 'screenCheck')?.key).toBe('F7');
+    // The Map history and the settings pages are drawn by the dashboard itself: never greyed.
+    expect(tiles.find((t) => t.id === 'maps')?.unavailable).toBeUndefined();
+    expect(tiles.find((t) => t.id === 'keybinds')?.unavailable).toBeUndefined();
+    expect(tiles.find((t) => t.id === 'general')?.unavailable).toBeUndefined();
+    expect(featureTiles({ ...DEFAULT_CONFIG.hotkeys, currencyExchange: '' }, { launchable }).find((t) => t.id === 'currencyExchange')?.key).toBe('');
   });
 
-  it('draws each tile with a Currency Exchange item and each map with its waystone', () => {
-    const tiles = featureTiles(DEFAULT_CONFIG.hotkeys, { guideVisible: false, launchable: new Set() });
+  it('draws each app with game art, the settings with line icons, and each map with its waystone', () => {
+    const tiles = featureTiles(DEFAULT_CONFIG.hotkeys, { launchable: new Set() });
     expect(tiles.find((t) => t.id === 'currencyExchange')?.art).toBe('divine');
-    expect(tiles.find((t) => t.id === 'guide')?.art).toBe('atlas:KiracNotable4');
-    expect(new Set(tiles.map((t) => t.art)).size).toBe(tiles.length);
-    expect(atlasArt(tiles)['atlas:KiracNotable4']).toBe(
-      'https://cdn.poe2db.tw/image/Art/2DArt/SkillIcons/passives/AtlasTrees/KiracNotable4.webp',
+    expect(tiles.find((t) => t.id === 'moneyGuides')?.art).toBe('atlas:BossMapDrops');
+    const apps = tiles.filter((t) => t.group === 'app');
+    expect(new Set(apps.map((t) => t.art)).size).toBe(apps.length);
+    expect(tiles.filter((t) => t.group === 'settings').map((t) => t.art)).toEqual(['', '', '']);
+    expect(atlasArt(tiles)['atlas:BossMapDrops']).toBe(
+      'https://cdn.poe2db.tw/image/Art/2DArt/SkillIcons/passives/AtlasTrees/BossMapDrops.webp',
     );
     expect(waystoneArt(80)).toBe('waystone-16');
     expect(waystoneArt(65)).toBe('waystone-1');
@@ -345,7 +351,8 @@ describe('dashboard feature tiles', () => {
     expect(ids).toContain('waystone-16');
     // Atlas paintings come from poe2db, not the trade site.
     expect(ids.some((id) => id.startsWith('atlas:'))).toBe(false);
-    expect(ids).toHaveLength(tiles.filter((t) => !t.art.startsWith('atlas:')).length + 16);
+    expect(ids).not.toContain('');
+    expect(ids).toHaveLength(tiles.filter((t) => t.art && !t.art.startsWith('atlas:')).length + 16);
   });
 });
 

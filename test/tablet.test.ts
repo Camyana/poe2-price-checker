@@ -37,9 +37,12 @@ describe('Expedition tablet (2026-12-13)', () => {
     expect(draft.stats.map((s) => [s.label, s.enabled])).toEqual([
       [LOGBOOK, true],
       ['15% increased Experience gain in Map', false],
+      ['Uses Remaining', true],
     ]);
-    // 5% under the tablet's 21 (pricing.statMinPercent 95).
-    expect(draft.stats[0]!.min).toBe(19);
+    // Its 10 uses left, searched as the site's "# uses remaining" pseudo.
+    expect(draft.stats[2]).toMatchObject({ id: 'pseudo.pseudo_number_of_uses_remaining', itemValue: 10, min: 10 });
+    // 95% of the tablet's 21 is 19.95, so 20 (pricing.statMinPercent 95).
+    expect(draft.stats[0]!.min).toBe(20);
     // The implicit and the reminder text aren't mods worth listing.
     expect(draft.unsearchable).toBeUndefined();
   });

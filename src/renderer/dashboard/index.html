@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://web.poecdn.com https://www.pathofexile.com https://raw.githubusercontent.com https://cdn.poe2db.tw" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: poe2pc-media: https://web.poecdn.com https://www.pathofexile.com https://raw.githubusercontent.com https://cdn.poe2db.tw; media-src poe2pc-media:" />
     <title>PoE2 Price Checker</title>
     <link rel="stylesheet" href="dashboard.css" />
   </head>
@@ -50,17 +50,12 @@
         <section class="card" id="maps-card">
           <div class="card-head">
             <h2>Maps this session</h2>
-            <span id="maps-note" class="note"></span>
           </div>
           <div id="maps"></div>
         </section>
+        <div id="settings-view" class="settings-view" hidden></div>
       </main>
     </div>
-    <footer class="footer">
-      <span id="log-path" class="log-path"></span>
-      <button id="choose-log" class="link" type="button">Choose Client.txt...</button>
-      <span class="xp-note">The game logs no experience numbers, so experience is measured between level-ups.</span>
-    </footer>
     <script src="dashboard.js"></script>
   </body>
 </html>

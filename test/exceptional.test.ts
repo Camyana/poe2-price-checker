@@ -58,11 +58,13 @@ describe('Exceptional items (2026-12-17)', () => {
     expect(filters?.equipment_filters).toBeUndefined();
   });
 
-  it('leaves plain and Superior bases without socket or quality filters', async () => {
-    for (const text of [TALISMAN.replace('Exceptional ', ''), withQuality(TALISMAN, 15).replace('Exceptional ', 'Superior ')]) {
+  it('leaves plain and Superior bases without a quality filter, their sockets off', async () => {
+    // A talisman takes two sockets; past that, only an Exceptional or corrupted one has more.
+    const twoSockets = TALISMAN.replace('Sockets: S S S \n', 'Sockets: S S \n');
+    for (const text of [twoSockets.replace('Exceptional ', ''), withQuality(twoSockets, 15).replace('Exceptional ', 'Superior ')]) {
       const draft = await draftFor(text);
       expect(draft.type).toBe('Spiny Talisman');
-      expect(draft.misc.sockets).toBeUndefined();
+      expect(draft.misc.sockets).toEqual({ enabled: false, value: { min: 2 } });
       expect(draft.misc.quality).toBeUndefined();
     }
   });

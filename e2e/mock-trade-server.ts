@@ -21,7 +21,14 @@ export interface MockTradeServer {
    * contains `path` (like the trade site's 502s, 429s or a rejected search).
    */
   failures: MockFailure[];
+  /** Slow answers, each used once, by the first request whose path contains `path`. */
+  delays: MockDelay[];
   close(): Promise<void>;
+}
+
+export interface MockDelay {
+  path: string;
+  ms: number;
 }
 
 export interface MockFailure {
@@ -76,6 +83,18 @@ function weighedSearch(id: string, body: WeighedQuery) {
   return { id, result: total ? PRICES.map((_, i) => `w${factor}x${i}`) : [], total };
 }
 
+/**
+ * A unique ring nobody lists as good in every roll (closest.spec.ts): a
+ * search needing all of its filters finds nothing; "match n of m" finds
+ * PRICES copies.
+ */
+export const CLOSEST_UNIQUE = 'Nearmiss Loop';
+
+function closestSearch(id: string, body: { query?: { stats?: { type: string }[] } }) {
+  const counted = (body.query?.stats ?? []).some((g) => g.type === 'count');
+  return { id, result: counted ? PRICES.map((_, i) => `hash${i}`) : [], total: counted ? PRICES.length : 0 };
+}
+
 /** A sword drawn in one colour, as a unique's art (data URLs pass the overlay's CSP offline). */
 function swordArt(blade: string, hilt: string): string {
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 47 141'><path d='M23.5 3 L30 92 L17 92 Z' fill='${blade}' stroke='#111' stroke-width='1'/><rect x='8' y='92' width='31' height='7' rx='2' fill='${hilt}'/><rect x='21' y='99' width='5' height='28' fill='#4a2f1c'/><circle cx='23.5' cy='132' r='6' fill='${hilt}'/></svg>`;
@@ -106,6 +125,7 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
   const ninja: string[] = [];
   const history: number[] = [];
   const failures: MockFailure[] = [];
+  const delays: MockDelay[] = [];
   const now = Date.now();
 
   const server: Server = createServer(async (req, res) => {
@@ -119,6 +139,12 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
       res.writeHead(status, { 'Content-Type': 'application/json', ...(limited ? RATE_HEADERS : {}) });
       res.end(JSON.stringify(body));
     };
+
+    const delay = delays.findIndex((d) => path.includes(d.path));
+    if (delay >= 0) {
+      const d = delays.splice(delay, 1)[0]!;
+      await new Promise((resolve) => setTimeout(resolve, d.ms));
+    }
 
     const failure = failures.findIndex((f) => path.includes(f.path));
     if (failure >= 0) {
@@ -240,6 +266,7 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
       if (body.query?.name === WEIGHED_UNIQUE || body.query?.type === WEIGHED_BASE) {
         return send(weighedSearch(`search${searches.length}`, body as WeighedQuery));
       }
+      if (body.query?.name === CLOSEST_UNIQUE) return send(closestSearch(`search${searches.length}`, body as WeighedQuery));
       // The unique picker looking up art: one listing of that unique, any status.
       const name = body.query?.name;
       if (name && UNIQUE_SHORTSWORDS[name] && body.query?.status?.option === 'any') {
@@ -362,6 +389,7 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
     ninja,
     history,
     failures,
+    delays,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }

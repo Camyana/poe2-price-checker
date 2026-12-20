@@ -7,6 +7,7 @@
  * card can show why the listing came up.
  */
 import { toTemplate } from '../trade/stat-index';
+import { UNREVEALED_STAT } from './heart-of-the-well';
 import { PSEUDO_RULES } from './pseudo';
 import type { SearchDraft } from './types';
 
@@ -57,6 +58,8 @@ export interface ListedMod {
   matched?: boolean;
   /** How it compares with the same stat on the checked item. */
   vs?: Versus;
+  /** A desecrated mod not yet revealed: the item has the slot, not the stat. */
+  unrevealed?: boolean;
 }
 
 export interface ListedItem {
@@ -81,7 +84,7 @@ export interface ListedItem {
     vs?: { dps?: Versus; pdps?: Versus; edps?: Versus };
   };
   /** Rune sockets and what's in them (an empty slot is missing from `filled`). */
-  sockets?: { count: number; filled: string[] };
+  sockets?: { count: number; filled: string[]; matched?: boolean };
   mods: ListedMod[];
   /** Corrupted, Mirrored, Unidentified... shown at the foot like the game does. */
   flags: { text: string; danger?: boolean; matched?: boolean }[];
@@ -149,6 +152,7 @@ export function listedItem(raw: unknown): ListedItem | undefined {
     // Granted skills sit with the implicits, as in game.
     if (listKind === 'implicit') mods.push(...grantedSkills(raw.grantedSkills));
   }
+  mods.push(...unrevealedMods(raw.veiledMods));
 
   const properties = list(raw.properties).map(property).filter((p): p is ListedProperty => p !== undefined);
 
@@ -230,6 +234,21 @@ function modLine(line: unknown, listKind: ListedModKind, hash: unknown): ListedM
   return mod;
 }
 
+/**
+ * Unrevealed desecrated mods: the trade site lists them as `veiledMods`,
+ * each only its side (live, 2026-12-19: `{description: 'Prefix Modifier ""',
+ * flags: {veiled: true}}` on an unrevealed Heart of the Well).
+ */
+function unrevealedMods(raw: unknown): ListedMod[] {
+  return list(raw)
+    .filter(isRaw)
+    .map((m): ListedMod => {
+      const side = /\b(prefix|suffix)\b/i.exec(str(m.description) ?? '')?.[1];
+      const text = side ? `Unrevealed ${side.charAt(0).toUpperCase()}${side.slice(1).toLowerCase()}` : 'Unrevealed Modifier';
+      return { text, kind: 'desecrated', unrevealed: true };
+    });
+}
+
 function grantedSkills(raw: unknown): ListedMod[] {
   return list(raw)
     .filter(isRaw)
@@ -286,6 +305,13 @@ const PROPERTY_LINES: Record<string, RegExp> = {
   pdps: /^physical damage$/i,
   edps: /^(elemental|fire|cold|lightning) damage$/i,
   dps: /damage$/i,
+  // A waystone's totals (waystone.ts).
+  map_iir: /^item rarity$/i,
+  map_packsize: /^pack size$/i,
+  map_rare_monsters: /^monster rarity$/i,
+  map_magic_monsters: /^monster effectiveness$/i,
+  map_bonus: /^waystone drop chance$/i,
+  map_revives: /^revives available$/i,
 };
 
 /**
@@ -297,8 +323,12 @@ const PROPERTY_LINES: Record<string, RegExp> = {
 export function markMatches(item: ListedItem, draft: SearchDraft): ListedItem {
   const stats = draft.stats.filter((s) => s.enabled);
   const groupIds = (draft.groups ?? []).filter((g) => g.enabled).flatMap((g) => g.filters.map((f) => f.id));
+  const unrevealed = stats.some((s) => s.id === UNREVEALED_STAT);
   for (const mod of item.mods) {
-    if (stats.some((s) => (s.source === 'pseudo' ? feedsPseudo(mod, s.label) : statMatches(mod, s.id)))) mod.matched = true;
+    const lineMatches = (s: (typeof stats)[number]) => [s.id, ...(s.anyOf ?? [])].some((id) => statMatches(mod, id));
+    if (mod.unrevealed) {
+      if (unrevealed) mod.matched = true;
+    } else if (stats.some((s) => (s.source === 'pseudo' ? feedsPseudo(mod, s.label) : lineMatches(s)))) mod.matched = true;
     // An "any element" group: any of its stats counts (the trade site checked the minimums).
     else if (groupIds.some((id) => statMatches(mod, id))) mod.matched = true;
   }
@@ -318,8 +348,14 @@ export function markMatches(item: ListedItem, draft: SearchDraft): ListedItem {
     if (matched.length) item.dps.matched = matched;
   }
   if (misc.itemLevel?.enabled && item.itemLevel !== undefined) item.itemLevelMatched = true;
-  if (misc.corrupted?.enabled) {
-    const flag = item.flags.find((f) => f.text === 'Corrupted');
+  if (misc.sockets?.enabled && item.sockets) item.sockets.matched = true;
+  for (const [toggle, text] of [
+    [misc.corrupted, 'Corrupted'],
+    [misc.mirrored, 'Mirrored'],
+    [misc.sanctified, 'Sanctified'],
+  ] as const) {
+    if (!toggle?.enabled) continue;
+    const flag = item.flags.find((f) => f.text === text);
     if (flag) flag.matched = true;
   }
   return item;

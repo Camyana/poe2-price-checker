@@ -338,6 +338,46 @@ body:not(.mode-simple) .simple-only { display: none !important; }
 .s-look .s-check { top: 10px; right: 10px; width: 20px; height: 20px; }
 .tier-d .tier-letter { background: #8f8a80; }
 .s-say { display: flex; align-items: center; gap: 12px; padding-top: 4px; border-top: 1px solid var(--line); }
+/* Uniques on the Items page: a unique's name in the game's unique colour, its base below */
+.s-results-head {
+  margin: 10px 10px 2px; padding-top: 8px; border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em;
+}
+.s-results-loading { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 13px; }
+.s-results-loading .ico { animation: s-spin 1.2s linear infinite; color: var(--gold); }
+.s-result-unique .s-result-name { display: flex; flex-direction: column; line-height: 1.25; }
+.s-unique-name, .s-unique-title { color: #e08a3c; }
+.s-unique-name, .s-result-base { overflow: hidden; text-overflow: ellipsis; }
+.s-result-base { color: var(--muted); font-size: 12px; }
+.s-unique-rule { color: var(--muted); font-size: 14px; }
+.s-unique-rule strong { color: var(--text); font-weight: 600; }
+.s-unique-siblings { display: flex; flex-direction: column; gap: 4px; }
+.s-unique-sibling { cursor: pointer; text-align: left; }
+.s-unique-sibling .s-result-name { flex: 1; min-width: 0; color: #e08a3c; }
+.s-unique-sibling.active { border-color: var(--gold-line); background: var(--gold-soft); }
+.s-unique-sibling .s-result-name { display: flex; flex-direction: column; line-height: 1.25; }
+.s-unique-sibling .s-result-name > .s-unique-name, .s-unique-sibling .s-result-base { white-space: nowrap; }
+.s-inline-link {
+  display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; padding: 0; border: none; background: none;
+  color: var(--gold); font-size: 13px; cursor: pointer;
+}
+.s-inline-link:hover { text-decoration: underline; }
+/* Unique tiers: every unique under the rule it drops by */
+.s-utiers-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--gold-soft); color: var(--gold); }
+.s-utiers { display: flex; flex-direction: column; gap: 8px; }
+.s-utier { border: 1px solid var(--line); border-radius: 12px; background: rgba(0, 0, 0, 0.22); }
+.s-utier[open] { border-color: var(--line-strong); }
+.s-utier > summary {
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer; list-style: none;
+}
+.s-utier > summary::-webkit-details-marker { display: none; }
+.s-utier > summary::before { content: '▸'; color: var(--gold); width: 10px; }
+.s-utier[open] > summary::before { content: '▾'; }
+.s-utier > summary:hover { background: rgba(255, 255, 255, 0.03); border-radius: 12px; }
+.s-utier > summary .item-label { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-utier-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; font-size: 13px; color: var(--text); }
+.s-utier-hidden { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.s-utier-list { padding: 2px 14px 14px; }
 
 /* Prices --------------------------------------------------------------------- */
 .s-loading { display: flex; align-items: center; gap: 10px; color: var(--muted); }
@@ -508,6 +548,21 @@ input[type='number'].s-tierprice-amount { width: 74px; padding: 6px 8px; border-
 .s-tierprice-hidetier.on .s-hide-badge { background: rgba(255, 122, 102, 0.14); color: var(--danger); border-color: rgba(255, 122, 102, 0.45); border-style: solid; }
 .s-tierprice-hidetier.on .s-tierprice-kicker { color: var(--danger); }
 .s-tierprice-hide-label { font-size: 13px; white-space: nowrap; }
+/* Each tier's look: a strip of ground under the price, with the label, beam, map icon and sound it gives. */
+.s-tierprice:has(.s-tierprice-look) { flex-wrap: wrap; row-gap: 9px; }
+.s-tierprice-look {
+  flex: 1 0 100%; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 9px;
+  height: 40px; padding: 0 10px; border-radius: 8px; overflow: hidden;
+  background: repeating-linear-gradient(35deg, #221d16 0 10px, #1d1913 10px 20px);
+}
+.s-tierprice-look .item-label { min-width: 0; flex: 0 1 auto; }
+.s-tierprice-look .badges { flex: none; }
+.s-tierprice-look .beam { height: 18px; }
+.s-tierprice-as {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 6px;
+  font-size: 11px; font-weight: 600; color: var(--muted); background: rgba(0, 0, 0, 0.45); border: 1px solid var(--line);
+}
+.s-tierprice-look.hidden .s-tierprice-as { color: var(--danger); border-color: rgba(255, 122, 102, 0.35); }
 
 /* Chase bases page and wizard step: the page or step names it already. */
 .s-chase .ch-title { display: none; }

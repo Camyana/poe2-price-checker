@@ -188,6 +188,11 @@ describe('rules by a class that holds one item (Expedition Logbook)', () => {
     '\tBaseType == "Divine Orb"',
     '\tSetFontSize 45',
     '',
+    'Show # $type->currency $tier->b !currency_b',
+    '\tClass == "Incubators" "Stackable Currency"',
+    '\tBaseType == "Chaos Orb"',
+    '\tSetFontSize 42',
+    '',
     'Show # $type->maplike->special $tier->vaultkeys !fragments_b',
     '\tBaseType == "Twilight Reliquary Key"',
     '\tSetFontSize 42',
@@ -232,16 +237,35 @@ describe('rules by a class that holds one item (Expedition Logbook)', () => {
     expect(classItem(mixed!)).toBeUndefined();
   });
 
-  it('offers the logbook only tiers that can catch it', () => {
+  it('lets only the logbook into its class rule', () => {
     const doc = parseFilter(logbooks);
     expect(canReceive(rule(doc, 'logbookshigh'), LOGBOOK)).toBe(true);
     expect(canReceive(rule(doc, 'logbookshigh'), 'Divine Orb')).toBe(false);
     expect(canReceive(rule(doc, 'vaultkeys'), LOGBOOK)).toBe(true);
-    // The currency tier's Class line would never let a logbook through.
-    expect(canReceive(rule(doc, 's'), LOGBOOK)).toBe(false);
-    expect(canReceive(rule(doc, 's'), 'Chaos Orb')).toBe(true);
-    expect(() => moveItem(doc, LOGBOOK, rule(doc, 's'))).toThrow(/another class of item/);
     expect(() => moveItem(doc, 'Divine Orb', rule(doc, 'logbookshigh'))).toThrow(/only catches Expedition Logbook/);
+  });
+
+  it('puts the logbook in a currency tier by adding its class to the Class line, and takes it out again', () => {
+    const doc = parseFilter(logbooks);
+    expect(canReceive(rule(doc, 's'), LOGBOOK)).toBe(true);
+    const r = moveItem(doc, LOGBOOK, rule(doc, 'b'));
+    expect(r.disabled.map((b) => b.tier)).toEqual(['logbookshigh']);
+    expect(placeItem(doc, LOGBOOK).block?.tier).toBe('b');
+    let out = serializeFilter(doc);
+    // "Stackable Currency" alone would never catch a logbook in game.
+    expect(out).toContain('\tClass == "Incubators" "Stackable Currency" "Expedition Logbook"\r\n\tBaseType == "Chaos Orb" "Expedition Logbook"\r\n');
+    expect(serializeFilter(parseFilter(out))).toBe(out);
+
+    // Up to S: B's Class line is as it was, S's takes the logbook.
+    moveItem(doc, LOGBOOK, rule(doc, 's'));
+    out = serializeFilter(doc);
+    expect(out).toContain('\tClass == "Incubators" "Stackable Currency"\r\n\tBaseType == "Chaos Orb"\r\n');
+    expect(out).toContain('\tClass == "Incubators" "Stackable Currency" "Expedition Logbook"\r\n\tBaseType == "Divine Orb" "Expedition Logbook"\r\n');
+
+    // Back to its own rule, from another list: the currency tier lets go of it, and the file is as it was.
+    const back = moveItem(doc, LOGBOOK, rule(doc, 'logbookshigh'));
+    expect(back.removedFrom.map((b) => b.tier)).toEqual(['s']);
+    expect(serializeFilter(doc)).toBe(logbooks);
   });
 
   it('moves the logbook out by switching its class rule off, and back in', () => {

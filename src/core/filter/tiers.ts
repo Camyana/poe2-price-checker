@@ -3,6 +3,7 @@ import {
   findLine,
   hasContinue,
   insertCondition,
+  type BlockLine,
   type FilterBlock,
   type FilterDocument,
 } from './document';
@@ -76,13 +77,20 @@ export function baseTypes(block: FilterBlock): string[] {
 
 /**
  * Item classes with a single base type, so a rule that names the class names
- * the item. NeverSink's 1.0 filter styles logbooks with only
- * `Class == "Expedition Logbook"` (Dec 15 2026); older filters said "Expedition Logbooks".
+ * the item. The first class name is the game's: NeverSink's 1.0 filter styles
+ * logbooks with only `Class == "Expedition Logbook"`, and that rule catches
+ * them in game (Dec 15 2026). Older filters said "Expedition Logbooks".
  */
-const ONE_ITEM_CLASSES: Record<string, string> = {
-  'expedition logbook': 'Expedition Logbook',
-  'expedition logbooks': 'Expedition Logbook',
-};
+const ONE_ITEM_CLASSES: { item: string; classes: string[] }[] = [
+  { item: 'Expedition Logbook', classes: ['Expedition Logbook', 'Expedition Logbooks'] },
+];
+
+const ITEM_BY_CLASS = new Map(ONE_ITEM_CLASSES.flatMap((e) => e.classes.map((c) => [c.toLowerCase(), e.item] as const)));
+
+/** The class names of an item that has a class to itself, the game's first. */
+export function oneItemClasses(name: string): string[] | undefined {
+  return ONE_ITEM_CLASSES.find((e) => e.item === name)?.classes;
+}
 
 const isPositive = (l: { operator?: string }) => l.operator !== '!' && l.operator !== '!=';
 
@@ -96,7 +104,7 @@ export function classItem(block: FilterBlock): string | undefined {
   for (const line of block.lines) {
     if (line.keyword !== 'Class' || !isPositive(line)) continue;
     for (const value of line.values) {
-      const named = ONE_ITEM_CLASSES[value.toLowerCase()];
+      const named = ITEM_BY_CLASS.get(value.toLowerCase());
       if (!named || (item && item !== named)) return undefined;
       item = named;
     }
@@ -110,10 +118,12 @@ export function listedItems(block: FilterBlock): string[] {
   return item ? [item] : baseTypes(block);
 }
 
+function listsByName(block: FilterBlock, name: string): boolean {
+  return block.lines.some((l) => l.keyword === 'BaseType' && isPositive(l) && l.values.includes(name));
+}
+
 function listsExactly(block: FilterBlock, name: string): boolean {
-  return classItem(block) === name || block.lines.some(
-    (l) => l.keyword === 'BaseType' && isPositive(l) && l.values.includes(name),
-  );
+  return classItem(block) === name || listsByName(block, name);
 }
 
 /** Every block that names the item in a BaseType line (or by its one-item class), in file order. */
@@ -179,24 +189,45 @@ function isActionKeyword(k: string): boolean {
 export function canReceive(block: FilterBlock, name?: string): boolean {
   const own = classItem(block);
   if (own) return name === own;
-  if (name !== undefined && !classLetsThrough(block, name)) return false;
   return block.lines.some((l) => l.keyword === 'BaseType' && isPositive(l)) || !block.enabled;
 }
 
+/** Whether a Class line's values take in one of these class names. */
+function classLineHas(line: BlockLine, classes: string[]): boolean {
+  const exact = line.operator === '==' || line.operator === '!=';
+  const own = classes.map((c) => c.toLowerCase());
+  return line.values.some((v) => own.some((c) => (exact ? c === v.toLowerCase() : c.includes(v.toLowerCase()))));
+}
+
 /**
- * Whether a rule's Class lines let the item through. Only answered for items
- * whose class is known (a one-item class such as logbooks): a logbook named
- * in a currency tier with `Class == "Stackable Currency"` would never show.
+ * Lets an item with a class to itself through a rule's Class lines by adding
+ * its class there: a logbook put in a currency tier joins
+ * `Class == "Incubators" "Stackable Currency"`, which would never catch it.
  */
-function classLetsThrough(block: FilterBlock, name: string): boolean {
-  const own = Object.keys(ONE_ITEM_CLASSES).filter((c) => ONE_ITEM_CLASSES[c] === name);
-  if (!own.length) return true;
-  return block.lines.every((l) => {
-    if (l.keyword !== 'Class') return true;
-    const exact = l.operator === '==' || l.operator === '!=';
-    const hit = l.values.some((v) => own.some((c) => (exact ? c === v.toLowerCase() : c.includes(v.toLowerCase()))));
-    return isPositive(l) ? hit : !hit;
-  });
+function widenClass(block: FilterBlock, name: string): void {
+  const classes = oneItemClasses(name);
+  if (!classes) return;
+  for (const line of block.lines) {
+    if (line.keyword !== 'Class' || !isPositive(line) || classLineHas(line, classes)) continue;
+    line.values.push(classes[0]!);
+    line.quoted.push(true);
+    line.raw = undefined;
+  }
+}
+
+/** Undoes widenClass once the rule no longer names the item: its class leaves the Class lines it shares. */
+function narrowClass(block: FilterBlock, name: string): void {
+  const classes = oneItemClasses(name);
+  if (!classes || listsByName(block, name)) return;
+  const own = new Set(classes.map((c) => c.toLowerCase()));
+  for (const line of block.lines) {
+    if (line.keyword !== 'Class' || !isPositive(line)) continue;
+    const keep = line.values.map((v, i) => [v, line.quoted[i] ?? true] as const).filter(([v]) => !own.has(v.toLowerCase()));
+    if (!keep.length || keep.length === line.values.length) continue;
+    line.values = keep.map((k) => k[0]);
+    line.quoted = keep.map((k) => k[1]);
+    line.raw = undefined;
+  }
 }
 
 export interface MoveResult {
@@ -211,16 +242,17 @@ export interface MoveResult {
 /**
  * Moves a base type into `target`, taking it out of every other block in the
  * same tier list (except later Hide fallbacks). Moving into a disabled tier (such as an unused S tier)
- * gives it a BaseType line and switches it on.
+ * gives it a BaseType line and switches it on. An item with a class to itself
+ * (logbooks) leaves every list, and its class rule is switched off.
  */
 export function moveItem(doc: FilterDocument, name: string, target: FilterBlock): MoveResult {
   if (!canReceive(target, name)) {
     const own = classItem(target);
-    const why = own
-      ? `only catches ${own}`
-      : classLetsThrough(target, name) ? 'matches by class, not by item name' : `is for another class of item than ${name}`;
-    throw new Error(`"${tierLabel(target)}" ${why}.`);
+    throw new Error(`"${tierLabel(target)}" ${own ? `only catches ${own}` : 'matches by class, not by item name'}.`);
   }
+  // An item with a class to itself sits in one tier, whichever list it is in (its own
+  // class rule, or a currency tier tiering it by price): it leaves every other list too.
+  const anyList = !!oneItemClasses(name);
   const key = categoryKey(target);
   const removedFrom: FilterBlock[] = [];
   const disabled: FilterBlock[] = [];
@@ -232,7 +264,7 @@ export function moveItem(doc: FilterDocument, name: string, target: FilterBlock)
     // A rule by the item's own class holds nothing else and can't let go of it
     // by name: it is switched off, in any tier list, or it would still catch the item.
     const byClass = classItem(block) === name;
-    if (byClass ? !block.enabled : categoryKey(block) !== key) continue;
+    if (byClass ? !block.enabled : !anyList && categoryKey(block) !== key) continue;
     // Later Hide tiers are strictness fallbacks ("hide everything not shown above"): keep them.
     if (index > targetIndex && block.visibility === 'Hide' && block.enabled) continue;
     // Leave leveling-only rules alone when moving an endgame tier, and vice versa.
@@ -254,6 +286,7 @@ export function moveItem(doc: FilterDocument, name: string, target: FilterBlock)
 }
 
 export function removeBaseType(block: FilterBlock, name: string): void {
+  let removed = false;
   for (const line of block.lines) {
     if (line.keyword !== 'BaseType') continue;
     const index = line.values.indexOf(name);
@@ -261,10 +294,13 @@ export function removeBaseType(block: FilterBlock, name: string): void {
     line.values.splice(index, 1);
     line.quoted.splice(index, 1);
     line.raw = undefined;
+    removed = true;
   }
+  if (removed) narrowClass(block, name);
 }
 
 export function addBaseType(block: FilterBlock, name: string): void {
+  widenClass(block, name);
   const line = block.lines.find((l) => l.keyword === 'BaseType' && l.operator !== '!' && l.operator !== '!=');
   if (!line) {
     const indent = block.lines.find((l) => l.keyword)?.indent ?? '\t';

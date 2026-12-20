@@ -40,6 +40,8 @@ export interface UniquePrice {
   value: number;
   /** Copies listed for sale: a price from a handful of listings says little. */
   listings: number;
+  /** Art URL. */
+  icon?: string;
 }
 
 export interface UniquePlacement extends UniqueBase {
@@ -113,18 +115,41 @@ function tierForValue(value: number): string {
 }
 
 /**
+ * Each unique's best price from enough listings to trust, on any base: a
+ * Runemastered copy listed once is backed by its plain copy listed often
+ * (Temporalis: 1 Runemastered Silk Robe at 1,350 div, 14 plain ones at
+ * 1,440 div, poe.ninja Dec 19 2026).
+ */
+export function trustedPrices(prices: UniquePrice[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const p of prices) if (p.listings >= FEW_LISTINGS) out.set(p.name, Math.max(out.get(p.name) ?? 0, p.value));
+  return out;
+}
+
+/**
+ * A unique's tier by its price. A price from a handful of listings lifts it
+ * no higher than Tier 2, unless a well-listed copy of the same unique
+ * (`trusted`) is worth more.
+ */
+function uniqueTier(p: UniquePrice, trusted: ReadonlyMap<string, number>): string {
+  const tier = tierForValue(p.value);
+  if (p.listings >= FEW_LISTINGS) return tier;
+  const backed = trusted.get(p.name);
+  const twoTier = UNIQUE_TIER_FLOORS[1]!.tier;
+  const cap = backed !== undefined && tierRank(tierForValue(backed)) < tierRank(twoTier) ? tierForValue(backed) : twoTier;
+  return tierRank(tier) < tierRank(cap) ? cap : tier;
+}
+
+/**
  * The tier poe.ninja's prices put a base in, NeverSink's way: by price when
  * all its uniques agree, else one of his tiers for bases with a cheap and a
  * dear unique ("multispecialhigh" when one is Tier 1, "multispecial" when
- * one is Tier 2). Undefined without prices.
+ * one is Tier 2). `trusted` (trustedPrices of every base) can back a thinly
+ * listed price. Undefined without prices.
  */
-export function priceTier(prices: UniquePrice[]): string | undefined {
+export function priceTier(prices: UniquePrice[], trusted: ReadonlyMap<string, number> = trustedPrices(prices)): string | undefined {
   if (!prices.length) return undefined;
-  const capped = UNIQUE_TIER_FLOORS[1]!.tier;
-  const tiers = prices.map((p) => {
-    const tier = tierForValue(p.value);
-    return p.listings < FEW_LISTINGS && tierRank(tier) < tierRank(capped) ? capped : tier;
-  });
+  const tiers = prices.map((p) => uniqueTier(p, trusted));
   const best = tiers.reduce((a, b) => (tierRank(b) < tierRank(a) ? b : a));
   const worst = tiers.reduce((a, b) => (tierRank(b) > tierRank(a) ? b : a));
   if (best === worst) return best;
@@ -146,10 +171,54 @@ function tierRules(doc: FilterDocument): FilterBlock[] {
   );
 }
 
-/** Adds a base to a tier, switching on a tier that had run out of bases. */
+/** The unique tiers a base can be put in, in filter order (the warning rule is not one). */
+export function uniqueTierRules(doc: FilterDocument): FilterBlock[] {
+  return tierRules(doc);
+}
+
+/**
+ * Adds a base to a tier, switching on a tier that had run out of bases. A
+ * tier the loot level switched off (it still names bases) stays off.
+ */
 function addTo(tier: FilterBlock, base: string): void {
+  const empty = !tier.lines.some((l) => l.keyword === 'BaseType');
   addBaseType(tier, base);
-  tier.enabled = true;
+  if (empty) tier.enabled = true;
+}
+
+/**
+ * Every rule of the uniques list that names bases with no condition but
+ * Rarity, on or off: a base leaves all of them when it moves, so a tier the
+ * loot level switched off doesn't keep a second copy.
+ */
+function namingRules(doc: FilterDocument): FilterBlock[] {
+  return blocks(doc).filter(
+    (b) => b.type === UNIQUES && b.tier !== WARNING_TIER && b.lines.some((l) => l.keyword === 'BaseType') &&
+      otherConditions(b).every((c) => /^Rarity\b/.test(c)),
+  );
+}
+
+/**
+ * Moves bases between unique tiers: each leaves every other tier and joins
+ * its new one. A tier left with no bases is switched off (a BaseType line
+ * with no names would stop the game loading the filter).
+ */
+function moveBases(doc: FilterDocument, moves: { base: string; to: FilterBlock }[]): void {
+  const rules = namingRules(doc);
+  for (const move of moves) {
+    for (const rule of rules) if (rule !== move.to) removeBaseType(rule, move.base);
+    addTo(move.to, move.base);
+  }
+  for (const rule of rules) {
+    if (baseTypes(rule).length) continue;
+    rule.lines = rule.lines.filter((l) => l.keyword !== 'BaseType');
+    rule.enabled = false;
+  }
+}
+
+/** Puts a base in one unique tier (one of uniqueTierRules), taking it out of the others. */
+export function moveUniqueBase(doc: FilterDocument, base: string, to: FilterBlock): void {
+  moveBases(doc, [{ base, to }]);
 }
 
 /**
@@ -167,10 +236,11 @@ export function placeUnlistedUniques(doc: FilterDocument, known: UniqueBase[], p
   const tierOf = (base: string) => rules.find((b) => b.enabled && baseTypes(b).includes(base));
   const priced = new Map<string, UniquePrice[]>();
   for (const p of prices) priced.set(p.base, [...(priced.get(p.base) ?? []), p]);
+  const trusted = trustedPrices(prices);
   // Pick every tier first, so a plain base placed here doesn't pull its variants along.
   const plan = missing.map((u) => {
     const own = priced.get(u.base) ?? [];
-    const byPrice = priceTier(own);
+    const byPrice = priceTier(own, trusted);
     const plain = VARIANT.exec(u.base)?.[1];
     const top = own.length ? own.reduce((a, b) => (b.value > a.value ? b : a)) : undefined;
     return { ...u, top, tier: (byPrice && byTag(byPrice)) || (plain && tierOf(plain)) || fallback };
@@ -197,22 +267,35 @@ export function hasUniqueTiers(doc: FilterDocument): boolean {
   return tierRules(doc).some((b) => VALUE_TIERS.includes(b.tier ?? ''));
 }
 
+/**
+ * How high each value tier sits, for the arrows: a mixed tier sits just
+ * under the tier its dear unique is worth ("Mixed: one is Tier 1" between
+ * Tier 1 and Tier 2), not under Tier 2 as NeverSink orders his rules.
+ */
+const TIER_HEIGHT: Record<string, number> = { t1: 0, multispecialhigh: 0.5, t2: 1, multispecial: 1.5, t3: 2, [LOWEST_TIER]: 3 };
+
 /** Whether a move lifts a base (Tier 3 -> Tier 1) rather than drops it. */
 export function isUniqueTierRise(move: UniqueTierMove): boolean {
-  return VALUE_TIERS.indexOf(move.to.tier ?? '') < VALUE_TIERS.indexOf(move.from.tier ?? '');
+  return (TIER_HEIGHT[move.to.tier ?? ''] ?? 9) < (TIER_HEIGHT[move.from.tier ?? ''] ?? 9);
 }
 
 /**
  * How `prices` would re-tier the unique bases the filter already names: each
  * base in one of NeverSink's value tiers (VALUE_TIERS) whose priceTier is
  * another of them. Bases without a price, those only in his other tiers, and
- * those whose priced tier the filter lacks stay where they are.
+ * those whose priced tier the filter lacks stay where they are. So does a
+ * base already in the tier its priciest unique's price reaches: priceTier
+ * would put Mageblood's Utility Belt in a mixed tier for its cheap Ingenuity,
+ * and a Runemastered copy listed once no higher than Tier 2, but neither is a
+ * reason to take a unique worth hundreds of divines out of Tier 1. Thin or
+ * mixed prices only hold a base back from rising.
  */
 export function planUniqueTiers(doc: FilterDocument, prices: UniquePrice[]): UniqueTierMove[] {
   const rules = tierRules(doc).filter((b) => VALUE_TIERS.includes(b.tier ?? ''));
   const byTag = (tag: string) => rules.find((b) => b.tier === tag);
   const priced = new Map<string, UniquePrice[]>();
   for (const p of prices) priced.set(p.base, [...(priced.get(p.base) ?? []), p]);
+  const trusted = trustedPrices(prices);
   const moves: UniqueTierMove[] = [];
   const seen = new Set<string>();
   for (const from of rules) {
@@ -221,10 +304,11 @@ export function planUniqueTiers(doc: FilterDocument, prices: UniquePrice[]): Uni
       if (seen.has(base)) continue;
       seen.add(base);
       const own = priced.get(base);
-      const tag = own && priceTier(own);
+      const tag = own && priceTier(own, trusted);
       const to = tag && byTag(tag);
       if (!own || !to || to === from) continue;
       const top = own.reduce((a, b) => (b.value > a.value ? b : a));
+      if (from.tier === tierForValue(top.value)) continue;
       moves.push({ base, uniques: [...new Set(own.map((p) => p.name))], from, to, top });
     }
   }

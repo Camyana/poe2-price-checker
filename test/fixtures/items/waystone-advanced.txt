@@ -1,0 +1,34 @@
+Item Class: Waystones
+Rarity: Rare
+Destiny Frontier
+Waystone (Tier 15)
+--------
+Monster Level: 79
+Revives Available: 0 (augmented)
+Item Rarity: +27% (augmented)
+Pack Size: +26% (augmented)
+Monster Rarity: +25% (augmented)
+Monster Effectiveness: +16% (augmented)
+Waystone Drop Chance: +120% (augmented)
+--------
+Item Level: 81
+--------
+{ Prefix Modifier "Painful" (Tier: 1) }
+17(15-19)% increased Monster Damage
+{ Prefix Modifier "Fleeting" (Tier: 1) }
+Monsters have 14(10-15)% increased Attack, Cast and Movement Speed
+{ Prefix Modifier "Destructive" (Tier: 1) }
+Monsters have 200(200-240)% increased Critical Hit Chance
+Monsters have +24(21-25)% Critical Damage Bonus
+{ Prefix Modifier "Thunderous" (Tier: 1) }
+Monsters deal 17(15-19)% of Damage as Extra Lightning
+{ Suffix Modifier "of Buffering" (Tier: 1) }
+Monsters gain 25(12-25)% of maximum Life as Extra maximum Energy Shield
+{ Suffix Modifier "of Enfeebling" (Tier: 1) }
+Players are periodically Cursed with Enfeeble — Unscalable Value
+{ Suffix Modifier "of the Prism" (Tier: 1) }
++31(30-34)% Monster Elemental Resistances
+--------
+Can be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.
+--------
+Corrupted

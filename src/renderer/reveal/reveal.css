@@ -1,7 +1,7 @@
 /*
  * Screen check tags: a full-screen, click-through layer with one tag to the
- * right of each Well of Souls option or reward list row. Palette and pills
- * come from ../styles.css.
+ * right of each Well of Souls option, reward list row or Island Rumour.
+ * Palette and pills come from ../styles.css.
  */
 html, body { height: 100%; }
 .layer { position: fixed; inset: 0; }
@@ -121,3 +121,15 @@ html, body { height: 100%; }
 .reveal-badge.is-best { border-color: var(--gold-1); box-shadow: 0 0 14px color-mix(in srgb, var(--gold-1) 35%, transparent), 0 4px 18px rgba(0, 0, 0, 0.45); }
 .reveal-caption.warn { color: var(--warning); }
 .reveal-caption.reward-caption { transform: translate(0, -100%); }
+
+/* ---------- Island Rumours (Uncharted Waters panel on the Atlas) ---------- */
+
+/* Two short lines: the rows are only about two lines of text apart. */
+.reveal-badge.rumour { padding: 3px 10px 3px 4px; gap: 7px; }
+.reveal-badge.rumour .tier { min-width: 26px; padding: 2px 4px 1px; font-size: calc(15px * var(--text-scale)); }
+.reveal-badge.rumour .info b { font-size: calc(13px * var(--text-scale)); }
+.reveal-badge.rumour .where { color: var(--muted); }
+.reveal-caption.rumour-caption { transform: translate(0, -100%); }
+/* Left of the panel when the right side has no room. */
+.reveal-badge.rumour.flip { transform: translate(-100%, -50%); }
+.reveal-caption.rumour-caption.flip { transform: translate(-100%, -100%); }

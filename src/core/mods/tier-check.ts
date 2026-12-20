@@ -263,7 +263,7 @@ function rowFor(db: ModDatabase, block: ModBlock, base: ResolvedBase, itemLevel?
 
 const BONES: [RegExp, BoneKind][] = [
   [/^(rings?|amulets?|belts?)$/i, 'Collarbone'],
-  [/^(helmets?|gloves|boots|body armours?|(\w+ )?shields?|foci|focus|bucklers?)$/i, 'Rib'], // also "Tower Shields"
+  [/^(helmets?|gloves|boots|body armours?|(\w+ )?shields?|targes?|foci|focus|bucklers?)$/i, 'Rib'], // also "Tower Shields", Targes
   [/^jewels?$/i, 'Cranium'],
   [/./, 'Jawbone'],
 ];

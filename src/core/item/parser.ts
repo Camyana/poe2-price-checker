@@ -14,7 +14,23 @@ export class ItemParseError extends Error {
 }
 
 const SEPARATOR = /^-{4,}$/;
-const MOD_SUFFIX = /\s\((implicit|rune|enchant|fractured|desecrated|crafted)\)$/i;
+/**
+ * The source a plain copy puts after a mod line. "(added rune)" is a rune
+ * line too (Exiled Exchange 2 reads it as one, Dec 2026).
+ */
+const MOD_SUFFIX = /\s\((implicit|rune|added rune|enchant|fractured|desecrated|crafted)\)$/i;
+/**
+ * Zero-width characters the game leaves around inline icons (gem icons, Dec
+ * 2026): invisible, but they stop a line matching.
+ */
+const ZERO_WIDTH = /[\u200b\u200c\u200d\u2060\ufeff]/g;
+/**
+ * The line the game puts under the rarity when the character can't use the
+ * item; the name and base then follow in a section of their own.
+ */
+const CANNOT_USE = /^You cannot use this item\b/i;
+/** "Unidentified", or "Unidentified (Tier 4)" on 1.0 drops. */
+const UNIDENTIFIED = /^Unidentified(?:\s*\(Tier\s*(\d+)\))?$/i;
 const ADVANCED_RANGE = /(\d)\((?:[-+]?[\d.]+)(?:-[-+]?[\d.]+)?\)/g;
 /**
  * A note the advanced copy puts after a mod line (2026-12-15: "Strikes deal
@@ -78,7 +94,7 @@ export function equipmentStats(properties: Record<string, string>): EquipmentSta
 
 export function splitSections(text: string): string[][] {
   const sections: string[][] = [[]];
-  for (const rawLine of text.replace(/\r\n?/g, '\n').split('\n')) {
+  for (const rawLine of text.replace(/\r\n?/g, '\n').replace(ZERO_WIDTH, '').split('\n')) {
     const line = rawLine.trim();
     if (!line) continue;
     if (SEPARATOR.test(line)) {
@@ -134,7 +150,8 @@ export function parseModLine(line: string): ItemMod {
   let source: ModSource = 'explicit';
   const suffix = MOD_SUFFIX.exec(text);
   if (suffix) {
-    source = suffix[1]!.toLowerCase() as ModSource;
+    const kind = suffix[1]!.toLowerCase();
+    source = (kind === 'added rune' ? 'rune' : kind) as ModSource;
     text = text.slice(0, suffix.index).replace(ADVANCED_NOTE, '');
   }
   if (/^Grants Skill:/i.test(text)) source = 'skill';
@@ -183,6 +200,14 @@ export function parseItem(text: string): ParsedItem {
   const sections = splitSections(text);
   const header = sections[0];
   if (!header) throw new ItemParseError('Clipboard is empty');
+  // "You cannot use this item. Its stats will be ignored" under the rarity:
+  // the name and base are in the next section, which joins the header.
+  const cannotUse = header.findIndex((line) => CANNOT_USE.test(line));
+  if (cannotUse >= 0) {
+    header.splice(cannotUse, 1);
+    const named = header.some((line) => !/^(Item Class|Rarity):/i.test(line));
+    if (!named && sections[1]) header.push(...sections.splice(1, 1)[0]!);
+  }
 
   const item: ParsedItem = {
     raw: text,
@@ -222,7 +247,10 @@ export function parseItem(text: string): ParsedItem {
   // "Exceptional" past it or with an extra augment socket (1.0). The trade
   // site only knows the plain base (2026-12-17: an "Exceptional Spiny
   // Talisman" search failed with "Unknown item base type").
-  if (item.rarity === 'Normal') {
+  // An unidentified rare or unique shows only its base, named the same way
+  // ("Superior Volatile Wand").
+  const baseOnly = item.rarity === 'Normal' || ((item.rarity === 'Rare' || item.rarity === 'Unique') && names.length === 1);
+  if (baseOnly) {
     const prefix = /^(Superior|Exceptional)\s+/.exec(item.baseType);
     if (prefix) {
       item.baseType = item.baseType.slice(prefix[0].length);
@@ -246,8 +274,19 @@ export function parseItem(text: string): ParsedItem {
         item.corrupted = true;
         continue;
       }
-      if (/^Unidentified$/i.test(line)) {
+      if (/^Twice Corrupted$/i.test(line)) {
+        item.corrupted = true;
+        item.twiceCorrupted = true;
+        continue;
+      }
+      if (/^Unmodifiable$/i.test(line)) {
+        item.unmodifiable = true;
+        continue;
+      }
+      const unidentified = UNIDENTIFIED.exec(line);
+      if (unidentified) {
         item.identified = false;
+        if (unidentified[1]) item.unidentifiedTier = Number(unidentified[1]);
         continue;
       }
       if (/^Mirrored$/i.test(line)) {
@@ -292,6 +331,9 @@ export function parseItem(text: string): ParsedItem {
         item.sockets = m[1]!.split(/[\s-]+/).filter(Boolean).length;
       } else if ((m = /^(?:Waystone|Map) Tier:\s*(\d+)/i.exec(line))) {
         item.waystoneTier = Number(m[1]);
+      } else if (!afterItemLevel && (m = /^Area Level:\s*(\d+)/i.exec(line))) {
+        item.areaLevel = Number(m[1]);
+        item.properties['Area Level'] = m[1]!;
       } else if (isGem && (m = /^Level:\s*(\d+)/i.exec(line))) {
         item.gemLevel = Number(m[1]);
       } else if (collectsMods && afterItemLevel) {

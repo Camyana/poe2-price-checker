@@ -200,6 +200,12 @@ export function priceSummary(host: CurrencyHost): { loading: boolean; data?: Mar
   return { loading: view.loading, data: view.data, moves: plan(derive(host, doc, view.data)).moves };
 }
 
+/** Exalted orbs to a divine orb in today's prices (loading them the first time); undefined until they arrive. */
+export function exaltedPerDivine(host: CurrencyHost): number | undefined {
+  if (!view.data && !view.loading) loadMarket(host);
+  return view.data?.exaltedPerDivine;
+}
+
 /** Items listed with the current category and filter text, most valuable first. */
 function shownItems(data: MarketData): MarketItem[] {
   const q = view.query.trim().toLowerCase();
@@ -534,7 +540,8 @@ function tierControl(item: MarketItem, st: CurrencyStatus, d: Derived, host: Cur
   if (!list) return h('span', { class: 'cx-fixed', title: 'This filter has no tier list for these' }, '—');
   const select = h('select', { class: `cx-tier${st.tier ? ` tier-${st.tier}` : st.hidden ? ' tier-hide' : ''}`, title: categoryLabel(list.key) }) as HTMLSelectElement;
   if (!st.tier && !st.hidden) {
-    const label = st.rule ? tierLabel(st.rule) : 'Not in filter';
+    // Not in the list yet, but shown by its own rule (the logbook's class rule): name that rule.
+    const label = st.rule ? tierLabel(st.rule) : st.shownBy ? tierLabel(st.shownBy) : 'Not in filter';
     select.append(h('option', { value: '', selected: true }, label));
   }
   for (const letter of PARENT_TIERS) {

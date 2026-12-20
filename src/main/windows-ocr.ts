@@ -1,5 +1,6 @@
 import { app } from 'electron';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { constants, setPriority } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { OcrLine, OcrWord } from '../core/mods/reveal';
@@ -19,6 +20,9 @@ export class WindowsOcr {
   /** Largest image side Windows OCR accepts (it reports it when it starts). */
   maxDimension = 2600;
 
+  /** @param background below normal priority, so the game always comes first (Map history reads every 2 s) */
+  constructor(private readonly background = false) {}
+
   /** Starts the helper ahead of the first read. */
   warmUp(): Promise<void> {
     return this.start();
@@ -37,6 +41,13 @@ export class WindowsOcr {
         windowsHide: true,
       });
       this.proc = proc;
+      if (this.background && proc.pid) {
+        try {
+          setPriority(proc.pid, constants.priority.PRIORITY_BELOW_NORMAL);
+        } catch {
+          // Not allowed: it runs at normal priority.
+        }
+      }
       let started = false;
       const lines = createInterface({ input: proc.stdout });
       lines.on('line', (line) => {
@@ -72,11 +83,26 @@ export class WindowsOcr {
   }
 
   /** Reads text from a PNG file. Line boxes are in the image's pixels. */
-  async read(pngPath: string): Promise<OcrLine[]> {
+  read(pngPath: string): Promise<OcrLine[]> {
+    return this.ask(pngPath);
+  }
+
+  /**
+   * Takes a screenshot of part of the screen (physical pixels) in the helper and
+   * reads it, scaled to `size` when given. Line boxes are in the scaled image's
+   * pixels. Fails with "blank" when the screenshot comes back black (a game in
+   * exclusive full screen, which GDI can't see).
+   */
+  readScreen(rect: { x: number; y: number; width: number; height: number }, size?: { width: number; height: number }): Promise<OcrLine[]> {
+    const nums = [rect.x, rect.y, rect.width, rect.height, size?.width ?? rect.width, size?.height ?? rect.height].map((n) => Math.round(n));
+    return this.ask(`screen:${nums.join(',')}`);
+  }
+
+  private async ask(request: string): Promise<OcrLine[]> {
     await this.start();
     return new Promise<OcrLine[]>((resolve, reject) => {
       this.queue.push({ resolve, reject });
-      this.proc!.stdin.write(`${pngPath}\n`);
+      this.proc!.stdin.write(`${request}\n`);
     });
   }
 

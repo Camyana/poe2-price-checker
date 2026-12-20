@@ -8,6 +8,8 @@ import { log } from './logger';
  */
 export class HotkeyManager {
   private readonly registered = new Map<string, string>();
+  /** Hotkeys whose last registration failed. */
+  private readonly failed = new Set<string>();
 
   set(name: string, accelerator: string, handler: () => void): boolean {
     this.clear(name);
@@ -15,9 +17,13 @@ export class HotkeyManager {
     try {
       const ok = globalShortcut.register(accelerator, handler);
       if (ok) this.registered.set(name, accelerator);
-      else log.warn(`Hotkey ${accelerator} (${name}) is already taken by another app`);
+      else {
+        this.failed.add(name);
+        log.warn(`Hotkey ${accelerator} (${name}) is already taken by another app`);
+      }
       return ok;
     } catch (err) {
+      this.failed.add(name);
       log.error(`Invalid hotkey "${accelerator}" for ${name}`, err);
       return false;
     }
@@ -27,10 +33,17 @@ export class HotkeyManager {
     const accelerator = this.registered.get(name);
     if (accelerator) globalShortcut.unregister(accelerator);
     this.registered.delete(name);
+    this.failed.delete(name);
   }
 
   clearAll(): void {
     globalShortcut.unregisterAll();
     this.registered.clear();
+    this.failed.clear();
+  }
+
+  /** Whether this hotkey's key could not be registered (another app owns it, or it isn't a valid key). */
+  isTaken(name: string): boolean {
+    return this.failed.has(name);
   }
 }

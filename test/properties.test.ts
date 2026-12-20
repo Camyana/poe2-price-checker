@@ -95,7 +95,7 @@ describe('statDrafts with property filters and attributes', () => {
       id: 'pseudo.pseudo_total_all_attributes',
       enabled: true,
       itemValue: 12,
-      min: 10,
+      min: 11,
     });
     expect(byLabel('Total Attributes')).toMatchObject({ id: 'pseudo.pseudo_total_attributes', enabled: false, itemValue: 54 });
   });

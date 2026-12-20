@@ -47,12 +47,20 @@ export class PriceChecker {
     return { api: this.api, data: this.data, config, league, market: this.market, art: this.art };
   }
 
-  /** `excludeAccount`: leave this seller's listings out (the sale tracker pricing the player's own). */
-  async check(item: ParsedItem, options: { excludeAccount?: string } = {}): Promise<PriceResult> {
+  /** The league picked in the settings; empty for the current challenge league, which context() looks up. */
+  configuredLeague(): string {
+    return this.getConfig().league;
+  }
+
+  /**
+   * `excludeAccount`: leave this seller's listings out (the sale tracker pricing the player's own).
+   * `findClosest`: when nothing matches, show the closest listings (closest.ts).
+   */
+  async check(item: ParsedItem, options: { excludeAccount?: string; findClosest?: boolean } = {}): Promise<PriceResult> {
     // Checking the same item again within a minute reuses the last answer:
     // the trade site takes a second or more per request. Searching from the
     // overlay (rerun) always asks again.
-    const ctx: PricingContext = { ...(await this.context()), reuseMs: RECENT_MS };
+    const ctx: PricingContext = { ...(await this.context()), reuseMs: RECENT_MS, findClosest: options.findClosest };
     for (const provider of this.providers) {
       if (await provider.canHandle(item, ctx)) {
         const draft = await provider.createDraft(item, ctx);

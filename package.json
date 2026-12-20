@@ -16,13 +16,14 @@
     "exchange": "npm run build && node scripts/electron-dev.mjs . --currency-exchange",
     "dashboard": "npm run build && node scripts/electron-dev.mjs . --dashboard",
     "mod-data": "node scripts/build-mod-data.mjs",
+    "stat-sweep": "node scripts/stat-sweep.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "voice-pack": "node scripts/voice-pack.mjs",
     "voices": "node scripts/voices.mjs",
-    "dist:win": "npm run build && node scripts/voice-pack.mjs && node scripts/voices.mjs && electron-builder --win nsis",
-    "dist:portable": "npm run build && node scripts/voices.mjs && electron-builder --win portable",
+    "dist:win": "npm run build && node scripts/voice-pack.mjs && node scripts/voices.mjs && node scripts/ffmpeg.mjs && electron-builder --win nsis",
+    "dist:portable": "npm run build && node scripts/voices.mjs && node scripts/ffmpeg.mjs && electron-builder --win portable",
     "release": "node scripts/release.mjs",
     "install-shortcut": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-shortcut.ps1",
     "uninstall-shortcut": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-shortcut.ps1 -Remove",
@@ -86,12 +87,20 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "build/ffmpeg",
+        "to": "ffmpeg",
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "asarUnpack": [
       "assets/ocr.ps1",
       "assets/foreground.ps1",
-      "assets/focus-game.ps1"
+      "assets/focus-game.ps1",
+      "assets/game-audio.ps1"
     ],
     "npmRebuild": false
   },

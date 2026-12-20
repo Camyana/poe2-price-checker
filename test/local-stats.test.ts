@@ -8,6 +8,18 @@ import { fixture, fixtureJson } from './helpers';
 
 const live = new StatIndex(fixtureJson<{ result: TradeStatGroup[] }>('live-stats.json').result);
 
+// The live list (2026-12-18, and the 1.0 snapshot in live-stats.json) has
+// two explicit stats worded "#% increased Critical Hit Chance": the global
+// one, then the weapon's own.
+const withWeaponCrit = live;
+// The list before 1.0 had only the global one.
+const withoutWeaponCrit = new StatIndex(
+  fixtureJson<{ result: TradeStatGroup[] }>('live-stats.json').result.map((g) => ({
+    ...g,
+    entries: g.entries.filter((e) => !e.id.endsWith('.stat_2375316951')),
+  })),
+);
+
 describe('local stats', () => {
   it("treats a weapon's accuracy and attack speed as its own", () => {
     expect(isLocalLine('Trap Tools', '+126 to Accuracy Rating')).toBe(true);
@@ -16,6 +28,17 @@ describe('local stats', () => {
     // On armour these are the character's.
     expect(isLocalLine('Helmets', '+327 to Accuracy Rating')).toBe(false);
     expect(isLocalLine('Gloves', '12% increased Attack Speed')).toBe(false);
+  });
+
+  it("treats an attack weapon's increased crit chance as its own", () => {
+    expect(isLocalLine('One Hand Maces', '40% increased Critical Hit Chance')).toBe(true);
+    expect(isLocalLine('Quarterstaves', '30% increased Critical Hit Chance')).toBe(true);
+    expect(isLocalLine('Bows', '10% reduced Critical Hit Chance')).toBe(true);
+    // No attack crit of their own, and not on other slots.
+    expect(isLocalLine('Wands', '40% increased Critical Hit Chance')).toBe(false);
+    expect(isLocalLine('Staves', '40% increased Critical Hit Chance')).toBe(false);
+    expect(isLocalLine('Rings', '20% increased Critical Hit Chance')).toBe(false);
+    expect(isLocalLine('Jewels', '12% increased Critical Hit Chance')).toBe(false);
   });
 
   it("treats armour's defences and a shield's block as its own, not jewellery's", () => {
@@ -59,6 +82,33 @@ describe('local stats', () => {
     const item = parseItem(fixture('items/rare-trap-tool.txt').replace('+120 to maximum Mana', '+126 to Accuracy Rating'));
     const stats = statDrafts(item, live, { minPercent: 95, enableByDefault: true, preferPseudo: true });
     expect(stats.find((s) => s.label === '+126 to Accuracy Rating')?.id).toBe('explicit.stat_691932474');
+  });
+
+  it('matches a same-worded local stat by id, and keeps the global one for everything else', () => {
+    const crit = parseModLine('40% increased Critical Hit Chance');
+    expect(withWeaponCrit.match(crit)?.id).toBe('explicit.stat_587431675');
+    expect(withWeaponCrit.match(crit, { local: true })).toMatchObject({ id: 'explicit.stat_2375316951', value: 40 });
+    expect(withWeaponCrit.match(parseModLine('10% reduced Critical Hit Chance'), { local: true })).toMatchObject({
+      id: 'explicit.stat_2375316951',
+      value: -10,
+      negated: true,
+    });
+    // Listed first or second, the shared words still mean the global stat.
+    const groups = structuredClone(fixtureJson<{ result: TradeStatGroup[] }>('live-stats.json').result);
+    groups.find((g) => g.id === 'explicit')!.entries.unshift({ id: 'explicit.stat_2375316951', text: '#% increased Critical Hit Chance', type: 'explicit' });
+    expect(new StatIndex(groups).match(crit)?.id).toBe('explicit.stat_587431675');
+    // A list without the local stat: the global one, as before.
+    expect(withoutWeaponCrit.match(crit, { local: true })?.id).toBe('explicit.stat_587431675');
+  });
+
+  // A real copy (2026-12-18) found nothing: its crit line searched as the
+  // global stat. Ticking it off on the site brought the listings back.
+  it("searches a Nebuloch's crit chance as the weapon's own stat", () => {
+    const item = parseItem(fixture('items/unique-mace-nebuloch.txt'));
+    expect(item.itemClass).toBe('One Hand Maces');
+    const stats = statDrafts(item, withWeaponCrit, { minPercent: 95, enableByDefault: true, preferPseudo: true });
+    expect(stats.find((s) => s.label === '40% increased Critical Hit Chance')?.id).toBe('explicit.stat_2375316951');
+    expect(stats.find((s) => s.label === 'Adds 27 to 55 Chaos damage')?.id).toBe('explicit.stat_2223678961');
   });
 
   it('keeps a helmet\'s accuracy global', () => {

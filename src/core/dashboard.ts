@@ -7,50 +7,55 @@ import type { AppConfig } from './config';
 import { keyLabel } from './hotkey-menu';
 
 export type FeatureId =
-  | 'priceCheck'
   | 'currencyExchange'
   | 'filterDesigner'
   | 'moneyGuides'
   | 'sales'
-  | 'guide'
-  | 'screenCheck'
-  | 'appearance';
+  | 'appearance'
+  | 'maps'
+  | 'keybinds'
+  | 'general';
 
 /** The apps that open as pages inside the main window (the dashboard's window). */
 export type PageId = Extract<FeatureId, 'currencyExchange' | 'filterDesigner' | 'moneyGuides' | 'sales' | 'appearance'>;
 
-/** 'overlay': shows over the game. 'app': opens in the main window. */
-export type FeatureGroup = 'overlay' | 'app';
+/** Pages the dashboard draws itself, in place of the session stats (the Map history and the settings pages). */
+export type ViewId = Extract<FeatureId, 'maps' | 'keybinds' | 'general'>;
+
+export const VIEW_IDS: readonly ViewId[] = ['maps', 'keybinds', 'general'];
+
+export function isViewId(value: unknown): value is ViewId {
+  return VIEW_IDS.includes(value as ViewId);
+}
+
+/** 'app': opens in the main window. 'settings': keys and settings. */
+export type FeatureGroup = 'app' | 'settings';
 
 /** The rail's sections, in order, with their headings. */
-export const FEATURE_GROUPS: { id: FeatureGroup; name: string; note: string }[] = [
-  { id: 'overlay', name: 'Overlays', note: 'Over the game' },
-  { id: 'app', name: 'Apps', note: 'In this window' },
+export const FEATURE_GROUPS: { id: FeatureGroup; name: string }[] = [
+  { id: 'app', name: 'Apps' },
+  { id: 'settings', name: 'Settings' },
 ];
 
 export interface FeatureTile {
   id: FeatureId;
   group: FeatureGroup;
   name: string;
+  /** What it is for, in a few words: the tile's tooltip. */
   blurb: string;
   /**
    * The game art the tile shows: a Currency Exchange item id ("divine"),
    * drawn from the trade site's item list, or "atlas:" and an Atlas passive
-   * tree painting ("atlas:KiracNotable4").
+   * tree painting ("atlas:KiracNotable4"). '' draws the tile's line icon.
    */
   art: string;
   /** Hotkey as the player reads it ("Ctrl+D"); empty when it has none. */
   key: string;
-  /** 'open': the tile opens it. 'key': it works over the game with its key, so the tile says how. */
-  kind: 'open' | 'key';
-  /** Shown on the tile, e.g. whether the campaign guide is on screen. */
-  state?: string;
   /** No launcher for it in this build: the tile is greyed. */
   unavailable?: boolean;
 }
 
 interface TileOptions {
-  guideVisible: boolean;
   /** Features the dashboard can open. */
   launchable: ReadonlySet<FeatureId>;
 }
@@ -82,51 +87,20 @@ export function atlasArt(tiles: readonly FeatureTile[]): Record<string, string> 
 
 /** Every trade-site item art the dashboard draws: the tiles' and the waystones. */
 export function dashboardArtIds(tiles: readonly FeatureTile[]): string[] {
-  const ids = new Set(tiles.map((t) => t.art).filter((art) => !art.startsWith(ATLAS_ART)));
+  const ids = new Set(tiles.map((t) => t.art).filter((art) => art && !art.startsWith(ATLAS_ART)));
   for (let tier = 1; tier <= 16; tier++) ids.add(`waystone-${tier}`);
   return [...ids];
 }
 
-const first = (...keys: string[]) => keyLabel(keys.find(Boolean) ?? '');
-
 export function featureTiles(hotkeys: AppConfig['hotkeys'], opts: TileOptions): FeatureTile[] {
   const tiles: FeatureTile[] = [
-    {
-      id: 'priceCheck',
-      group: 'overlay',
-      art: 'wisdom',
-      name: 'Price check',
-      blurb: 'Hover an item in game, press the key.',
-      key: first(hotkeys.priceCheck),
-      kind: 'key',
-    },
-    {
-      id: 'screenCheck',
-      group: 'overlay',
-      art: 'expedition-logbook',
-      name: 'Screen check',
-      blurb: 'Prices on reward lists, reveal tiers.',
-      key: first(hotkeys.screenCheck, hotkeys.revealCheck),
-      kind: 'key',
-    },
-    {
-      id: 'guide',
-      group: 'overlay',
-      art: 'atlas:KiracNotable4',
-      name: 'Campaign guide',
-      blurb: 'Zone by zone steps by the minimap.',
-      key: first(hotkeys.guideToggle),
-      kind: 'open',
-      state: opts.guideVisible ? 'On screen' : 'Hidden',
-    },
     {
       id: 'currencyExchange',
       group: 'app',
       art: 'divine',
       name: 'Currency exchange',
       blurb: 'What any currency is worth right now.',
-      key: first(hotkeys.currencyExchange),
-      kind: 'open',
+      key: keyLabel(hotkeys.currencyExchange),
     },
     {
       id: 'filterDesigner',
@@ -134,8 +108,7 @@ export function featureTiles(hotkeys: AppConfig['hotkeys'], opts: TileOptions): 
       art: 'atlas:StrongboxNotable1',
       name: 'Loot filter designer',
       blurb: 'Tiers, colours and sounds for drops.',
-      key: first(hotkeys.filterDesigner),
-      kind: 'open',
+      key: keyLabel(hotkeys.filterDesigner),
     },
     {
       id: 'moneyGuides',
@@ -143,8 +116,7 @@ export function featureTiles(hotkeys: AppConfig['hotkeys'], opts: TileOptions): 
       art: 'atlas:BossMapDrops',
       name: 'Money making guides',
       blurb: 'Farming strategies with live prices.',
-      key: first(hotkeys.moneyGuides),
-      kind: 'open',
+      key: keyLabel(hotkeys.moneyGuides),
     },
     {
       id: 'sales',
@@ -153,18 +125,41 @@ export function featureTiles(hotkeys: AppConfig['hotkeys'], opts: TileOptions): 
       name: 'My sales',
       blurb: 'Your trade listings, priced now.',
       key: '',
-      kind: 'open',
+    },
+    {
+      id: 'maps',
+      group: 'app',
+      // The Atlas tree's item quantity and rarity painting ("Divine Power"): a map's drops.
+      art: 'atlas:ItemQuantityandRarity',
+      name: 'Map history',
+      blurb: 'Every map, its valuable drops and clips of them.',
+      key: '',
+    },
+    {
+      id: 'keybinds',
+      group: 'settings',
+      art: '',
+      name: 'Keybinds',
+      blurb: 'Every hotkey, and changing them.',
+      key: '',
     },
     {
       id: 'appearance',
-      group: 'app',
-      art: 'bauble',
+      group: 'settings',
+      art: '',
       name: 'Overlay appearance',
       blurb: 'Theme, font and text size.',
       key: '',
-      kind: 'open',
+    },
+    {
+      id: 'general',
+      group: 'settings',
+      art: '',
+      name: 'General',
+      blurb: 'Game log, account and settings file.',
+      key: '',
     },
   ];
-  for (const t of tiles) if (t.kind === 'open' && !opts.launchable.has(t.id)) t.unavailable = true;
+  for (const t of tiles) if (!isViewId(t.id) && !opts.launchable.has(t.id)) t.unavailable = true;
   return tiles;
 }

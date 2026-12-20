@@ -2,6 +2,8 @@ import { app, BrowserWindow, desktopCapturer, screen, type Display } from 'elect
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { findRumourPanel, type RumourPanel } from '../core/expedition/rumours';
+import { windowOverGame } from '../core/game-focus';
 import { bundledModDatabase } from '../core/mods/load';
 import { groupRevealOptions, matchRevealOptions, splitLinesByRects, type OcrLine, type OcrWord } from '../core/mods/reveal';
 import {
@@ -31,6 +33,12 @@ const FULL = { left: 0, top: 0, right: 1, bottom: 1 };
 /** Small game text OCRs better a bit larger. */
 const MIN_SCAN_HEIGHT = 1100;
 const AUTO_HIDE_MS = 60_000;
+/**
+ * Island Rumours show while the pointer is on an Uncharted Waters node: once
+ * it moves this far (a share of the display's height) the game's panel is
+ * gone, and so are the tags.
+ */
+const RUMOUR_POINTER_REACH = 0.05;
 /** Room the in-progress pill needs (CSS px), to keep it on the display. */
 const BUSY_PILL = { width: 220, height: 40 };
 
@@ -39,7 +47,10 @@ type Rect = { x: number; y: number; width: number; height: number };
 
 /** One OCR read of a screen check, as saved in screen-check-last.json. */
 interface ReadRecord {
-  /** 'full': the whole display; 'list': a reward list read again, larger; 'well of souls': the middle. */
+  /**
+   * 'full': the whole display, where a reward list or Island Rumours are found;
+   * 'list': a reward list read again, larger; 'well of souls': the middle.
+   */
   read: 'full' | 'list' | 'well of souls';
   /** Fractions of the display. */
   area: Area;
@@ -64,8 +75,10 @@ interface CheckRecord {
   /** The app's own windows over the game when the screen was captured. */
   appWindows: { title: string; bounds: Rect }[];
   reads: ReadRecord[];
-  /** What was shown: reward prices, Well of Souls badges, or a message. */
-  shown?: 'rewards' | 'well of souls' | 'message';
+  /** What was shown: reward prices, Well of Souls badges, Island Rumours, or a message. */
+  shown?: 'rewards' | 'well of souls' | 'rumours' | 'message';
+  /** Island Rumours: each row as read, and the rumour it was matched to. */
+  rumours?: { text: string; rumour?: string; guessed?: boolean; maybe?: string[] }[];
   message?: string;
   /** Where the price tags start (screen DIPs), for a reward list. */
   columnX?: number;
@@ -77,9 +90,10 @@ interface CheckRecord {
  * Tier badges for the Well of Souls reveal screen. The three options there
  * can't be copied, so a hotkey grabs the screen, reads it with Windows OCR,
  * matches each option to its mod and tier, and draws a badge to the right of
- * each option in a click-through overlay. Press the hotkey again (or Esc) to
- * hide it. Like the other overlays it steps aside while another app is in
- * front.
+ * each option in a click-through overlay. The same hotkey prices a reward
+ * list (Runes of Aldur...) and says what each Island Rumour on an Uncharted
+ * Waters panel leads to. Press the hotkey again (or Esc) to hide it. Like
+ * the other overlays it steps aside while another app is in front.
  */
 export class RevealOverlay {
   private win: BrowserWindow | null = null;
@@ -96,6 +110,8 @@ export class RevealOverlay {
   private readonly tradePrices = new RewardTradePrices();
   /** The reward list on screen while its gem rows are still being priced; `stopped` once it's closed. */
   private rewardRun: { stopped: boolean } | null = null;
+  /** Hides Island Rumour tags when the pointer leaves the node (see RUMOUR_POINTER_REACH). */
+  private pointerWatch: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly hotkeyLabel: () => string,
@@ -104,6 +120,8 @@ export class RevealOverlay {
     private readonly onVisibilityChange: (visible: boolean) => void,
     /** Pricing context (trade data + Currency Exchange prices), for reward lists. */
     private readonly pricing?: () => Promise<PricingContext>,
+    /** Whether the game is the window in front; undefined when the foreground isn't followed. */
+    private readonly gameInFront: () => boolean | undefined = () => undefined,
   ) {}
 
   get visible(): boolean {
@@ -156,6 +174,20 @@ export class RevealOverlay {
       await this.showBusy(display, cursor);
       // First the whole screen: a reward list (Runes of Aldur...) can be anywhere.
       const full = await read('full', FULL);
+      // An Uncharted Waters panel on the Atlas. Read at full size only: a
+      // closer read of its handwriting came out worse (Dec 20 2026).
+      const rumours = findRumourPanel(full.lines);
+      if (rumours) {
+        record.shown = 'rumours';
+        record.rumours = rumours.rows.map((r) => ({
+          text: r.text,
+          rumour: r.rumour?.text,
+          ...(r.guessed ? { guessed: true } : {}),
+          ...(r.maybe ? { maybe: r.maybe.map((m) => m.text) } : {}),
+        }));
+        await this.showRumourPanel(rumours, display, cursor);
+        return;
+      }
       let found = await this.findList(full.lines);
       if (found) full.list = found.list;
       if (found && isList(found.list)) {
@@ -200,14 +232,60 @@ export class RevealOverlay {
   }
 
   /**
+   * Shows what each Island Rumour on an Uncharted Waters panel leads to.
+   * Returns false when the lines hold no such panel. Test hook too (lines in
+   * screen DIPs).
+   */
+  async showRumours(lines: OcrLine[], display: Display = screen.getPrimaryDisplay()): Promise<boolean> {
+    const panel = findRumourPanel(lines);
+    if (!panel) return false;
+    await this.showRumourPanel(panel, display);
+    return true;
+  }
+
+  /** `pointer`: where the pointer was when the screen was read; moving it away hides the tags. */
+  private async showRumourPanel(panel: RumourPanel, display: Display, pointer?: Electron.Point): Promise<void> {
+    const { x: ox, y: oy } = display.bounds;
+    await this.show(display, {
+      status: 'rumours',
+      rows: panel.rows.map((r) => ({ ...r, box: { ...r.box, x: r.box.x - ox, y: r.box.y - oy } })),
+      left: panel.left - ox,
+      right: panel.right - ox,
+      hotkey: this.hotkeyLabel(),
+    });
+    if (pointer && this.win && overlayGate.isOpen(this.win)) this.watchPointer(pointer, display);
+  }
+
+  /**
+   * The game's rumour panel is a hover tooltip: when the pointer moves off
+   * the node it closes, and the tags beside it would point at nothing.
+   */
+  private watchPointer(from: Electron.Point, display: Display): void {
+    this.stopPointerWatch();
+    const reach = display.bounds.height * RUMOUR_POINTER_REACH;
+    this.pointerWatch = setInterval(() => {
+      const at = screen.getCursorScreenPoint();
+      if (Math.hypot(at.x - from.x, at.y - from.y) > reach) this.hide();
+    }, 150);
+  }
+
+  private stopPointerWatch(): void {
+    if (this.pointerWatch) clearInterval(this.pointerWatch);
+    this.pointerWatch = null;
+  }
+
+  /**
    * The app's own windows that sit over the game: the always-on-top overlays
    * (price overlay, campaign guide, tier checker), and any other window only
-   * while it is in front. A window behind the game isn't in the screenshot,
-   * and leaving out the text where it sits would leave out the game's own.
+   * while it is in front (see windowOverGame). A window behind the game isn't
+   * in the screenshot, and leaving out the text where it sits would leave out
+   * the game's own: a one-row list behind the dashboard was lost that way.
    */
   private windowsOverGame(): { title: string; bounds: Rect }[] {
+    const gameInFront = this.gameInFront();
     return BrowserWindow.getAllWindows()
-      .filter((w) => w !== this.win && !w.isDestroyed() && w.isVisible() && !w.isMinimized() && (w.isAlwaysOnTop() || w.isFocused()))
+      .filter((w) => w !== this.win && !w.isDestroyed() && w.isVisible() && !w.isMinimized())
+      .filter((w) => windowOverGame({ alwaysOnTop: w.isAlwaysOnTop(), focused: w.isFocused() }, gameInFront))
       .map((w) => ({ title: w.getTitle(), bounds: w.getBounds() }));
   }
 
@@ -305,7 +383,10 @@ export class RevealOverlay {
     // badge beside each line of it would only get in the way.
     const known = result?.options.filter((o) => o.status !== 'unknown') ?? [];
     if (!result || !known.length) {
-      await this.showMessage(display, 'No reveal options found. Open the Well of Souls reveal or a reward list, then press the hotkey.');
+      await this.showMessage(
+        display,
+        'No reveal options found. Open the Well of Souls reveal or a reward list, or hover an Uncharted Waters node on the Atlas, then press the hotkey.',
+      );
       return 'message';
     }
     // Badges are drawn in window coordinates.
@@ -318,6 +399,7 @@ export class RevealOverlay {
   hide(): void {
     if (this.busy) this.cancelled = true;
     this.stopRewardRun();
+    this.stopPointerWatch();
     if (this.hideTimer) clearTimeout(this.hideTimer);
     this.hideTimer = null;
     // Also closes badges waiting for the game to come back to the front.
@@ -329,6 +411,7 @@ export class RevealOverlay {
   }
 
   destroy(): void {
+    this.stopPointerWatch();
     this.ocr.stop();
     this.win?.destroy();
     this.win = null;
@@ -418,6 +501,8 @@ export class RevealOverlay {
   private async show(display: Display, state: RevealState, hideAfter = AUTO_HIDE_MS): Promise<void> {
     // The check this belongs to was cancelled: the overlay stays closed.
     if (this.busy && this.cancelled) return;
+    // Whatever replaces Island Rumour tags no longer follows the pointer.
+    this.stopPointerWatch();
     this.lastState = state;
     const win = this.ensure();
     win.setBounds(display.bounds);
@@ -467,9 +552,12 @@ function known(rows: RewardRow[]): number {
   return rows.filter(isKnownRow).length;
 }
 
-/** Two known rows make a reward list worth showing. */
+/**
+ * findRewardList only returns rows when it found a list (two rows lined up,
+ * or one row that can only be a reward row); one known row is enough to show.
+ */
 function isList(list: RewardList): boolean {
-  return known(list.rows) >= 2;
+  return known(list.rows) >= 1;
 }
 
 /**
@@ -491,7 +579,8 @@ async function saveCheck(shot: Electron.NativeImage, record: CheckRecord): Promi
 /**
  * The part of the screen around a reward list, as fractions of the display:
  * rows are right-aligned, so longer rows reach further left, and the list may
- * run a couple of rows past the ones found.
+ * run a couple of rows past the ones found. Above, it reaches far enough to
+ * take in the list's heading even when the first read missed the top row.
  */
 function listArea(rows: RewardRow[], display: Display): Area {
   const b = display.bounds;
@@ -504,15 +593,15 @@ function listArea(rows: RewardRow[], display: Display): Area {
   return {
     left: clamp((Math.min(left, right - b.width * 0.35) - b.x) / b.width),
     right: clamp((right + height * 2 - b.x) / b.width),
-    top: clamp((top - height * 8 - b.y) / b.height),
+    top: clamp((top - height * 10 - b.y) / b.height),
     bottom: clamp((bottom + height * 8 - b.y) / b.height),
   };
 }
 
 let ocrFileCount = 0;
 
-/** Removes old OCR screenshots, skipping any Windows still has open. */
-function sweepOcrFiles(dir: string): void {
+/** Removes old OCR screenshots, skipping any Windows still has open. The Map history's drop reader uses it too. */
+export function sweepOcrFiles(dir: string): void {
   try {
     for (const name of readdirSync(dir)) {
       try {

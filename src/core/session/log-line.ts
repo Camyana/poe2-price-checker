@@ -83,13 +83,15 @@ export type ZoneKind = 'map' | 'hideout' | 'town' | 'campaign' | 'other';
  * What sort of place an area id is. Ids are the game's internal names
  * (Dec 18 2026, from a real 1.0 log): "MapSavannah" for maps,
  * "HideoutCanal", "G1_town" to "G6_town" for towns, "G4_2_1", "P2_1" or
- * "C_G2_9_2_" for campaign zones. Abyss, Sanctum, Incursion and league boss
+ * "C_G2_9_2_" for campaign zones. An Expedition logbook is a map too
+ * ("ExpeditionLogBook_Tropical", Dec 20 2026; its bosses' arenas inside it are
+ * "ExpeditionSubArea_MedvedBoss"). Abyss, Sanctum, Incursion and league boss
  * areas are "other".
  */
 export function zoneKind(areaId: string): ZoneKind {
   if (/^hideout/i.test(areaId)) return 'hideout';
   if (/town$/i.test(areaId)) return 'town';
-  if (/^map/i.test(areaId)) return 'map';
+  if (/^(map|expeditionlogbook_)/i.test(areaId)) return 'map';
   if (/^(c_)?[gp]\d+_/i.test(areaId)) return 'campaign';
   return 'other';
 }

@@ -11,10 +11,23 @@ import { fixture, fixtureJson } from './helpers';
 describe('filter bounds', () => {
   it('starts 5% under by default and exact with the switch off', () => {
     expect(DEFAULT_CONFIG.pricing.statMinPercent).toBe(95);
-    expect(statBounds(62, 95)).toEqual({ min: 58 });
+    // 95% of 62 is 58.9: whole numbers from 59 up are that far.
+    expect(statBounds(62, 95)).toEqual({ min: 59 });
     expect(statBounds(62, 100)).toEqual({ min: 62 });
     expect(statBounds(13.5, 95)).toEqual({ min: 12.8 });
-    expect(statBounds(-10, 95)).toEqual({ max: -9 });
+    expect(statBounds(-10, 95)).toEqual({ max: -10 });
+    expect(statBounds(-30, 95)).toEqual({ max: -29 });
+  });
+
+  it('keeps small whole numbers: +3 skill levels is not searched as 2 or more', () => {
+    expect(statBounds(3, 95)).toEqual({ min: 3 });
+    expect(statBounds(1, 95)).toEqual({ min: 1 });
+    expect(statBounds(19, 95)).toEqual({ min: 19 });
+    expect(statBounds(20, 95)).toEqual({ min: 19 });
+    expect(statBounds(21, 95)).toEqual({ min: 20 });
+    expect(statBounds(60, 95)).toEqual({ min: 57 });
+    expect(statBounds(3, 90)).toEqual({ min: 3 });
+    expect(statBounds(10, 90)).toEqual({ min: 9 });
     expect(propertyMin(340, 95)).toBe(323);
     expect(propertyMin(340, 100)).toBe(340);
     expect(propertyMin(1.65, 95)).toBe(1.56);
@@ -64,7 +77,7 @@ describe('exact mins setting', () => {
     expect(under).toMatchObject({ minPercent: 95, exactMins: false });
     expect(exact).toMatchObject({ minPercent: 95, exactMins: true });
     const life = (d: typeof under) => d.stats.find((s) => s.label === 'Total maximum Life')!;
-    expect(life(under).min).toBe(107);
+    expect(life(under).min).toBe(108);
     expect(life(exact).min).toBe(113);
     for (const p of exact.properties ?? []) expect(p.min).toBe(p.itemValue);
   });

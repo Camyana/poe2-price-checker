@@ -1,0 +1,563 @@
+[
+ {
+  "realm": "poe2",
+  "verified": true,
+  "w": 1,
+  "h": 1,
+  "icon": "https://web.poecdn.com/gen/image/WzI4LDE0LHsiZiI6IjJESXRlbXMvTWFwcy9FbmRnYW1lTWFwcy9FbmRnYW1lTWFwMTUiLCJ3IjoxLCJoIjoxLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/17149586aa/EndgameMap15.png",
+  "iconTierText": "XV",
+  "league": "Conquerors of Wraeclast",
+  "id": "63fd26f3d09e957f3c5d03311b6c0de7a47a5288d052b201f7eb0550641e9b6f",
+  "name": "Destiny Edge",
+  "typeLine": "Waystone (Tier 15)",
+  "baseType": "Waystone (Tier 15)",
+  "rarity": "Rare",
+  "ilvl": 81,
+  "identified": true,
+  "note": "~b/o 1 chaos",
+  "corrupted": true,
+  "properties": [
+   {
+    "name": "Monster Level",
+    "values": [
+     [
+      "79",
+      0
+     ]
+    ],
+    "displayMode": 0,
+    "type": 30
+   },
+   {
+    "name": "[LimitedRespawn|Revives Available]",
+    "values": [
+     [
+      "0",
+      1
+     ]
+    ],
+    "displayMode": 0,
+    "type": 98
+   },
+   {
+    "name": "[ItemRarity|Item Rarity]",
+    "values": [
+     [
+      "+25%",
+      1
+     ]
+    ],
+    "displayMode": 0,
+    "type": 3
+   },
+   {
+    "name": "[Pack|Pack Size]",
+    "values": [
+     [
+      "+25%",
+      1
+     ]
+    ],
+    "displayMode": 0,
+    "type": 4
+   },
+   {
+    "name": "[MonsterRarity|Monster Rarity]",
+    "values": [
+     [
+      "+23%",
+      1
+     ]
+    ],
+    "displayMode": 0,
+    "type": 103
+   },
+   {
+    "name": "[MonsterEffectiveness|Monster Effectiveness]",
+    "values": [
+     [
+      "+16%",
+      1
+     ]
+    ],
+    "displayMode": 0,
+    "type": 102
+   },
+   {
+    "name": "Waystone Drop Chance",
+    "values": [
+     [
+      "+115%",
+      1
+     ]
+    ],
+    "displayMode": 0,
+    "type": 66
+   }
+  ],
+  "explicitMods": [
+   {
+    "description": "Area has patches of [ChilledGround|Chilled Ground]",
+    "domain": "explicit",
+    "hash": "stat.explicit.stat_349586058",
+    "mods": [
+     {
+      "name": "of Sleet",
+      "tier": "S1",
+      "magnitudes": [
+       {
+        "min": "30",
+        "max": "30"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "20% more Monster Life",
+    "domain": "explicit",
+    "hash": "stat.explicit.stat_95249895",
+    "mods": [
+     {
+      "name": "Tough",
+      "tier": "P1",
+      "magnitudes": [
+       {
+        "min": "20",
+        "max": "25"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "Monsters have 219% increased [Critical|Critical Hit] Chance",
+    "domain": "explicit",
+    "hash": "stat.explicit.stat_2753083623",
+    "mods": [
+     {
+      "name": "Destructive",
+      "tier": "P1",
+      "magnitudes": [
+       {
+        "min": "200",
+        "max": "240"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "Monsters have +21% [CriticalDamageBonus|Critical Damage Bonus]",
+    "domain": "explicit",
+    "hash": "stat.explicit.stat_57326096",
+    "mods": [
+     {
+      "name": "Destructive",
+      "tier": "P1",
+      "magnitudes": [
+       {
+        "min": "21",
+        "max": "25"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "Monsters deal 17% of Damage as Extra Fire",
+    "domain": "explicit",
+    "hash": "stat.explicit.stat_92381065",
+    "mods": [
+     {
+      "name": "Infernal",
+      "tier": "P1",
+      "magnitudes": [
+       {
+        "min": "15",
+        "max": "19"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "Monsters have 14% increased [Attack], Cast and Movement Speed",
+    "domain": "explicit",
+    "hash": "stat.explicit.stat_3909654181",
+    "mods": [
+     {
+      "name": "Fleeting",
+      "tier": "P1",
+      "magnitudes": [
+       {
+        "min": "10",
+        "max": "15"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "Monsters gain 15% of maximum Life as Extra maximum [EnergyShield|Energy Shield]",
+    "domain": "explicit",
+    "hash": "stat.explicit.stat_2887760183",
+    "mods": [
+     {
+      "name": "of Buffering",
+      "tier": "S1",
+      "magnitudes": [
+       {
+        "min": "12",
+        "max": "25"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "Players gain 35% reduced [Flask] Charges",
+    "domain": "explicit",
+    "hash": "stat.explicit.stat_2549889921",
+    "mods": [
+     {
+      "name": "of Drought",
+      "tier": "S1",
+      "magnitudes": [
+       {
+        "min": "35",
+        "max": "30"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "descrText": "Can be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.",
+  "frameType": 2,
+  "frameTypeId": "Rare",
+  "extended": {
+   "hashes": {
+    "explicit": [
+     [
+      "explicit.stat_349586058",
+      [
+       3
+      ]
+     ],
+     [
+      "explicit.stat_95249895",
+      [
+       0
+      ]
+     ],
+     [
+      "explicit.stat_2753083623",
+      [
+       5
+      ]
+     ],
+     [
+      "explicit.stat_57326096",
+      [
+       5
+      ]
+     ],
+     [
+      "explicit.stat_92381065",
+      [
+       6
+      ]
+     ],
+     [
+      "explicit.stat_3909654181",
+      [
+       1
+      ]
+     ],
+     [
+      "explicit.stat_2887760183",
+      [
+       4
+      ]
+     ],
+     [
+      "explicit.stat_2549889921",
+      [
+       2
+      ]
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "realm": "poe2",
+  "verified": true,
+  "w": 1,
+  "h": 1,
+  "icon": "https://web.poecdn.com/gen/image/WzI4LDE0LHsiZiI6IjJESXRlbXMvTWFwcy9FbmRnYW1lTWFwcy9FbmRnYW1lTWFwMTUiLCJ3IjoxLCJoIjoxLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/17149586aa/EndgameMap15.png",
+  "iconTierText": "XV",
+  "league": "Conquerors of Wraeclast",
+  "id": "addebfc3329140ddde96b1a74c1d60a680b9ed7d5283426a69b9e145997563cc",
+  "name": "Cursed Trajectory",
+  "typeLine": "Waystone (Tier 15)",
+  "baseType": "Waystone (Tier 15)",
+  "rarity": "Rare",
+  "ilvl": 81,
+  "identified": true,
+  "note": "~b/o 1 chaos",
+  "corrupted": true,
+  "properties": [
+   {
+    "name": "Monster Level",
+    "values": [
+     [
+      "79",
+      0
+     ]
+    ],
+    "displayMode": 0,
+    "type": 30
+   },
+   {
+    "name": "[LimitedRespawn|Revives Available]",
+    "values": [
+     [
+      "0",
+      1
+     ]
+    ],
+    "displayMode": 0,
+    "type": 98
+   },
+   {
+    "name": "[ItemRarity|Item Rarity]",
+    "values": [
+     [
+      "+28%",
+      1
+     ]
+    ],
+    "displayMode": 0,
+    "type": 3
+   },
+   {
+    "name": "[Pack|Pack Size]",
+    "values": [
+     [
+      "+24%",
+      1
+     ]
+    ],
+    "displayMode": 0,
+    "type": 4
+   },
+   {
+    "name": "[MonsterRarity|Monster Rarity]",
+    "values": [
+     [
+      "+25%",
+      1
+     ]
+    ],
+    "displayMode": 0,
+    "type": 103
+   },
+   {
+    "name": "[MonsterEffectiveness|Monster Effectiveness]",
+    "values": [
+     [
+      "+15%",
+      1
+     ]
+    ],
+    "displayMode": 0,
+    "type": 102
+   },
+   {
+    "name": "Waystone Drop Chance",
+    "values": [
+     [
+      "+115%",
+      1
+     ]
+    ],
+    "displayMode": 0,
+    "type": 66
+   }
+  ],
+  "explicitMods": [
+   {
+    "description": "Area has patches of [IgnitedGround|Ignited Ground]",
+    "domain": "explicit",
+    "hash": "stat.explicit.stat_133340941",
+    "mods": [
+     {
+      "name": "of Flames",
+      "tier": "S1",
+      "magnitudes": [
+       {
+        "min": "6000",
+        "max": "6000"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "-8% maximum Player Resistances",
+    "domain": "explicit",
+    "hash": "stat.explicit.stat_3376488707",
+    "mods": [
+     {
+      "name": "of Exposure",
+      "tier": "S1",
+      "magnitudes": [
+       {
+        "min": "-8",
+        "max": "-6"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "18% increased Monster Damage",
+    "domain": "explicit",
+    "hash": "stat.explicit.stat_1890519597",
+    "mods": [
+     {
+      "name": "Painful",
+      "tier": "P1",
+      "magnitudes": [
+       {
+        "min": "15",
+        "max": "19"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "Monsters deal 18% of Damage as Extra Chaos",
+    "domain": "explicit",
+    "hash": "stat.explicit.stat_2200661314",
+    "mods": [
+     {
+      "name": "Profane",
+      "tier": "P1",
+      "magnitudes": [
+       {
+        "min": "15",
+        "max": "19"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "Monsters have 38% increased Accuracy Rating",
+    "domain": "explicit",
+    "hash": "stat.explicit.stat_1588049749",
+    "mods": [
+     {
+      "name": "Precise",
+      "tier": "P1",
+      "magnitudes": [
+       {
+        "min": "30",
+        "max": "40"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "Monsters gain 14% of maximum Life as Extra maximum [EnergyShield|Energy Shield]",
+    "domain": "explicit",
+    "hash": "stat.explicit.stat_2887760183",
+    "mods": [
+     {
+      "name": "of Buffering",
+      "tier": "S1",
+      "magnitudes": [
+       {
+        "min": "12",
+        "max": "25"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "description": "Players gain 30% reduced [Flask] Charges",
+    "domain": "explicit",
+    "hash": "stat.explicit.stat_2549889921",
+    "mods": [
+     {
+      "name": "of Drought",
+      "tier": "S1",
+      "magnitudes": [
+       {
+        "min": "35",
+        "max": "30"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "descrText": "Can be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.",
+  "frameType": 2,
+  "frameTypeId": "Rare",
+  "extended": {
+   "hashes": {
+    "explicit": [
+     [
+      "explicit.stat_133340941",
+      [
+       0
+      ]
+     ],
+     [
+      "explicit.stat_3376488707",
+      [
+       6
+      ]
+     ],
+     [
+      "explicit.stat_1890519597",
+      [
+       3
+      ]
+     ],
+     [
+      "explicit.stat_2200661314",
+      [
+       1
+      ]
+     ],
+     [
+      "explicit.stat_1588049749",
+      [
+       4
+      ]
+     ],
+     [
+      "explicit.stat_2887760183",
+      [
+       5
+      ]
+     ],
+     [
+      "explicit.stat_2549889921",
+      [
+       2
+      ]
+     ]
+    ]
+   }
+  }
+ }
+]

@@ -1,5 +1,6 @@
-import type { ParsedItem } from '../item/types';
+import type { ItemMod, ParsedItem } from '../item/types';
 import { buildSearchQuery } from './query-builder';
+import { closestSteps, closestWarning, type ClosestStep } from './closest';
 import { summarize } from './summarize';
 import { normalizeListings, summarizeNormalized } from './normalize';
 import { estimateValue } from './estimate';
@@ -12,8 +13,14 @@ import { propertyDrafts } from './properties';
 import { listedItem, markMatches } from './listed-item';
 import { compareWithYours } from './compare';
 import { uniqueRolls, type UniqueRoll } from './unique-rolls';
+import { heartMods, heartWhy, isHeartOfTheWell, UNREVEALED_STAT, unrevealedSide, type HeartMod } from './heart-of-the-well';
 import { isLocalLine } from './local-stats';
 import { affixCounts, MID_SCORE, modValues, type ModValue } from './mod-value';
+import { startingRarity } from './rarity';
+import { isWaystone, modifierCount, WAYSTONE_CATEGORY, WAYSTONE_MOD_WHY, waystoneDrafts, waystoneTier } from './waystone';
+import { usefulItemLevel } from './item-level';
+import { isTrialItem, trialAreaLevels } from './trials';
+import { socketFilter } from './sockets';
 import type {
   Listing,
   PriceProvider,
@@ -23,7 +30,7 @@ import type {
   StatFilterDraft,
   UniqueChoice,
 } from './types';
-import { cleanModText, type StatIndex } from '../trade/stat-index';
+import { cleanModText, type StatIndex, type StatMatch } from '../trade/stat-index';
 
 /** The trade site's "Exalted or Divine Orbs" price option. */
 export const EXALTED_OR_DIVINE = 'exalted_divine';
@@ -56,15 +63,22 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
 
     const isUnique = item.rarity === 'Unique';
     const isEquipment = ['Normal', 'Magic', 'Rare', 'Unique'].includes(item.rarity);
+    // A waystone is searched by category and tier rather than by its base
+    // ("Waystone (Tier 15)"), so the tier filter can take in other tiers.
+    const waystone = isWaystone(item);
 
     draft.type = item.baseType;
-    if (item.rarity === 'Magic') {
+    if (waystone) {
+      delete draft.type;
+      draft.category = WAYSTONE_CATEGORY;
+    } else if (item.rarity === 'Magic') {
       const bases = await ctx.data.baseTypes();
       draft.type = bases.resolve(item.baseType) ?? item.baseType;
     }
     if (isUnique && item.identified && item.name) draft.name = item.name;
     if (isUnique && !item.identified) await addUniqueChoices(draft, item.baseType, ctx);
-    if (isEquipment) draft.rarity = isUnique ? 'unique' : 'nonunique';
+    // Normal and magic items are compared with their own rarity; rares with any non-unique.
+    if (isEquipment) draft.rarity = startingRarity(item.rarity);
     if (isEquipment) draft.itemRarity = item.rarity as SearchDraft['itemRarity'];
 
     if (isEquipment && item.identified) {
@@ -80,12 +94,20 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
       // A unique's mods are always the same: only the ones that roll set one
       // copy apart from another.
       const rolls = isUnique ? uniqueRolls(item) : undefined;
+      // Heart of the Well's mods are drawn from a pool, so which ones it got
+      // sets its price, not how they rolled (heart-of-the-well.ts).
+      const heart = isUnique && isHeartOfTheWell(item) ? heartMods(item) : undefined;
       const properties = propertyDrafts(item, {
         minPercent,
         enableByDefault: !isUnique && item.rarity !== 'Normal',
         enableWhenFedBy: rolls ? rolledBoosts(item, rolls) : undefined,
       });
       if (properties.drafts.length) draft.properties = properties.drafts;
+      // A waystone's pack size, rarity and the like: what it sells for.
+      if (waystone) {
+        const totals = waystoneDrafts(item, minPercent);
+        if (totals.length) draft.properties = [...(draft.properties ?? []), ...totals];
+      }
       const values = isUnique ? undefined : modValues(item);
       const { autoSelectMods, preferPseudo } = ctx.config.pricing;
       // Added attack damage of any element at the item's tier, in place of
@@ -107,11 +129,27 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
         values: ctx.config.pricing.autoSelectMods ? values : undefined,
         unmatched,
         uniqueRolls: rolls,
+        heart,
         propertyFeeds: properties.feeds,
       });
       if (unmatched.length) draft.unsearchable = unmatched;
-      const counts = values ? affixCounts(item) : undefined;
+      const unrevealed = unrevealedFilter(item, isUnique);
+      if (unrevealed) draft.stats.push(unrevealed);
+      const uses = usesRemainingFilter(item);
+      if (uses) draft.stats.push(uses);
+      const counts = values ? affixCounts(item) : heart ? heartAffixCounts(item, heart) : undefined;
       if (counts) draft.affixCounts = counts;
+      if (counts && !waystone) draft.stats.push(...openAffixFilters(item, counts));
+      if (waystone) {
+        // Its mods are the dangers that pay for its totals: shown, not searched.
+        for (const stat of draft.stats) {
+          stat.enabled = false;
+          if (stat.source !== 'pseudo') stat.why = WAYSTONE_MOD_WHY;
+        }
+        // How many mods it has, for the player to switch on.
+        const mods = modifierCount(item, counts);
+        if (mods !== undefined) draft.misc.modifiers = { enabled: false, value: { min: mods }, itemValue: mods };
+      }
       // Value rules only switch on what sets the price, so every one of those
       // must match (a listing missing the resistance isn't the same ring).
       // The missing-filter allowance is for the old everything-on default.
@@ -119,10 +157,24 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
       draft.statCount = defaultStatCount(draft.stats, draft.allowMissing, draft.groups);
     }
 
-    if (item.itemLevel !== undefined && isEquipment && !isUnique) {
-      // Item level matters most for bases and unidentified items.
-      const relevant = item.rarity === 'Normal' || !item.identified;
-      draft.misc.itemLevel = { enabled: relevant, value: { min: item.itemLevel } };
+    // A trial item is bought for the ascendancy points its area level awards.
+    const trial = isTrialItem(item);
+    const trialLevels = trial ? trialAreaLevels(item) : undefined;
+    if (trialLevels) draft.misc.areaLevel = { enabled: true, value: trialLevels };
+    if (item.itemLevel !== undefined && isEquipment && !isUnique && !trial) {
+      // Item level matters most for bases and unidentified items, and for
+      // unrevealed desecrated mods (which ones can be revealed); a
+      // waystone's tier already says what it is.
+      const unrevealed = item.mods.some((m) => unrevealedSide(m.text));
+      const relevant = !waystone && (item.rarity === 'Normal' || !item.identified || unrevealed);
+      // Past its best mod's level, a higher item level adds nothing.
+      const cap = usefulItemLevel(item);
+      draft.misc.itemLevel = { enabled: relevant && cap !== undefined, value: { min: Math.min(item.itemLevel, cap ?? item.itemLevel) } };
+    }
+    // "Unidentified (Tier 4)": the higher the tier, the better the mods it can
+    // roll, so it is compared with that tier and up.
+    if (item.unidentifiedTier !== undefined && isEquipment) {
+      draft.misc.unidentifiedTier = { enabled: true, value: { min: item.unidentifiedTier } };
     }
     if (item.gemLevel !== undefined) {
       draft.misc.gemLevel = { enabled: true, value: { min: item.gemLevel } };
@@ -130,6 +182,21 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
     // Gear gets no quality filter: its defences are already compared at max quality.
     if (item.quality !== undefined && item.rarity === 'Gem') {
       draft.misc.quality = { enabled: item.quality > 0, value: { min: item.quality } };
+    }
+    // A skill gem's support sockets: each more costs Jeweller's Orbs, and a
+    // 5-socket gem sells for far more than a 2-socket one.
+    if (item.rarity === 'Gem' && item.sockets) {
+      draft.misc.gemSockets = { enabled: item.sockets >= 3, value: { min: item.sockets } };
+    }
+    // Rune sockets: shown on all gear that has them, and on only when the
+    // count can't be changed any more or is past what the kind takes
+    // (2026-12-20: the player had no way to search a 2-socket body armour's).
+    const sockets = isEquipment && !trial ? socketFilter(item) : undefined;
+    if (sockets) draft.misc.sockets = sockets;
+    // A flask's or charm's quality is what it does (more recovery, more
+    // charges), not something its search already counts.
+    if (item.quality && /\b(flasks?|charms?)$/i.test(item.itemClass) && isEquipment && !isUnique) {
+      draft.misc.quality = { enabled: item.quality > 20, value: { min: item.quality } };
     }
     // An Exceptional base sells for what makes it exceptional: quality over
     // 20% or an extra augment socket. It is compared with bases that have the
@@ -140,17 +207,13 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
       if (item.quality !== undefined) draft.misc.quality = { enabled: overQuality, value: { min: item.quality } };
       if (item.sockets) draft.misc.sockets = { enabled: !overQuality, value: { min: item.sockets } };
     }
-    if (item.waystoneTier !== undefined) {
-      draft.misc.waystoneTier = { enabled: true, value: { min: item.waystoneTier } };
+    // A higher tier sells for more, so a waystone is compared with its own
+    // tier; clearing Max takes in higher ones.
+    const tier = waystone ? waystoneTier(item) : item.waystoneTier;
+    if (tier !== undefined) {
+      draft.misc.waystoneTier = { enabled: true, value: waystone ? { min: tier, max: tier } : { min: tier } };
     }
-    if (isUnique || item.rarity === 'Gem') {
-      draft.misc.corrupted = { enabled: true, value: item.corrupted };
-    } else if (isEquipment && item.corrupted) {
-      // A corrupted item can't be changed any more, so it is compared with
-      // other corrupted ones. Some kinds only come corrupted (Prospero's
-      // Coins), and there the filter changes nothing.
-      draft.misc.corrupted = { enabled: true, value: true };
-    }
+    addLockedStates(draft, item, { isUnique, isEquipment, waystone, trial });
     // Every currency by default, each counted by its worth in exalted, so the
     // cheapest is right when an item sells for chaos (2026-12-14: a
     // Redblade Banner showed 50 ex while it sells for 3 chaos). The switch
@@ -172,10 +235,13 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
     // only two requests.
     let shownIn: 'alch' | 'any' | undefined;
     let shownDraft = draft;
+    // The draft searched in every currency, when nothing was listed for exalted or divine.
+    let everyCurrency: SearchDraft | undefined;
     const price = draft.misc.priceCurrency;
     if (search.total === 0 && price?.enabled && price.value === EXALTED_OR_DIVINE) {
       const anyDraft: SearchDraft = { ...draft, misc: { ...draft.misc, priceCurrency: { ...price, enabled: false } } };
       const any = await ctx.api.search(draft.league, buildSearchQuery(anyDraft), reuse);
+      everyCurrency = anyDraft;
       if (any.total > 0) {
         const misc = { ...draft.misc, priceCurrency: { enabled: true, value: CHEAP_CURRENCY } };
         const alch = await ctx.api.search(draft.league, buildSearchQuery({ ...draft, misc }), reuse);
@@ -191,25 +257,46 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
       }
     }
     const count = Math.min(Math.max(ctx.config.pricing.listingCount, 1), 20);
-    const fetched = search.result.length
-      ? await ctx.api.fetch(search.id, search.result.slice(0, count), reuse)
-      : [];
+    const fetchFor = async (found: typeof search) =>
+      found.result.length ? await ctx.api.fetch(found.id, found.result.slice(0, count), reuse) : [];
+    let fetched = await fetchFor(search);
+
+    // The player's own listings say nothing about what the item is worth: they are
+    // shown, marked, and left out of the estimate and the count.
+    const mine = (draft.excludeAccount || ctx.config.sales?.account || '').trim().toLowerCase();
+    const isOwn = (entry: (typeof fetched)[number]) => !!mine && entry.listing.account?.name?.toLowerCase() === mine;
+    const notOwn = (found: typeof search, entries: typeof fetched) => found.total - entries.filter(isOwn).length;
+
+    // Nothing listed but the player's own: a check of an item shows the
+    // closest listings instead, saying how they were found (closest.ts).
+    let closest: ClosestStep | undefined;
+    if (ctx.findClosest && notOwn(search, fetched) <= 0) {
+      for (const step of closestSteps(everyCurrency ?? shownDraft)) {
+        const found = await ctx.api.search(draft.league, buildSearchQuery(step.draft), reuse);
+        if (found.total === 0) continue;
+        const entries = await fetchFor(found);
+        if (notOwn(found, entries) <= 0) continue;
+        search = found;
+        fetched = entries;
+        shownDraft = step.draft;
+        shownIn = undefined;
+        closest = step;
+        break;
+      }
+    }
     // Unique art for the unidentified unique picker, from whatever came back.
     ctx.art?.remember(fetched);
     if (shownDraft.uniques) shownDraft = { ...shownDraft, uniques: withArt(shownDraft.uniques, ctx) };
 
     const listings: Listing[] = [];
-    // The player's own listings say nothing about what the item is worth: they are
-    // shown, marked, and left out of the estimate and the count.
-    const mine = (draft.excludeAccount || ctx.config.sales?.account || '').trim().toLowerCase();
     let own = 0;
     let unpriced = 0;
     for (const entry of fetched) {
-      const isOwn = !!mine && entry.listing.account?.name?.toLowerCase() === mine;
-      if (isOwn) own++;
+      const ownListing = isOwn(entry);
+      if (ownListing) own++;
       const price = entry.listing.price;
       if (!price || typeof price.amount !== 'number') {
-        if (!isOwn) unpriced++;
+        if (!ownListing) unpriced++;
         continue;
       }
       const listing: Listing = {
@@ -220,10 +307,10 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
         online: onlineStatus(entry.listing.account),
       };
       if (typeof entry.listing.fee === 'number') listing.instantBuyout = true;
-      if (isOwn) listing.own = true;
+      if (ownListing) listing.own = true;
       // The item itself, for the hover card, with the lines this search matched.
       const item = listedItem(entry.item);
-      if (item) listing.item = compareWithYours(markMatches(item, draft), draft);
+      if (item) listing.item = compareWithYours(markMatches(item, shownDraft), shownDraft);
       listings.push(listing);
     }
     const icon = fetched.map((f) => f.item.icon).find((i): i is string => typeof i === 'string');
@@ -243,6 +330,7 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
     else if (unpriced) warnings.push('Some listings had no price set.');
     if (shownIn === 'alch') warnings.push('Nothing is listed for exalted or divine, so these are the listings priced in alchemy.');
     if (shownIn === 'any') warnings.push('Nothing is listed for exalted, divine or alchemy, so these are the listings in any currency.');
+    if (closest) warnings.push(closestWarning(closest));
 
     const market = await rates;
     if (market === null && listings.length) {
@@ -289,12 +377,48 @@ export interface StatDraftOptions {
   unmatched?: string[];
   /** For a unique: each mod's roll (see unique-rolls.ts). Rolled mods start on. */
   uniqueRolls?: (UniqueRoll | undefined)[];
+  /**
+   * For a Heart of the Well: which of its pool's mods each line is (see
+   * heart-of-the-well.ts). Judged by which mod it is, in place of uniqueRolls.
+   */
+  heart?: (HeartMod | undefined)[];
   /** For each mod (index into item.mods), the property filters it feeds (see PropertyDrafts.feeds). */
   propertyFeeds?: Map<number, string[]>;
 }
 
 function tidy(text: string): string {
   return cleanModText(text).replace(/\s+/g, ' ').trim();
+}
+
+/** Lines of one stat read as one: their words joined, their numbers in order. */
+function joinedMod(mods: ItemMod[]): ItemMod {
+  return { ...mods[0]!, text: mods.map((m) => m.text).join(' '), values: mods.flatMap((m) => m.values) };
+}
+
+/** The most lines one stat takes ("Alternating every 5 seconds:" and two "Take ..." lines). */
+const MAX_STAT_LINES = 4;
+
+/**
+ * A stat the site words over several lines, starting at item.mods[i]: the
+ * longest run of lines of one kind whose joined words are exactly the
+ * site's. Loose wordings don't count here: two separate stats must never
+ * read as one.
+ */
+function multiLineStat(
+  item: ParsedItem,
+  i: number,
+  index: StatIndex,
+  sanctum: boolean,
+): { match?: StatMatch; lines: number } {
+  const source = item.mods[i]!.source;
+  let end = i + 1;
+  while (end < item.mods.length && end - i < MAX_STAT_LINES && item.mods[end]!.source === source) end++;
+  for (let n = end - i; n >= 2; n--) {
+    const mod = joinedMod(item.mods.slice(i, i + n));
+    const match = index.match(mod, { local: isLocalLine(item.itemClass, mod.text), sanctum, exact: true });
+    if (match) return { match, lines: n };
+  }
+  return { lines: 1 };
 }
 
 /** A mod line with a number in it: worth saying when it can't be searched. */
@@ -386,27 +510,36 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
   const judgedWhy = new Map<StatFilterDraft, string>();
   // A relic's lines are the trade site's Sanctum stats.
   const sanctum = /\bRelics?$/i.test(item.itemClass);
+  // A Heart of the Well with an Extra Damage mod: that mod sets its price.
+  const heartPriced = !!options.heart?.some((h) => h?.worth === 'sets');
   item.mods.forEach((mod, i) => {
     if (joinedInto.has(i)) return;
-    let match = index.match(mod, { local: isLocalLine(item.itemClass, mod.text), sanctum });
-    // Without any icon or markup the game left in the copied line.
-    let label = tidy(mod.text);
-    // A line the game broke in two (around an inline icon, or a two-line
-    // stat): try it joined with the next line.
+    const heartMod = options.heart?.[i];
+    // A stat the site words over several lines, read whole: its first line
+    // alone can be another stat (2026-12-19: "70% increased Rarity of Items
+    // found" over "Your other Modifiers to Rarity of Items found do not
+    // apply" is one stat, not plain rarity).
+    let { match, lines } = heartMod ? { match: undefined, lines: 1 } : multiLineStat(item, i, index, sanctum);
+    match ??= index.match(mod, { local: isLocalLine(item.itemClass, mod.text), sanctum });
+    // A Heart of the Well's mod is searched by the pool's own stat, so it is
+    // found even if the stat list words it differently.
+    if (heartMod && !match) match = heartMatch(heartMod, mod);
+    // A line the game broke in two (around an inline icon, or a long line it
+    // wrapped): try it joined with the next line.
     const next = item.mods[i + 1];
     if (!match && next && next.source === mod.source) {
-      const text = `${mod.text} ${next.text}`;
-      match = index.match({ ...mod, text, values: [...mod.values, ...next.values] }, { sanctum });
-      if (match) {
-        label = tidy(text);
-        joinedInto.add(i + 1);
-      }
+      match = index.match(joinedMod(item.mods.slice(i, i + 2)), { sanctum });
+      if (match) lines = 2;
     }
+    for (let j = 1; j < lines; j++) joinedInto.add(i + j);
+    // Without any icon or markup the game left in the copied line.
+    const label = tidy(item.mods.slice(i, i + lines).map((m) => m.text).join(' '));
     if (!match) {
       // A line without a number may be flavour text, unless the advanced copy
       // put it under a modifier header.
       const isMod = (mod.labelled || SEARCHABLE_LOOKING.test(mod.text)) && !NOT_A_MOD.test(mod.text);
-      if (options.unmatched && isMod) options.unmatched.push(tidy(mod.text));
+      // An unrevealed mod has no stat yet; a unique's count of them is a filter of its own.
+      if (options.unmatched && isMod && !unrevealedSide(mod.text)) options.unmatched.push(tidy(mod.text));
       return;
     }
     const value = values?.[i];
@@ -417,7 +550,9 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
       enabled: enableByDefault && DEFAULT_ON_SOURCES.has(mod.source) && !coveredMods.has(i),
       itemValue: match.value,
     };
-    const fed = [...new Set([...(feeds.get(i) ?? []), ...(joinedInto.has(i + 1) ? (feeds.get(i + 1) ?? []) : [])])];
+    if (match.alternatives) draft.anyOf = match.alternatives;
+    const joined = item.mods.slice(i + 1, i + lines).flatMap((_, j) => feeds.get(i + 1 + j) ?? []);
+    const fed = [...new Set([...(feeds.get(i) ?? []), ...joined])];
     if (fed.length) draft.feeds = fed;
     if (values && enableByDefault) {
       if (mod.source === 'implicit') {
@@ -444,7 +579,8 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
         judgedWhy.set(draft, value.why);
       }
     }
-    if (options.uniqueRolls) judgeUniqueRoll(draft, options.uniqueRolls[i], match.value, coveredMods.has(i));
+    if (heartMod) judgeHeartMod(draft, heartMod, heartPriced);
+    else if (options.uniqueRolls) judgeUniqueRoll(draft, options.uniqueRolls[i], match.value, coveredMods.has(i));
     const affix = options.affixes?.[i] ?? value;
     if (affix?.side) draft.affix = affix.side;
     if (affix?.affix !== undefined) draft.affixGroup = affix.affix;
@@ -477,6 +613,44 @@ function startAffixesTogether(drafts: StatFilterDraft[], judgedWhy: Map<StatFilt
       const why = judgedWhy.get(line);
       line.why = `${why ? `${why}. ` : ''}Starts on with the rest of its affix.`;
     }
+  }
+}
+
+/**
+ * Corrupted, twice corrupted, mirrored and sanctified: states that stop an
+ * item being changed, so a copy in one sells apart from a copy that can
+ * still be crafted on. Each item is compared with copies in its own states.
+ */
+function addLockedStates(
+  draft: SearchDraft,
+  item: ParsedItem,
+  kind: { isUnique: boolean; isEquipment: boolean; waystone: boolean; trial: boolean },
+): void {
+  const { isUnique, isEquipment, waystone, trial } = kind;
+  const on = <T>(value: T) => ({ enabled: true, value });
+  if (isUnique || item.rarity === 'Gem' || waystone) {
+    // A corrupted waystone can't be rolled again (and may carry an extra
+    // mod); a clean one still can. Each is compared with its own kind.
+    draft.misc.corrupted = on(item.corrupted);
+  } else if (isEquipment && !trial && !item.unmodifiable) {
+    // Gear that can't be changed any more is compared with its own kind; gear
+    // that can still be crafted on leaves out every copy that can't
+    // (Exiled Exchange 2 does the same for normal, magic and rare items).
+    // Some kinds only come corrupted (Prospero's Coins), and there the
+    // filter changes nothing.
+    if (item.sanctified) draft.misc.sanctified = on(true);
+    else if (item.mirrored) draft.misc.mirrored = on(true);
+    else if (item.corrupted) draft.misc.corrupted = on(true);
+    else {
+      draft.misc.corrupted = on(false);
+      draft.misc.mirrored = on(false);
+      draft.misc.sanctified = on(false);
+    }
+  }
+  // A second corruption can add or brick a lot, so a twice corrupted item
+  // and a once corrupted one are priced apart.
+  if (draft.misc.corrupted?.value === true && !waystone) {
+    draft.misc.twiceCorrupted = on(item.twiceCorrupted === true);
   }
 }
 
@@ -535,6 +709,112 @@ function judgeUniqueRoll(draft: StatFilterDraft, roll: UniqueRoll | undefined, v
       ? `${rolls} on this unique; yours is ${Math.round(roll.position! * 100)}% of the way up. Starts on.`
       : 'Roll range unknown, so it starts on: a line that never changes matches every copy anyway.';
   }
+}
+
+/** A Heart of the Well line the stat list didn't match, searched by its pool stat. */
+function heartMatch(heart: HeartMod, mod: ItemMod): StatMatch | undefined {
+  const value = mod.values[0];
+  if (value === undefined) return undefined;
+  // "(5-10)% reduced Slowing Potency" is the site's "increased" stat, negative.
+  const negated = /\b(reduced|less)\b/i.test(mod.text);
+  return { id: heart.stat, tradeText: mod.text, value: negated ? -Math.abs(value) : value, negated };
+}
+
+/**
+ * A Heart of the Well's line: on when it's a mod that sets or lifts the
+ * price, off otherwise. Searched as the trade site's desecrated stat, the
+ * domain its listings give these lines, whatever the copy called it.
+ */
+function judgeHeartMod(draft: StatFilterDraft, heart: HeartMod, priced: boolean): void {
+  draft.id = heart.stat;
+  delete draft.anyOf;
+  draft.affix = heart.side;
+  if (heart.range && heart.position !== undefined) draft.roll = { percent: Math.round(heart.position * 100), range: heart.range };
+  const { on, why } = heartWhy(heart, priced);
+  draft.enabled = on;
+  draft.verdict = on ? 'valuable' : 'low';
+  draft.why = heart.range ? `Rolls ${heart.range}. ${why}` : why;
+}
+
+/**
+ * An item's unrevealed mods, as one filter: the count of them. On a unique it
+ * starts on (Dec 19 2026: unrevealed Hearts of the Well asked about 4 div,
+ * revealed ones mostly 5 to 15 chaos); on other gear it starts off, as the
+ * revealed mods set most of the price. Undefined when every mod is revealed.
+ */
+function unrevealedFilter(item: ParsedItem, isUnique: boolean): StatFilterDraft | undefined {
+  const count = item.mods.filter((m) => unrevealedSide(m.text)).length;
+  if (!count) return undefined;
+  return {
+    id: UNREVEALED_STAT,
+    label: 'Unrevealed Modifiers',
+    source: 'pseudo',
+    enabled: isUnique,
+    keyTotal: true,
+    itemValue: count,
+    min: count,
+    max: count,
+    why: isUnique
+      ? 'Unrevealed mods are a gamble buyers pay for, so the search keeps to copies with as many still unrevealed. ' +
+        'Starts on.'
+      : 'Copies with as many mods still to reveal. Starts off: the mods already on it set most of the price.',
+  };
+}
+
+/** The trade site's count of a tablet's uses left. */
+export const USES_REMAINING_STAT = 'pseudo.pseudo_number_of_uses_remaining';
+
+/**
+ * A tablet's "10 uses remaining", as a filter: one with a single use left is
+ * worth a fraction of a fresh one. Undefined for anything else.
+ */
+function usesRemainingFilter(item: ParsedItem): StatFilterDraft | undefined {
+  if (!/\btablets?$/i.test(item.itemClass)) return undefined;
+  const line = item.mods.find((m) => /^\d+ uses? remaining$/i.test(m.text));
+  const uses = line?.values[0];
+  if (uses === undefined) return undefined;
+  return {
+    id: USES_REMAINING_STAT,
+    label: 'Uses Remaining',
+    source: 'pseudo',
+    enabled: true,
+    keyTotal: true,
+    itemValue: uses,
+    min: uses,
+    why: 'Each use is a map it adds to, so copies with fewer uses left are worth less. Starts on.',
+  };
+}
+
+/** The trade site's counts of a listing's free prefix and suffix slots. */
+export const OPEN_PREFIX_STAT = 'pseudo.pseudo_number_of_empty_prefix_mods';
+export const OPEN_SUFFIX_STAT = 'pseudo.pseudo_number_of_empty_suffix_mods';
+
+/**
+ * Free prefix and suffix slots, as filters that start off: worth switching
+ * on for a base still to be crafted on. Not for items that can't be changed.
+ */
+function openAffixFilters(item: ParsedItem, counts: NonNullable<SearchDraft['affixCounts']>): StatFilterDraft[] {
+  if (counts.max === undefined || item.corrupted || item.mirrored || item.sanctified || item.unmodifiable) return [];
+  const why = 'Copies with as many free slots or more, for crafting on. Starts off.';
+  const open = (id: string, label: string, free: number): StatFilterDraft[] =>
+    free > 0 ? [{ id, label, source: 'pseudo', enabled: false, itemValue: free, min: free, why }] : [];
+  return [
+    ...open(OPEN_PREFIX_STAT, 'Open Prefixes', counts.max - counts.prefixes),
+    ...open(OPEN_SUFFIX_STAT, 'Open Suffixes', counts.max - counts.suffixes),
+  ];
+}
+
+/** A Heart of the Well's prefixes and suffixes, revealed or not; undefined when a line's side is unknown. */
+function heartAffixCounts(item: ParsedItem, heart: (HeartMod | undefined)[]): SearchDraft['affixCounts'] {
+  let prefixes = 0;
+  let suffixes = 0;
+  for (const [i, mod] of item.mods.entries()) {
+    const side = heart[i]?.side ?? unrevealedSide(mod.text);
+    if (side === 'unknown') return undefined;
+    if (side === 'prefix') prefixes++;
+    else if (side === 'suffix') suffixes++;
+  }
+  return prefixes + suffixes ? { prefixes, suffixes } : undefined;
 }
 
 /**

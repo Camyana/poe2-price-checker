@@ -7,6 +7,7 @@ import {
   parentTiers,
   parseFilter,
   planTts,
+  plainTierItems,
   serializeFilter,
   withTts,
   type FilterBlock,
@@ -40,6 +41,31 @@ describe('parent tiers', () => {
     expect(s.rules).toHaveLength(3);
     expect(s.items).toBe(4);
     expect(serializeFilter(doc)).toBe(text);
+  });
+
+  it('names the items a tier shows by name alone, for Map history', () => {
+    // The S tier unique rule asks for Rarity Unique: a ground label read can't tell, so it's left out.
+    expect(plainTierItems(parseFilter(text), 's')).toEqual(['Divine Orb', 'Mirror of Kalandra', 'Omen of Light']);
+    const doc = parseFilter(
+      [
+        '#Show # $type->currency $tier->s !apex_stier',
+        '\tBaseType == "Hinekora\'s Lock"',
+        'Hide # $type->currency $tier->s',
+        '\tBaseType == "Orb of Chance"',
+        'Show # $type->gems->uncut $tier->s',
+        '\tBaseType == "Uncut Skill Gem"',
+        '\tItemLevel >= 20',
+        'Show # $type->maplike->special $tier->s',
+        '\tClass == "Expedition Logbook"',
+        'Show # $type->currency->omen $tier->s',
+        '\tBaseType == "Omen of Light" "Divine Orb"',
+        'Show # $type->currency $tier->s',
+        '\tBaseType == "Divine Orb"',
+        '',
+      ].join('\n'),
+    );
+    expect(plainTierItems(doc, 's')).toEqual(['Expedition Logbook', 'Omen of Light', 'Divine Orb']);
+    expect(plainTierItems(doc, 'a')).toEqual([]);
   });
 });
 

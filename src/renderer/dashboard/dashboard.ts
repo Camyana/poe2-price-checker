@@ -1,15 +1,20 @@
 /**
  * The dashboard window: feature tiles on the left, this play session's
- * stats on the right. Talks to main through window.dashboard
+ * stats on the right, or a settings page (Keybinds, General). Talks to main through window.dashboard
  * (src/shared/dashboard-ipc.ts). Main sends fresh state every few seconds
  * and on new log lines; the clocks tick here in between.
  */
 import { classArt, classArtCss } from '../../core/class-art';
-import { FEATURE_GROUPS, waystoneArt, type FeatureId, type FeatureTile } from '../../core/dashboard';
+import { FEATURE_GROUPS, isViewId, waystoneArt, type FeatureId, type FeatureTile, type ViewId } from '../../core/dashboard';
+import { gbPerHour, RECORD_PRESETS, recordPreset } from '../../core/maps';
+import { formatAmount, priceIn, UNIT_SHORT } from '../../core/pricing/exchange-lookup';
+import { KEYBIND_GROUPS, type KeybindRow } from '../../core/keybinds';
 import { formatApprox, formatClock, formatDuration, formatTimeOfDay, formatXp } from '../../core/session/format';
 import { xpToNext } from '../../core/session/xp';
 import type { CharacterStats, SessionSnapshot, SessionStats, ZoneKind } from '../../core/session';
-import type { DashboardBridge, DashboardState } from '../../shared/dashboard-ipc';
+import type { DashboardBridge, DashboardState, MapsPreview, MapsSettings, MapsState } from '../../shared/dashboard-ipc';
+import { el, makeButton } from './dom';
+import { MapLibrary } from './map-library';
 
 declare global {
   interface Window {
@@ -25,25 +30,18 @@ let state: DashboardState | null = null;
 let receivedAt = Date.now();
 let tilesKey = '';
 let charactersKey = '';
-/** A "use it in game" tile that was clicked shows how for a few seconds. */
-let hintTile: FeatureId | null = null;
-let hintTimer = 0;
+let settingsKey = '';
 /** Art URLs that didn't load (offline, or the trade site moved them): their places keep the drawn icons. */
 const failedArt = new Set<string>();
 
 // ---------------------------------------------------------------- helpers
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function stat(label: string, value: string, sub?: string): HTMLElement {
+/** A number with its label; `tip` explains it on hover. */
+function stat(label: string, value: string, tip?: string, sub?: string): HTMLElement {
   const box = el('div', 'stat');
   box.append(el('span', 'stat-label', label), el('span', 'stat-value', value));
   if (sub) box.append(el('span', 'stat-sub', sub));
+  if (tip) box.title = tip;
   return box;
 }
 
@@ -66,7 +64,15 @@ const KIND_NAMES: Record<ZoneKind, string> = {
 /** Line icons for the tiles, 20 x 20, drawn with the tile's text colour. */
 const ICONS: Record<FeatureId | 'home', string[]> = {
   home: ['M3.5 3.5h5.5v6h-5.5z', 'M11 3.5h5.5v3.5H11z', 'M11 9h5.5v7.5H11z', 'M3.5 11.5h5.5v5H3.5z'],
-  priceCheck: ['M8.5 3.5a5 5 0 1 0 0 10 5 5 0 0 0 0-10z', 'M12.2 12.2l4.6 4.6'],
+  keybinds: ['M2.5 5.5h15v9h-15z', 'M5.5 8.5h.01', 'M8.5 8.5h.01', 'M11.5 8.5h.01', 'M14.5 8.5h.01', 'M6.5 11.5h7'],
+  general: [
+    'M4 5.5h12',
+    'M4 10h12',
+    'M4 14.5h12',
+    'M7 4v3',
+    'M13 8.5v3',
+    'M9 13v3',
+  ],
   currencyExchange: ['M4 7h11.5', 'M12.5 4l3 3-3 3', 'M16 13H4.5', 'M7.5 10l-3 3 3 3'],
   filterDesigner: ['M3 4h14l-5.5 6.5v5l-3 1.5v-6.5z'],
   moneyGuides: [
@@ -75,8 +81,7 @@ const ICONS: Record<FeatureId | 'home', string[]> = {
     'M4 10v4c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-4',
   ],
   sales: ['M3.5 3.5h6.5l6.5 6.5-6.5 6.5-6.5-6.5z', 'M7 7.2h.01'],
-  guide: ['M3 5.2l4.5-1.9 5 1.9L17 3.3v11.5l-4.5 1.9-5-1.9L3 16.7z', 'M7.5 3.3v11.5', 'M12.5 5.2v11.5'],
-  screenCheck: ['M3 7V3h4', 'M13 3h4v4', 'M17 13v4h-4', 'M7 17H3v-4', 'M6.5 10h7'],
+  maps: ['M10 2.5l5.5 3.5v8L10 17.5 4.5 14V6z', 'M10 6.5v7', 'M7.5 9l2.5-2.5L12.5 9'],
   appearance: [
     'M10 3a7 7 0 1 0 0 14c1.2 0 1.6-.9 1.2-1.7-.5-1 .2-2.1 1.3-2.1H15a2 2 0 0 0 2-2A7 7 0 0 0 10 3z',
     'M6.5 9.5h.01',
@@ -124,16 +129,10 @@ function artImg(url: string, cls: string, fallback?: () => Element): HTMLImageEl
   return img;
 }
 
-/** What a "works over the game" tile says when it's clicked. */
-const HOW_TO: Partial<Record<FeatureId, (key: string) => string>> = {
-  priceCheck: (key) => `Works over the game: hover an item and press ${key}.`,
-  screenCheck: (key) => `Works over the game: open a reward list or a reveal screen and press ${key}.`,
-};
-
 // ---------------------------------------------------------------- feature tiles
 
 function renderTiles(tiles: FeatureTile[], page: string): void {
-  const key = JSON.stringify([tiles, tiles.map((t) => artUrl(t.art)), page]) + hintTile;
+  const key = JSON.stringify([tiles, tiles.map((t) => artUrl(t.art)), page]);
   if (key === tilesKey) return;
   tilesKey = key;
   const box = $('tiles');
@@ -143,7 +142,7 @@ function renderTiles(tiles: FeatureTile[], page: string): void {
       const section = el('section', 'tile-group');
       section.dataset.group = g.id;
       const head = el('div', 'tile-group-head');
-      head.append(el('h2', undefined, g.name), el('span', 'tile-group-note', g.note));
+      head.append(el('h2', undefined, g.name));
       const list = el('div', 'tiles');
       list.append(...tiles.filter((t) => t.group === g.id).map((t) => tileButton(t, t.id === page)));
       section.append(head, list);
@@ -163,7 +162,7 @@ function homeButton(active: boolean): HTMLButtonElement {
   const text = el('span', 'tile-text');
   const head = el('span', 'tile-head');
   head.append(el('span', 'tile-name', 'Dashboard'));
-  text.append(head, el('span', 'tile-blurb', 'Session, character and maps.'));
+  text.append(head);
   tile.append(iconBox, text);
   if (active) tile.setAttribute('aria-current', 'page');
   tile.addEventListener('click', () => void api.home().then(apply));
@@ -171,11 +170,11 @@ function homeButton(active: boolean): HTMLButtonElement {
 }
 
 function tileButton(t: FeatureTile, active: boolean): HTMLButtonElement {
-  const tile = el('button', `tile${t.kind === 'key' ? ' key' : ''}${t.unavailable ? ' unavailable' : ''}${active ? ' active' : ''}`);
+  const tile = el('button', `tile${t.unavailable ? ' unavailable' : ''}${active ? ' active' : ''}`);
   tile.type = 'button';
   tile.dataset.feature = t.id;
   if (active) tile.setAttribute('aria-current', 'page');
-  const art = artUrl(t.art);
+  const art = t.art ? artUrl(t.art) : undefined;
   const painting = t.art.startsWith('atlas:');
   const iconBox = el('span', `tile-icon${art ? ' art' : ''}${art && painting ? ' painting' : ''}`);
   iconBox.append(
@@ -187,49 +186,17 @@ function tileButton(t: FeatureTile, active: boolean): HTMLButtonElement {
       : icon(t.id),
   );
   const text = el('span', 'tile-text');
-  const hint = hintTile === t.id;
   const head = el('span', 'tile-head');
   head.append(el('span', 'tile-name', t.name));
   if (t.key) head.append(el('span', 'keycap', t.key));
-  const on = t.state === 'On screen';
-  text.append(
-    head,
-    el(
-      'span',
-      `tile-blurb${hint ? ' hint' : on ? ' on' : ''}`,
-      hint
-        ? t.key
-          ? (HOW_TO[t.id]?.(t.key) ?? `Works over the game: press ${t.key}.`)
-          : 'Works over the game. Set its key in the settings file.'
-        : t.unavailable
-          ? 'Not in this version yet.'
-          : on
-            ? 'On screen now. Click to hide it.'
-            : t.blurb,
-    ),
-  );
+  text.append(head);
   tile.append(iconBox, text);
-  tile.title = `${t.name}: ${t.blurb}`;
+  tile.title = t.unavailable ? `${t.name}: not in this version yet` : `${t.name}: ${t.blurb}`;
   if (t.unavailable) tile.setAttribute('aria-disabled', 'true');
-  tile.addEventListener('click', () => void onTile(t));
+  tile.addEventListener('click', () => {
+    if (!t.unavailable) void api.launch(t.id).then(apply);
+  });
   return tile;
-}
-
-async function onTile(t: FeatureTile): Promise<void> {
-  if (t.unavailable) return;
-  if (t.kind === 'key') {
-    // The rail is narrow while an app shows: go back to the dashboard to say how it works.
-    if (state && state.page !== 'home') apply(await api.home());
-    hintTile = t.id;
-    window.clearTimeout(hintTimer);
-    hintTimer = window.setTimeout(() => {
-      hintTile = null;
-      if (state) renderTiles(state.tiles, state.page);
-    }, 5000);
-    if (state) renderTiles(state.tiles, state.page);
-    return;
-  }
-  apply(await api.launch(t.id));
 }
 
 // ---------------------------------------------------------------- session
@@ -259,7 +226,11 @@ function renderSession(snap: SessionSnapshot): void {
     note.textContent = '';
     clock.textContent = '0:00';
     clock.className = 'clock off';
-    label.textContent = state?.loading ? 'Reading the game\'s log...' : 'No play sessions in the game\'s log yet.';
+    if (state && !state.logPath) {
+      label.replaceChildren('Client.txt not found. ', makeButton('Choose it...', chooseLog, 'link'));
+    } else {
+      label.textContent = state?.loading ? 'Reading the game\'s log...' : 'No play sessions in the log yet.';
+    }
     $('zone').replaceChildren();
     $('stats').replaceChildren();
     $('zone-bar').replaceChildren();
@@ -276,18 +247,19 @@ function renderSession(snap: SessionSnapshot): void {
 
   clock.textContent = formatClock(s.durationMs + extra);
   clock.className = snap.running ? 'clock' : 'clock off';
-  const since = `${s.partial ? 'at least since' : 'since'} ${formatTimeOfDay(s.start)}`;
-  label.textContent = snap.running ? `Playing ${since}` : `${formatTimeOfDay(s.start)} to ${formatTimeOfDay(s.end)}, ${dayWord(s.end)}`;
+  label.textContent = snap.running
+    ? `${s.partial ? 'At least since' : 'Since'} ${formatTimeOfDay(s.start)}`
+    : `${formatTimeOfDay(s.start)} to ${formatTimeOfDay(s.end)}, ${dayWord(s.end)}`;
 
   renderZone(snap, s, extra);
 
   const ticking = snap.running && !s.afkNow && !!s.zone ? extra : 0;
   const maps = s.maps.length;
   $('stats').replaceChildren(
-    stat('Active play', formatDuration(s.activeMs + ticking), 'in zones, not AFK'),
+    stat('Active play', formatDuration(s.activeMs + ticking), 'Time in zones, not AFK'),
     stat('AFK', formatDuration(s.afkMs + (s.afkNow ? extra : 0))),
-    stat('Maps', String(maps), s.mapsPerHour ? `${s.mapsPerHour.toFixed(1)} an hour` : maps ? 'this session' : 'none yet'),
-    stat('Average map', s.avgMapMs ? formatDuration(s.avgMapMs) : '-', s.avgMapMs ? 'finished maps' : undefined),
+    stat('Maps', String(maps), undefined, s.mapsPerHour ? `${s.mapsPerHour.toFixed(1)} an hour` : undefined),
+    stat('Average map', s.avgMapMs ? formatDuration(s.avgMapMs) : '-', 'Over finished maps'),
     stat('Deaths', String(s.deaths)),
   );
 
@@ -312,11 +284,12 @@ function renderSession(snap: SessionSnapshot): void {
   const t = snap.today;
   const today = $('today');
   today.replaceChildren(
-    'Today: ',
+    'Today ',
     el('b', undefined, formatDuration(t.playedMs + extra)),
-    ' played, ',
+    ' \u00b7 ',
     el('b', undefined, String(t.maps)),
-    t.maps === 1 ? ' map, ' : ' maps, ',
+    t.maps === 1 ? ' map' : ' maps',
+    ' \u00b7 ',
     el('b', undefined, String(t.levels)),
     t.levels === 1 ? ' level' : ' levels',
   );
@@ -333,13 +306,14 @@ function renderZone(snap: SessionSnapshot, s: SessionStats, extra: number): void
     box.replaceChildren(el('div', 'zone-name', 'Character select'), el('div', 'zone-meta', 'Or loading into the game.'));
     return;
   }
-  const meta = el('div', 'zone-meta', `${KIND_NAMES[z.kind]}, area level ${z.areaLevel}, here for ${formatDuration(snap.now - z.since + extra)}`);
+  const meta = el('div', 'zone-meta', `${KIND_NAMES[z.kind]} \u00b7 level ${z.areaLevel} \u00b7 ${formatDuration(snap.now - z.since + extra)}`);
+  meta.title = `${KIND_NAMES[z.kind]}, area level ${z.areaLevel}, here for that long`;
   const name = el('div', 'zone-name', z.name);
   const stone = z.kind === 'map' ? artUrl(waystoneArt(z.areaLevel)) : undefined;
   if (stone) name.prepend(artImg(stone, 'waystone'));
   if (z.xpPercent !== undefined) {
-    meta.append('. ');
-    meta.append(el('span', z.xpPercent >= 100 ? 'ok' : 'warn', z.xpPercent >= 100 ? 'Full experience here' : `About ${z.xpPercent}% experience here`));
+    meta.append(' \u00b7 ');
+    meta.append(el('span', z.xpPercent >= 100 ? 'ok' : 'warn', z.xpPercent >= 100 ? 'Full XP' : `~${z.xpPercent}% XP`));
   }
   box.replaceChildren(name, meta);
 }
@@ -423,9 +397,7 @@ function renderCharacter(snap: SessionSnapshot): void {
       el(
         'p',
         'empty',
-        state?.loading
-          ? 'Reading the game\'s log...'
-          : 'No level-ups in the game\'s log yet. Your character shows here after its next level-up.',
+        state?.loading ? 'Reading the game\'s log...' : 'Your character shows here after its next level-up.',
       ),
     );
     return;
@@ -443,7 +415,7 @@ function renderCharacter(snap: SessionSnapshot): void {
       el(
         'p',
         'guess-note',
-        'The game\'s log doesn\'t say which character you play, and there\'s no level-up yet this session, so this is a guess from the zones you played. Pick your character above if it\'s wrong.',
+        'A guess from the zones you played. Pick your character above if it\'s wrong.',
       ),
     );
   }
@@ -456,61 +428,58 @@ function renderCharacter(snap: SessionSnapshot): void {
     const progress = Math.min(0.99, c.progress + gainedNow / xpToNext(c.level));
     const nextMs = Math.max(0, c.nextLevelMs - extra);
     const bar = el('div', 'progress');
+    bar.title = 'An estimate: the game logs no experience numbers, so it is measured between level-ups.';
     const track = el('div', 'progress-track');
     const fill = el('div', 'progress-fill estimate');
     fill.style.width = `${Math.round(progress * 1000) / 10}%`;
     track.append(fill);
     const meta = el('div', 'progress-meta');
     meta.append(
-      el('span', undefined, `About ${Math.round(progress * 100)}% to level ${c.level + 1} (estimate)`),
-      el('span', undefined, nextMs >= 60_000 ? `Next level in about ${formatApprox(nextMs)} of play` : 'Next level any moment'),
+      el('span', undefined, `~${Math.round(progress * 100)}% to level ${c.level + 1}`),
+      el('span', undefined, nextMs >= 60_000 ? `~${formatApprox(nextMs)} to go` : 'Any moment'),
     );
     bar.append(track, meta);
     parts.push(bar);
     const stats = el('div', 'char-stats');
     stats.append(
-      stat('XP per hour', formatXp(c.xpPerHour), `over the last ${c.rateLevels === 1 ? 'level' : `${c.rateLevels} levels`}`),
-      stat('XP this session', c.sessionXp !== undefined ? `~${formatXp(c.sessionXp + gainedNow)}` : '-', 'estimated'),
-      stat('Level reached', formatTimeOfDay(c.reachedAt), dayWord(c.reachedAt)),
+      stat('XP per hour', formatXp(c.xpPerHour), rateTip(c.rateLevels)),
+      stat('XP this session', c.sessionXp !== undefined ? `~${formatXp(c.sessionXp + gainedNow)}` : '-', 'Estimated'),
+      lastLevel(c),
     );
     parts.push(stats);
   } else if (c.xpPerHour && c.stale && c.sinceLevelMs !== undefined && c.levelMs !== undefined) {
-    parts.push(
-      el(
-        'p',
-        'empty',
-        `${formatApprox(c.sinceLevelMs)} of play since level ${c.level}, and a level has been taking about ${formatApprox(c.levelMs)}, ` +
-          'so some of that play was likely on another character. The estimate comes back at the next level-up.',
-      ),
-    );
+    const note = el('p', 'empty', 'No estimate: longer than a level takes since the last one. Back at the next level-up.');
+    note.title =
+      `${formatApprox(c.sinceLevelMs)} of play since level ${c.level}, and a level has been taking about ${formatApprox(c.levelMs)}, ` +
+      'so some of that play was likely on another character.';
+    parts.push(note);
     const stats = el('div', 'char-stats');
     stats.append(
-      stat('XP per hour', formatXp(c.xpPerHour), `over the last ${c.rateLevels === 1 ? 'level' : `${c.rateLevels} levels`}`),
-      stat('Time per level', formatApprox(c.levelMs), 'at that rate'),
-      stat('Level reached', formatTimeOfDay(c.reachedAt), dayWord(c.reachedAt)),
+      stat('XP per hour', formatXp(c.xpPerHour), rateTip(c.rateLevels)),
+      stat('Time per level', formatApprox(c.levelMs), 'At that rate'),
+      lastLevel(c),
     );
     parts.push(stats);
   } else {
-    parts.push(
-      el(
-        'p',
-        'empty',
-        `Experience per hour shows once the log has two level-ups in a row for ${c.name}, after your next level-up at the latest.`,
-      ),
-    );
-  }
-
-  if (c.levelUps.length) {
-    const list = el('div', 'levelups');
-    for (const l of c.levelUps.slice(0, 8)) {
-      const chip = el('span', 'levelup');
-      chip.append(el('b', undefined, `Level ${l.level}`), ` at ${formatTimeOfDay(l.time)}`);
-      if (l.tookMs) chip.append(`, took ${formatApprox(l.tookMs)}`);
-      list.append(chip);
-    }
-    parts.push(list);
+    parts.push(el('p', 'empty', 'XP per hour shows after two level-ups in a row.'));
   }
   body.replaceChildren(...parts);
+}
+
+function rateTip(levels: number | undefined): string {
+  return `Over the last ${levels === 1 ? 'level' : `${levels ?? 0} levels`}`;
+}
+
+/** How long the last level took, or when it came when that's not known. Earlier levels are in its tooltip. */
+function lastLevel(c: CharacterStats): HTMLElement {
+  const last = c.levelUps[0];
+  const tip = c.levelUps
+    .slice(0, 8)
+    .map((l) => `Level ${l.level} at ${formatTimeOfDay(l.time)} ${dayWord(l.time)}${l.tookMs ? `, took ${formatApprox(l.tookMs)}` : ''}`)
+    .join('\n');
+  return last?.tookMs
+    ? stat(`Level ${last.level} took`, formatApprox(last.tookMs), tip)
+    : stat('Level reached', formatTimeOfDay(c.reachedAt), tip || dayWord(c.reachedAt));
 }
 
 // ---------------------------------------------------------------- maps
@@ -518,14 +487,11 @@ function renderCharacter(snap: SessionSnapshot): void {
 function renderMaps(snap: SessionSnapshot): void {
   const box = $('maps');
   const s = snap.session;
-  const note = $('maps-note');
   if (!s || !s.maps.length) {
-    note.textContent = '';
-    box.replaceChildren(el('p', 'empty', s ? 'No maps yet this session.' : ''));
+    box.replaceChildren(el('p', 'empty', s ? 'No maps yet.' : ''));
     return;
   }
   const extra = live();
-  note.textContent = `${s.maps.length} ${s.maps.length === 1 ? 'map' : 'maps'}`;
   const table = el('table', 'maps-table');
   const head = el('tr');
   head.append(el('th', undefined, 'Map'), el('th', 'num', 'Level'), el('th', 'num', 'Time'), el('th', 'num', 'Deaths'));
@@ -551,6 +517,751 @@ function renderMaps(snap: SessionSnapshot): void {
   box.replaceChildren(table);
 }
 
+// ---------------------------------------------------------------- map history
+
+type WizardStep = 'drops' | 'record' | 'ready';
+const WIZARD_STEPS: { id: WizardStep; name: string; title: string }[] = [
+  { id: 'drops', name: 'Drops', title: 'Which drops count?' },
+  { id: 'record', name: 'Recording', title: 'Record your maps?' },
+  { id: 'ready', name: 'Ready', title: 'Ready to go' },
+];
+/** The quick picks for the least value noted, in divine. */
+const VALUE_PRESETS = [0.5, 1, 2, 5, 10];
+
+/** The setup's step and answers while it shows; null shows the history. */
+let wizard: { step: WizardStep; settings: MapsSettings; preview: MapsPreview | null; custom: boolean } | null = null;
+/** The run whose drops are listed. */
+/** The Map history's library and player (made once: its video plays on through updates), and the page's head above it. */
+const library = new MapLibrary({ api, apply: (s) => apply(s), valueText: (v, m) => valueText(v, m.rates) });
+const historyHead = el('div', 'maps-head');
+let historyKey = '';
+/** The Map history's Recording panel is open. */
+let recordingOpen = false;
+let previewTimer = 0;
+
+const LINE_ICONS = {
+  check: ['M4.5 10.5l3.5 3.5 7.5-8'],
+  close: ['M5.5 5.5l9 9', 'M14.5 5.5l-9 9'],
+  left: ['M12.5 4.5L7 10l5.5 5.5'],
+  right: ['M7.5 4.5L13 10l-5.5 5.5'],
+  notes: ['M5 3.5h10v13H5z', 'M7.5 7h5', 'M7.5 10h5', 'M7.5 13h3'],
+  video: ['M3 5.5h10v9H3z', 'M13 9l4-2.5v7L13 11'],
+  clock: ['M10 3.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z', 'M10 6.5V10l2.5 1.5'],
+  gem: ['M6 4h8l3 4-7 8.5L3 8z', 'M3 8h14', 'M8 4L7 8l3 8.5', 'M12 4l1 4-3 8.5'],
+  scissors: ['M6 6.5a2 2 0 1 0 0-.01', 'M6 15.5a2 2 0 1 0 0-.01', 'M7.6 7.5L16 14', 'M7.6 14.5L16 8'],
+  warn: ['M10 3.5l7 12.5H3z', 'M10 8.5v3.5', 'M10 14h.01'],
+};
+
+function lineIcon(kind: keyof typeof LINE_ICONS, size = 16): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.7');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('ico');
+  for (const d of LINE_ICONS[kind]) {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function renderMapsPage(s: DashboardState): void {
+  const m = s.maps;
+  // While the setup shows, what's typed stays: the page only redraws on a new
+  // step, a pick, or ffmpeg/folder news from main.
+  const key = JSON.stringify(
+    wizard ? ['wizard', wizard.step, m?.ffmpeg, m?.folder, s.logPath] : ['history', m, recordingOpen, s.logPath],
+  );
+  if (key === settingsKey) return;
+  settingsKey = key;
+  const view = $('settings-view');
+  if (!m) {
+    view.replaceChildren(el('p', 'empty', 'Loading...'));
+    return;
+  }
+  view.classList.toggle('library', !wizard && m.setUp);
+  if (wizard) view.replaceChildren(wizardCard(m, s));
+  else if (!m.setUp) view.replaceChildren(mapsIntro());
+  else {
+    // The library stays on the page between updates, so its video plays on.
+    if (!library.root.isConnected) {
+      historyKey = '';
+      view.replaceChildren(historyHead, library.root);
+    }
+    const head = JSON.stringify([m.enabled, m.status, m.settings, m.filter, m.watching, m.note, m.ffmpeg, m.folder, recordingOpen]);
+    if (head !== historyKey) {
+      historyKey = head;
+      historyHead.replaceChildren(...historyPage(m));
+    }
+    library.update(m);
+  }
+}
+
+/** Draws the page again now, for a pick in the setup. */
+function redrawMaps(): void {
+  settingsKey = '';
+  if (state) render();
+}
+
+function startWizard(m: MapsState): void {
+  const settings = { ...m.settings, extraItems: [...m.settings.extraItems] };
+  const preset = settings.minUnit === 'divine' && VALUE_PRESETS.includes(settings.minValue);
+  wizard = { step: 'drops', settings, preview: null, custom: !preset };
+  redrawMaps();
+}
+
+function mapsIntro(): HTMLElement {
+  const card = el('section', 'maps-hero');
+  const points = el('div', 'hero-points');
+  const point = (kind: keyof typeof LINE_ICONS, title: string, sub: string) => {
+    const p = el('div', 'hero-point');
+    const text = el('div');
+    text.append(el('strong', undefined, title), el('span', undefined, sub));
+    p.append(lineIcon(kind, 22), text);
+    return p;
+  };
+  points.append(
+    point('clock', 'Every map', 'Time and deaths'),
+    point('gem', 'Valuable drops', 'Priced as they drop'),
+    point('scissors', 'Clips', 'Of any drop, to share'),
+  );
+  const start = makeButton('Set up', () => state?.maps && startWizard(state.maps), 'btn big primary');
+  start.append(lineIcon('right'));
+  card.append(el('h1', undefined, 'Map history'), el('p', 'hero-sub', 'Off. Takes a minute to set up.'), points, start);
+  return card;
+}
+
+function wizardCard(m: MapsState, s: DashboardState): HTMLElement {
+  const w = wizard!;
+  const at = WIZARD_STEPS.findIndex((x) => x.id === w.step);
+  const step = WIZARD_STEPS[at]!;
+  const go = (to: WizardStep) => {
+    w.step = to;
+    redrawMaps();
+  };
+  const close = () => {
+    wizard = null;
+    redrawMaps();
+  };
+
+  const stepper = el('ol', 'stepper');
+  WIZARD_STEPS.forEach((x, i) => {
+    const li = el('li', i < at ? 'done' : i === at ? 'current' : undefined);
+    li.dataset.step = x.id;
+    const dot = el('span', 'dot');
+    if (i < at) dot.append(lineIcon('check', 14));
+    else dot.textContent = String(i + 1);
+    li.append(dot, el('span', undefined, x.name));
+    stepper.append(li);
+  });
+  const shut = makeButton('', close, 'icon-btn wiz-close');
+  shut.title = 'Close';
+  shut.setAttribute('aria-label', 'Close');
+  shut.append(lineIcon('close', 16));
+  const top = el('div', 'wiz-top');
+  top.append(stepper, shut);
+
+  const body = el('div', 'wiz-body');
+  if (w.step === 'drops') body.append(...dropsStep(w));
+  else if (w.step === 'record') body.append(...recordStep(w, m));
+  else body.append(...readyStep(w, m, s));
+
+  const back = makeButton('Back', () => go(WIZARD_STEPS[at - 1]!.id), 'btn big ghost');
+  back.prepend(lineIcon('left'));
+  back.disabled = at === 0;
+  const last = at === WIZARD_STEPS.length - 1;
+  const next = makeButton(last ? 'Turn on' : 'Next', () => {
+    if (!last) return go(WIZARD_STEPS[at + 1]!.id);
+    const settings = w.settings;
+    wizard = null;
+    settingsKey = '';
+    void api.mapsSetup(settings).then(apply);
+  }, 'btn big primary');
+  next.append(lineIcon(last ? 'check' : 'right'));
+  const foot = el('div', 'wiz-foot');
+  foot.append(back, el('span', 'grow'), next);
+
+  const card = el('section', 'wiz');
+  card.dataset.step = w.step;
+  card.setAttribute('aria-label', 'Set up Map history');
+  card.append(top, el('h1', 'wiz-title', step.title), body, foot);
+  return card;
+}
+
+function dropsStep(w: NonNullable<typeof wizard>): HTMLElement[] {
+  const chips = el('div', 'value-chips');
+  chips.setAttribute('role', 'radiogroup');
+  chips.setAttribute('aria-label', 'Worth at least');
+  const isPreset = (v: number) => !w.custom && w.settings.minUnit === 'divine' && w.settings.minValue === v;
+  for (const v of VALUE_PRESETS) {
+    const chip = makeButton(`${v} div`, () => {
+      w.settings.minValue = v;
+      w.settings.minUnit = 'divine';
+      w.custom = false;
+      schedulePreview(0);
+      redrawMaps();
+    }, `value-chip${isPreset(v) ? ' on' : ''}`);
+    chip.setAttribute('role', 'radio');
+    chip.setAttribute('aria-checked', String(isPreset(v)));
+    chips.append(chip);
+  }
+  const other = makeButton('Other', () => {
+    w.custom = true;
+    redrawMaps();
+    document.querySelector<HTMLInputElement>('.custom-value .num-input')?.focus();
+  }, `value-chip${w.custom ? ' on' : ''}`);
+  other.setAttribute('role', 'radio');
+  other.setAttribute('aria-checked', String(w.custom));
+  chips.append(other);
+
+  const parts: HTMLElement[] = [el('div', 'wiz-label', 'Worth at least'), chips];
+  if (w.custom) {
+    const min = el('input', 'num-input');
+    min.type = 'number';
+    min.min = '0';
+    min.step = 'any';
+    min.value = String(w.settings.minValue);
+    min.setAttribute('aria-label', 'Least value');
+    const unit = el('select', 'unit-select');
+    unit.setAttribute('aria-label', 'Currency');
+    for (const u of ['divine', 'exalted', 'chaos'] as const) {
+      const o = el('option', undefined, u);
+      o.value = u;
+      unit.append(o);
+    }
+    unit.value = w.settings.minUnit;
+    const update = () => {
+      const value = Number(min.value);
+      if (Number.isFinite(value) && value >= 0) w.settings.minValue = value;
+      w.settings.minUnit = unit.value as MapsSettings['minUnit'];
+      schedulePreview();
+    };
+    min.addEventListener('input', update);
+    unit.addEventListener('change', update);
+    const row = el('div', 'custom-value');
+    row.append(min, unit);
+    parts.push(row);
+  }
+  const preview = el('div', 'wiz-preview');
+  preview.id = 'maps-preview';
+  parts.push(preview);
+
+  const extra = el('textarea', 'extra-items');
+  extra.rows = 2;
+  extra.placeholder = 'Other items, one name per line';
+  extra.value = w.settings.extraItems.join('\n');
+  extra.setAttribute('aria-label', 'Always note');
+  extra.addEventListener('input', () => {
+    w.settings.extraItems = extra.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    schedulePreview();
+  });
+  parts.push(el('div', 'wiz-label', 'Always note, whatever they are worth'), filterTierRow(w), extra);
+  // Drawn once the page is in place.
+  queueMicrotask(() => {
+    paintPreview();
+    if (!w.preview) schedulePreview(0);
+  });
+  return parts;
+}
+
+/** The loot filter's S tier, on or off. paintPreview fills in the filter once main has read it. */
+function filterTierRow(w: NonNullable<typeof wizard>): HTMLElement {
+  const row = el('div', `filter-tier${w.settings.filterTier ? '' : ' off'}`);
+  row.id = 'maps-filter';
+  const toggle = el('label', 'toggle');
+  const box = el('input');
+  box.type = 'checkbox';
+  box.checked = w.settings.filterTier;
+  box.setAttribute('aria-label', "Your loot filter's S tier");
+  box.addEventListener('change', () => {
+    w.settings.filterTier = box.checked;
+    row.classList.toggle('off', !box.checked);
+    schedulePreview(0);
+  });
+  const text = el('span', 'filter-tier-text');
+  text.append(el('strong', undefined, "Your loot filter's S tier"), el('span', 'filter-tier-sub', 'Reading your filter...'));
+  toggle.append(box, el('span', 'track'), text);
+  row.append(toggle, el('div', 'preview-tags filter-tier-tags'));
+  return row;
+}
+
+function paintFilterTier(f: MapsPreview['filter']): void {
+  const row = document.getElementById('maps-filter');
+  const sub = row?.querySelector('.filter-tier-sub');
+  const tags = row?.querySelector('.filter-tier-tags');
+  if (!row || !sub || !tags) return;
+  sub.classList.toggle('bad', !!f.problem);
+  if (f.problem || !f.name) {
+    sub.textContent = f.problem ?? 'No loot filter.';
+    tags.replaceChildren();
+    return;
+  }
+  sub.textContent = f.count
+    ? `${f.count} ${f.count === 1 ? 'item' : 'items'} from ${f.name}. Follows the filter when you change it.`
+    : `${f.name} has no S tier items to note.`;
+  row.title = 'Rules that also ask for rarity, level or quality are left out: a ground label only shows the name.';
+  const shown = f.sample.slice(0, 5).map((name) => el('span', 'tag', name));
+  if (f.count > shown.length) shown.push(el('span', 'tag more', `+${f.count - shown.length} more`));
+  tags.replaceChildren(...shown);
+}
+
+function choiceCard(kind: keyof typeof LINE_ICONS, title: string, sub: string, on: boolean, pick: () => void): HTMLButtonElement {
+  const b = makeButton('', pick, `choice${on ? ' on' : ''}`);
+  b.setAttribute('role', 'radio');
+  b.setAttribute('aria-checked', String(on));
+  const text = el('span', 'choice-text');
+  text.append(el('strong', undefined, title), el('span', undefined, sub));
+  b.append(lineIcon(kind, 26), text);
+  if (on) {
+    const badge = el('span', 'choice-check');
+    badge.append(lineIcon('check', 13));
+    b.append(badge);
+  }
+  return b;
+}
+
+function recordStep(w: NonNullable<typeof wizard>, m: MapsState): HTMLElement[] {
+  const set = (on: boolean) => {
+    w.settings.record = on;
+    redrawMaps();
+  };
+  const choices = el('div', 'choices');
+  choices.setAttribute('role', 'radiogroup');
+  choices.setAttribute('aria-label', 'Recording');
+  choices.append(
+    choiceCard('notes', 'Just notes', 'Time, deaths and drops', !w.settings.record, () => set(false)),
+    choiceCard('video', 'Notes and video', 'Clip any drop later', w.settings.record, () => set(true)),
+  );
+  if (!w.settings.record) return [choices];
+
+  const rows = el('div', 'wiz-rows');
+  rows.append(
+    recorderRow(m),
+    ...recordingRows(w.settings, m, (patch, redraw) => {
+      Object.assign(w.settings, patch);
+      if (redraw) redrawMaps();
+    }, 'input'),
+  );
+  return [choices, rows, el('p', 'wiz-note', 'Clips are only cut when you ask, and kept.')];
+}
+
+/**
+ * The recording choices, for the setup and the Map history's Recording panel:
+ * quality, frame rate, sound, folder, how long videos are kept, clip length.
+ * `change` gets each pick; `redraw` when the rows must show it (a chip).
+ */
+function recordingRows(
+  st: MapsSettings,
+  m: MapsState,
+  change: (patch: Partial<MapsSettings>, redraw: boolean) => void,
+  numbersOn: 'input' | 'change',
+): HTMLElement[] {
+  const chipGroup = (label: string, chips: { text: string; sub?: string; on: boolean; pick: () => void }[]) => {
+    const group = el('div', 'seg-chips');
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-label', label);
+    for (const c of chips) {
+      const b = makeButton(c.text, c.pick, `seg-chip${c.on ? ' on' : ''}`);
+      if (c.sub) b.append(el('span', 'seg-sub', c.sub));
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(c.on));
+      group.append(b);
+    }
+    return group;
+  };
+
+  const preset = recordPreset(st.quality, st.maxMbps);
+  const quality = chipGroup(
+    'Quality',
+    RECORD_PRESETS.map((p) => ({
+      text: p.name,
+      sub: `${formatAmount(gbPerHour(p.maxMbps, st.codec) ?? 0)} GB/h`,
+      on: preset === p.id,
+      pick: () => change({ quality: p.quality, maxMbps: p.maxMbps }, true),
+    })),
+  );
+  quality.title = 'The most an hour of video takes. Busy maps reach it; quiet ones take less.';
+  const qualityRow = wizRow('Quality', quality);
+  if (!preset) {
+    qualityRow.lastElementChild!.append(
+      el('span', 'muted', `Your own: ${st.quality}, ${st.maxMbps ? `up to ${formatAmount(gbPerHour(st.maxMbps, st.codec) ?? 0)} GB/h` : 'no cap'}`),
+    );
+  }
+
+  // Only where the graphics card can record AV1, or it's picked already (and the card is gone).
+  const format =
+    m.ffmpeg.av1 || st.codec === 'av1'
+      ? wizRow(
+          'Format',
+          chipGroup('Format', [
+            { text: 'H.264', sub: 'Plays anywhere', on: st.codec !== 'av1', pick: () => change({ codec: 'h264' }, true) },
+            { text: 'AV1', sub: 'A quarter smaller', on: st.codec === 'av1', pick: () => change({ codec: 'av1' }, true) },
+          ]),
+          ...(st.codec === 'av1' ? [el('span', 'muted', 'Clips are still H.264')] : []),
+        )
+      : null;
+  if (format) format.title = 'AV1 keeps the same picture in about a quarter less room. Clips you cut are made H.264, so they play anywhere.';
+
+  const rates = [30, 60];
+  if (!rates.includes(st.fps)) rates.push(st.fps);
+  const fps = chipGroup(
+    'Frame rate',
+    rates.sort((a, b) => a - b).map((r) => ({ text: `${r} fps`, on: st.fps === r, pick: () => change({ fps: r }, true) })),
+  );
+
+  const sound = el('label', 'toggle');
+  const box = el('input');
+  box.type = 'checkbox';
+  box.checked = st.gameSound;
+  box.setAttribute('aria-label', 'Game sound');
+  box.addEventListener('change', () => change({ gameSound: box.checked }, false));
+  sound.append(box, el('span', 'track'), el('span', 'toggle-text', 'Game only, no voice chat or music'));
+
+  const keep = el('span', 'keep');
+  keep.append(
+    numberInput(st.keepDays, (v) => change({ keepDays: v }, false), 'Days to keep', numbersOn),
+    ' days, up to ',
+    numberInput(st.keepGb, (v) => change({ keepGb: v }, false), 'GB to keep', numbersOn),
+    ' GB',
+  );
+  const clips = el('span', 'keep');
+  clips.append(
+    numberInput(st.clipSeconds, (v) => change({ clipSeconds: v }, false), 'Clip length in seconds', numbersOn),
+    ' s long, from ',
+    numberInput(st.clipLeadSeconds, (v) => change({ clipLeadSeconds: v }, false), 'Seconds before the moment', numbersOn),
+    ' s before',
+  );
+  return [
+    qualityRow,
+    ...(format ? [format] : []),
+    wizRow('Frame rate', fps),
+    wizRow('Sound', sound),
+    wizRow('Folder', el('span', 'muted path', m.folder), makeButton('Change...', () => void api.mapsFolder('choose').then(apply))),
+    wizRow('Keep videos', keep),
+    wizRow('Clips', clips),
+  ];
+}
+
+function wizRow(name: string, ...value: (HTMLElement | string)[]): HTMLElement {
+  const row = el('div', 'wiz-row');
+  const v = el('div', 'wiz-row-value');
+  v.append(...value);
+  row.append(el('span', 'wiz-row-name', name), v);
+  return row;
+}
+
+function recorderRow(m: MapsState): HTMLElement {
+  const f = m.ffmpeg;
+  if (f.checking) return wizRow('Recorder', el('span', 'muted', 'Checking...'));
+  if (f.encoder) {
+    const ok = el('span', 'ok-line');
+    ok.append(lineIcon('check', 14), f.bundled ? `Ready, with your ${f.encoder}` : `ffmpeg ${f.version ?? ''}, with your ${f.encoder}`);
+    if (f.bundled) return wizRow('Recorder', ok);
+    return wizRow('Recorder', ok, makeButton('Change...', () => void api.mapsFfmpeg('choose').then(apply)));
+  }
+  const bad = el('span', 'bad-line');
+  bad.append(lineIcon('warn', 14), f.problem ?? 'ffmpeg was not found.');
+  return wizRow(
+    'Recorder',
+    bad,
+    makeButton('Choose ffmpeg.exe...', () => void api.mapsFfmpeg('choose').then(apply)),
+    makeButton('Look again', () => void api.mapsFfmpeg('find').then(apply)),
+  );
+}
+
+function readyStep(w: NonNullable<typeof wizard>, m: MapsState, s: DashboardState): HTMLElement[] {
+  const list = el('ul', 'ready-list');
+  const item = (ok: boolean, text: string, ...extra: HTMLElement[]) => {
+    const li = el('li', ok ? 'yes' : 'no');
+    li.append(lineIcon(ok ? 'check' : 'warn', 16), el('span', undefined, text), ...extra);
+    list.append(li);
+  };
+  const st = w.settings;
+  const count = w.preview ? ` (${w.preview.count} items now)` : '';
+  item(true, `Notes drops worth ${formatAmount(st.minValue)} ${UNIT_SHORT[st.minUnit]} or more${count}`);
+  if (st.filterTier) {
+    const f = w.preview?.filter;
+    if (f?.problem || (f && !f.name)) item(false, `No S tier: ${f.problem ?? 'no loot filter'}`);
+    else item(true, f ? `And the S tier of ${f.name} (${f.count} items), as you change it` : "And your loot filter's S tier");
+  }
+  if (st.extraItems.length) item(true, `And always: ${st.extraItems.join(', ')}`);
+  if (!st.record) item(true, 'No recording');
+  else if (m.ffmpeg.encoder) item(true, st.gameSound ? 'Records each map, with game sound' : 'Records each map, without sound');
+  else item(false, "Can't record yet: ffmpeg is missing", makeButton('Fix', () => {
+    w.step = 'record';
+    redrawMaps();
+  }, 'link'));
+  if (s.logPath) item(true, 'Game log found');
+  else item(false, 'Game log not found', makeButton('Choose...', chooseLog, 'link'));
+  return [list, el('p', 'wiz-note', 'Only runs while you are in a map. Nothing leaves your PC.')];
+}
+
+/** A whole number box; `on` 'change' reports once typing is done (the box is drawn again after each save). */
+function numberInput(value: number, onChange: (v: number) => void, label: string, on: 'input' | 'change' = 'input'): HTMLInputElement {
+  const input = el('input', 'num-input');
+  input.type = 'number';
+  input.min = '0';
+  input.value = String(value);
+  input.setAttribute('aria-label', label);
+  input.addEventListener(on, () => {
+    const v = Number(input.value);
+    if (Number.isFinite(v) && v >= 0) onChange(Math.round(v));
+  });
+  return input;
+}
+
+/** Asks main what the setup's settings would watch for, a moment after typing stops. */
+function schedulePreview(delay = 400): void {
+  window.clearTimeout(previewTimer);
+  previewTimer = window.setTimeout(() => {
+    const w = wizard;
+    if (!w) return;
+    const asked = JSON.stringify(w.settings);
+    void api.mapsPreview(w.settings).then((preview) => {
+      if (wizard !== w || JSON.stringify(w.settings) !== asked) return;
+      w.preview = preview;
+      paintPreview();
+    });
+  }, delay);
+}
+
+function paintPreview(): void {
+  const box = document.getElementById('maps-preview');
+  const p = wizard?.preview;
+  if (!box) return;
+  if (!p) {
+    box.replaceChildren(el('span', 'muted', 'Checking prices...'));
+    return;
+  }
+  const head = el('div', 'preview-head');
+  head.append(el('span', 'preview-count', String(p.count)), el('span', 'muted', p.count === 1 ? 'item right now' : 'items right now'));
+  const tags = el('div', 'preview-tags');
+  for (const name of p.sample.slice(0, 6)) tags.append(el('span', 'tag', name));
+  box.replaceChildren(head, ...(p.sample.length ? [tags] : []), ...(p.error ? [el('p', 'bad', p.error)] : []));
+  paintFilterTier(p.filter);
+}
+
+/** A value in divine as the page shows it: "1.5 div", "40 ex". */
+function valueText(divine: number, rates: MapsState['rates']): string {
+  const price = rates ? priceIn(divine, 'auto', rates) : undefined;
+  return price ? `${formatAmount(price.amount)} ${UNIT_SHORT[price.currency]}` : `${formatAmount(divine)} div`;
+}
+
+function historyPage(m: MapsState): HTMLElement[] {
+  const head = el('div', 'view-head');
+  head.append(el('h1', undefined, 'Map history'), el('span', `note ${m.enabled ? 'on' : ''}`, m.enabled ? 'On' : 'Off'));
+  const tools = el('span', 'view-tools');
+  tools.append(
+    makeButton(m.enabled ? 'Turn off' : 'Turn on', () => void api.mapsEnable(!m.enabled).then(apply)),
+    recordingButton(),
+    makeButton('Set up again...', () => startWizard(m)),
+    makeButton('Open folder', () => void api.mapsFolder('open').then(apply)),
+  );
+  head.append(tools);
+  const status = el('p', 'maps-status', m.status);
+  const what = [`worth ${formatAmount(m.settings.minValue)} ${UNIT_SHORT[m.settings.minUnit]} or more`];
+  if (m.filter?.name && !m.filter.problem) what.push(`the S tier of ${m.filter.name}`);
+  if (m.settings.extraItems.length) what.push(`${m.settings.extraItems.length} named`);
+  const list = what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what[what.length - 1]}` : what[0];
+  const watching = el('p', 'muted', `Watching for ${m.watching} items: ${list}.`);
+  const parts: HTMLElement[] = [head, status, watching];
+  if (m.filter?.problem) parts.push(el('p', 'bad', `Your filter's S tier isn't noted: ${m.filter.problem}`));
+  if (recordingOpen) parts.push(recordingPanel(m));
+  if (m.note) {
+    const note = el('p', `maps-note ${m.note.ok ? 'ok' : 'bad'}`, m.note.text);
+    const saved = m.note.clip;
+    if (saved) {
+      // A clip just saved: open it, or find it in File Explorer to share it.
+      const target = saved.target as number | `c${number}`;
+      note.append(
+        makeButton('Open', () => void api.mapsOpen(saved.runId, target, 'open').then(apply), 'link'),
+        makeButton('Show in folder', () => void api.mapsOpen(saved.runId, target, 'folder').then(apply), 'link'),
+      );
+    }
+    parts.push(note);
+  }
+  return parts;
+}
+
+function recordingButton(): HTMLButtonElement {
+  const b = makeButton('Recording', () => {
+    recordingOpen = !recordingOpen;
+    redrawMaps();
+  }, `btn small${recordingOpen ? ' on' : ''}`);
+  b.setAttribute('aria-expanded', String(recordingOpen));
+  return b;
+}
+
+/** Recording settings, saved as they're picked; they apply from the next map. */
+function recordingPanel(m: MapsState): HTMLElement {
+  const st = m.settings;
+  const save = (patch: Partial<MapsSettings>) => void api.mapsRecording(patch).then(apply);
+  const card = el('section', 'card recording-panel');
+  card.setAttribute('aria-label', 'Recording settings');
+  const head = el('div', 'card-head');
+  const on = el('label', 'toggle');
+  const box = el('input');
+  box.type = 'checkbox';
+  box.checked = st.record;
+  box.setAttribute('aria-label', 'Record each map');
+  box.addEventListener('change', () => save({ record: box.checked }));
+  on.append(box, el('span', 'track'), el('span', 'toggle-text', 'Record each map'));
+  head.append(el('h2', undefined, 'Recording'), on);
+  card.append(head);
+  if (!st.record) {
+    card.append(el('p', 'muted', 'Off: Map history keeps notes only (time, deaths and drops).'));
+    return card;
+  }
+  const rows = el('div', 'wiz-rows');
+  rows.append(recorderRow(m), ...recordingRows(st, m, (patch) => save(patch), 'change'));
+  card.append(rows, el('p', 'wiz-note', 'Changes apply from the next map. Clips are only cut when you ask, and kept.'));
+  return card;
+}
+
+// ---------------------------------------------------------------- settings pages
+
+function renderSettings(view: ViewId): void {
+  if (!state) return;
+  const s = state;
+  $('settings-view').classList.toggle('maps', view === 'maps');
+  if (view === 'maps') {
+    renderMapsPage(s);
+    return;
+  }
+  const key = JSON.stringify([view, s.keybinds, s.capturing, s.keyNote, s.guideVisible, s.signedIn, s.logPath, s.settingsPath]);
+  if (key === settingsKey) return;
+  settingsKey = key;
+  $('settings-view').replaceChildren(...(view === 'keybinds' ? keybindsPage(s) : generalPage(s)));
+}
+
+function keybindsPage(s: DashboardState): HTMLElement[] {
+  const head = el('div', 'view-head');
+  head.append(el('h1', undefined, 'Keybinds'), el('span', 'note', 'Click a key, then press the new one.'));
+  return [
+    head,
+    ...KEYBIND_GROUPS.map((g) => {
+      const card = el('section', 'card binds');
+      card.dataset.group = g.id;
+      const cardHead = el('div', 'card-head');
+      cardHead.append(el('h2', undefined, g.name));
+      card.append(cardHead, ...s.keybinds.filter((k) => k.group === g.id).map((k) => keybindRow(k, s)));
+      return card;
+    }),
+  ];
+}
+
+function keybindRow(k: KeybindRow, s: DashboardState): HTMLElement {
+  const row = el('div', 'bind');
+  row.dataset.key = k.id;
+  row.title = k.hint;
+  const name = el('span', 'bind-name', k.name);
+  row.append(name);
+  // The guide is the one overlay that stays up, so its row can show or hide it too.
+  if (k.id === 'guideToggle') {
+    const toggle = makeButton(s.guideVisible ? 'Hide' : 'Show', () => void api.toggleGuide().then(apply), 'chip');
+    toggle.classList.add('guide-toggle');
+    toggle.title = s.guideVisible ? 'The guide is on screen: hide it' : 'Show the guide by the minimap';
+    name.append(toggle);
+  }
+  const capturing = s.capturing === k.id;
+  const note = el('span', 'bind-note');
+  if (capturing) note.append('Press the new key. Esc cancels.');
+  else if (s.keyNote?.id === k.id) {
+    note.textContent = s.keyNote.text;
+    note.classList.add(s.keyNote.ok ? 'ok' : 'bad');
+  } else if (k.taken) {
+    note.textContent = 'Taken by another app';
+    note.classList.add('bad');
+  }
+  const cap = el('button', `keycap big${k.accelerator ? '' : ' off'}${capturing ? ' capturing' : ''}${k.taken ? ' taken' : ''}`);
+  cap.type = 'button';
+  cap.textContent = capturing ? '...' : k.label || 'Off';
+  cap.title = capturing ? 'Press a key, or Esc to cancel' : 'Change this key';
+  cap.addEventListener('click', () => void api.captureKey(capturing ? null : k.id).then(apply));
+  const tools = el('span', 'bind-tools');
+  if (!k.isDefault) {
+    const reset = iconButton('reset', k.defaultLabel ? `Back to ${k.defaultLabel}` : 'Back to off', () => void api.editKey(k.id, 'reset').then(apply));
+    tools.append(reset);
+  }
+  if (k.accelerator) tools.append(iconButton('clear', 'Turn this key off', () => void api.editKey(k.id, 'clear').then(apply)));
+  row.append(note, cap, tools);
+  return row;
+}
+
+const TOOL_ICONS = {
+  reset: ['M4.5 8a6 6 0 1 1 1 5.5', 'M4.5 3.5V8H9'],
+  clear: ['M5.5 5.5l9 9', 'M14.5 5.5l-9 9'],
+};
+
+function iconButton(kind: keyof typeof TOOL_ICONS, title: string, onClick: () => void): HTMLButtonElement {
+  const b = makeButton('', onClick, `icon-btn ${kind}`);
+  b.title = title;
+  b.setAttribute('aria-label', title);
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.8');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  for (const d of TOOL_ICONS[kind]) {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  b.append(svg);
+  return b;
+}
+
+function generalPage(s: DashboardState): HTMLElement[] {
+  const head = el('div', 'view-head');
+  head.append(el('h1', undefined, 'General'));
+  const card = el('section', 'card general');
+  card.append(
+    setting('log', 'Game log', s.logPath ?? 'Client.txt not found', !s.logPath, makeButton(s.logPath ? 'Change...' : 'Choose...', chooseLog)),
+    setting(
+      'account',
+      'pathofexile.com',
+      s.signedIn ? 'Signed in' : 'Not signed in',
+      false,
+      makeButton(s.signedIn ? 'Sign out' : 'Sign in...', () => void api.account().then(apply)),
+    ),
+    setting(
+      'file',
+      'Settings file',
+      s.settingsPath,
+      false,
+      makeButton('Open', () => void api.settingsFile('open').then(apply)),
+      makeButton('Reload', () => void api.settingsFile('reload').then(apply)),
+    ),
+  );
+  return [head, card];
+}
+
+function setting(id: string, name: string, value: string, bad: boolean, ...actions: HTMLElement[]): HTMLElement {
+  const row = el('div', 'setting');
+  row.dataset.setting = id;
+  const val = el('span', `setting-value${bad ? ' bad' : ''}`, value);
+  val.title = value;
+  const tools = el('span', 'setting-tools');
+  tools.append(...actions);
+  row.append(el('span', 'setting-name', name), val, tools);
+  return row;
+}
+
+function chooseLog(): void {
+  void api.chooseLog().then(apply);
+}
+
 // ---------------------------------------------------------------- page
 
 function render(): void {
@@ -566,14 +1277,17 @@ function render(): void {
   $('page-name').textContent = narrow ? (state.tiles.find((t) => t.id === page)?.name ?? 'Dashboard') : 'Dashboard';
   renderTiles(state.tiles, page);
   renderGamePill(snap);
-  // An app's page covers the dashboard: nothing more to draw under it.
+  const view = isViewId(page) ? page : null;
+  document.body.classList.toggle('settings', !!view);
+  $('settings-view').hidden = !view;
+  if (view !== 'maps') library.pause();
+  if (view) renderSettings(view);
+  // An app's page or a settings page covers the dashboard: nothing more to draw under it.
   if (narrow) return;
   renderSession(snap);
   renderCharacterPicker(snap, state.picked);
   renderCharacter(snap);
   renderMaps(snap);
-  $('log-path').textContent = state.logPath ? `Reading ${state.logPath}` : 'The game\'s Client.txt was not found.';
-  $('choose-log').textContent = state.logPath ? 'Change...' : 'Choose Client.txt...';
 }
 
 function apply(next: DashboardState): void {
@@ -585,11 +1299,28 @@ function apply(next: DashboardState): void {
 $<HTMLSelectElement>('character').addEventListener('change', (e) => {
   void api.setCharacter((e.target as HTMLSelectElement).value).then(apply);
 });
+// While a hotkey waits for its new key, every key press goes to main (and
+// nowhere else: not to the page, nor the window's own keys like Ctrl+W).
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (!state?.capturing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    void api.pressKey({ code: e.code, control: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey }).then(apply);
+  },
+  true,
+);
+window.addEventListener(
+  'keyup',
+  (e) => {
+    if (state?.capturing) e.preventDefault();
+  },
+  true,
+);
 $('new-session').addEventListener('click', () => {
   void api.newSession(!state?.snapshot.session?.reset).then(apply);
-});
-$('choose-log').addEventListener('click', () => {
-  void api.chooseLog().then(apply);
 });
 api.onUpdate(apply);
 
@@ -600,7 +1331,7 @@ function reportArea(): void {
 }
 new ResizeObserver(() => reportArea()).observe($('page-area'));
 window.setInterval(() => {
-  if (state?.snapshot.running) render();
+  if (state?.snapshot.running && state.page === 'home') render();
 }, 1000);
 
 void api.load().then(apply);

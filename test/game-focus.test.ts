@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isGameWindow, overlaysAllowed, parseForegroundLine } from '../src/core/game-focus';
+import { isGameWindow, overlaysAllowed, parseForegroundLine, windowOverGame } from '../src/core/game-focus';
 import { HIDE_DELAY_MS, OverlayGate, type GatedWindow } from '../src/main/overlay-gate';
 
 const OWN_PID = 4242;
@@ -130,5 +130,24 @@ describe('OverlayGate', () => {
     win.destroyed = true;
     gate.update(true);
     expect(win.shown).toBe(false);
+  });
+});
+
+describe('windowOverGame (text in the app\'s own windows is left out of a screen check)', () => {
+  it('always counts the always-on-top overlays', () => {
+    expect(windowOverGame({ alwaysOnTop: true, focused: false }, true)).toBe(true);
+    expect(windowOverGame({ alwaysOnTop: true, focused: false }, undefined)).toBe(true);
+  });
+
+  it('never counts another window while the game is in front, even one Electron calls focused', () => {
+    // The dashboard opened at start-up behind the game still reported focused,
+    // and a one-row list under it went missing.
+    expect(windowOverGame({ alwaysOnTop: false, focused: true }, true)).toBe(false);
+  });
+
+  it('counts a focused window when the app is in front, or when the foreground isn\'t followed', () => {
+    expect(windowOverGame({ alwaysOnTop: false, focused: true }, false)).toBe(true);
+    expect(windowOverGame({ alwaysOnTop: false, focused: true }, undefined)).toBe(true);
+    expect(windowOverGame({ alwaysOnTop: false, focused: false }, false)).toBe(false);
   });
 });

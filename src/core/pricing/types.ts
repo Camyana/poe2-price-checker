@@ -24,6 +24,12 @@ export interface Toggle<T> {
 export interface StatFilterDraft {
   /** Trade stat id. */
   id: string;
+  /**
+   * Other trade stats the site words exactly like `id` (see
+   * StatMatch.alternatives): an item has one of them, and the search asks
+   * for any of them with this filter's Min and Max.
+   */
+  anyOf?: string[];
   /** The line as it reads on the item. */
   label: string;
   source: string;
@@ -82,11 +88,14 @@ export interface StatGroupDraft {
 
 /**
  * A filter on an item property the trade site computes itself: armour,
- * evasion, energy shield, runic ward, block or spirit.
+ * evasion, energy shield, runic ward, block or spirit; on a waystone its
+ * pack size, rarity and the other totals (see waystone.ts).
  */
 export interface PropertyFilterDraft {
-  /** Key in the trade site's equipment_filters, e.g. "ar". */
+  /** Key in the trade site's equipment_filters, e.g. "ar", or map_filters with `group` "map". */
   id: string;
+  /** "map": a waystone total, searched in the site's map_filters ("Endgame Filters"). */
+  group?: 'map';
   label: string;
   enabled: boolean;
   /**
@@ -120,8 +129,19 @@ export interface SearchDraft {
   status: string;
   name?: string;
   type?: string;
-  /** The trade site's rarity option: a check searches unique or nonunique; Weigh stats compares a rare with other rares. */
-  rarity?: 'unique' | 'nonunique' | 'rare' | 'magic';
+  /**
+   * The trade site's item category (type_filters.category), for a search
+   * that leaves the type open: a waystone is searched as "map.waystone" with
+   * its tier as a filter, so the tier can be widened.
+   */
+  category?: string;
+  /**
+   * The trade site's Item Rarity option. A check searches unique or nonunique
+   * (any rarity but unique); the overlay's rarity picker narrows a non-unique
+   * to normal, magic or rare (see rarity.ts). (2026-12-19: the site's options
+   * are Any, Normal, Magic, Rare, Unique, Unique (Foil) and Any Non-Unique.)
+   */
+  rarity?: 'unique' | 'nonunique' | 'normal' | 'magic' | 'rare';
   /** The checked item's own rarity (equipment), for Weigh stats' "any copy" search. */
   itemRarity?: 'Normal' | 'Magic' | 'Rare' | 'Unique';
   /**
@@ -166,9 +186,26 @@ export interface SearchDraft {
     quality?: Toggle<Range>;
     gemLevel?: Toggle<Range>;
     waystoneTier?: Toggle<Range>;
+    /**
+     * How many mods (prefixes and suffixes) to ask for: the site's "#
+     * Modifiers". Set for waystones; itemValue is the item's own count.
+     */
+    modifiers?: Toggle<Range> & { itemValue?: number };
     /** Augment sockets, filled or empty: set for Exceptional bases. */
     sockets?: Toggle<Range>;
+    /** A skill gem's support sockets (the site's "Gem Sockets"). */
+    gemSockets?: Toggle<Range>;
+    /** An unidentified item's tier, "Unidentified (Tier 4)": the site's "Unidentified Tier". */
+    unidentifiedTier?: Toggle<Range>;
+    /** A trial item's area level (Djinn Barya, Inscribed Ultimatum): see trials.ts. */
+    areaLevel?: Toggle<Range>;
     corrupted?: Toggle<boolean>;
+    /** Twice corrupted or not, for a corrupted item. */
+    twiceCorrupted?: Toggle<boolean>;
+    /** Mirrored or not (a mirrored copy can't be changed). */
+    mirrored?: Toggle<boolean>;
+    /** Sanctified or not (a sanctified item can't be changed). */
+    sanctified?: Toggle<boolean>;
     /**
      * Only listings priced in this currency: a trade site price option,
      * e.g. "exalted_divine" (Exalted or Divine Orbs).
@@ -342,6 +379,12 @@ export interface PricingContext {
    * this many ms is answered from memory instead of asking the trade site again.
    */
   reuseMs?: number;
+  /**
+   * A check from the overlay: when nothing but the player's own listing
+   * matches, search a little looser and show the closest (closest.ts).
+   * Off for edited searches, Weigh stats and the sale tracker.
+   */
+  findClosest?: boolean;
 }
 
 /**

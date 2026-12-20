@@ -37,8 +37,8 @@ npm start
 ```
 
 A tray icon appears (click it for the dashboard). Hover an item in game and press **Ctrl+E**. (Settings saved
-before 2026-12-15 keep their own key, Ctrl+D then: change `hotkeys.priceCheck`
-to switch.) In game, Ctrl+E is also the second skill bar's E slot by default, so
+before 2026-12-15 keep their own key, Ctrl+D then: change it on the
+dashboard's **Keybinds** page.) In game, Ctrl+E is also the second skill bar's E slot by default, so
 leave that slot empty or pick another key.
 
 - The overlay shows your item like the game's tooltip, with each mod's
@@ -52,6 +52,11 @@ leave that slot empty or pick another key.
   max in the column outside the panel, beside the tooltip, which keeps the
   lines centred (a line's boxes are greyed out while it is off). Pick **Quick Price** (mins at your exact values) or
   **Broad** (mins 5% under), then **Search** (or Enter).
+- **Item Rarity** is a filter too: on, only items of your item's rarity are
+  searched; off, any rarity but unique. It starts on for normal and magic
+  items, so a plain base is compared with plain bases rather than cheap
+  magic or rare copies of it, and off for rares. A unique's rarity line is
+  just text: it is searched by its name.
 - The tooltip uses the game's own font, Fontin SmallCaps, when it's installed
   on your PC (free for personal use from
   [exljbris](https://www.exljbris.com/fontin.html); install
@@ -60,7 +65,56 @@ leave that slot empty or pick another key.
 - Lines without a number (Prospero's Coin suffixes like "Strikes deal Splash
   Damage", unique effects) are filters too. A line the trade site has no
   filter for is shown greyed out. Relic lines are searched as the site's
-  Sanctum stats. A corrupted item is compared with other corrupted ones.
+  Sanctum stats. A corrupted item is compared with other corrupted ones
+  (twice corrupted with twice corrupted), a mirrored or sanctified one with
+  its own kind, and gear that can still be crafted on leaves all of those
+  out (**Not corrupted, mirrored or sanctified**).
+- When nothing listed matches (or only your own listing does), the check
+  shows the closest copies instead, and says how it found them: first with
+  **Broad** mins if you were on **Quick Price**, then with one filter fewer
+  (**Match 3 of 4**). The radio and the Match box show what was searched, so
+  **Search** again keeps it. A Vigilant View with four high rolls found
+  nothing on 2026-12-19 because no copy beat it in all four; within 5% of
+  each roll, 11 were listed. Only the check itself does this: a search you
+  edit, or **Weigh stats**, shows "No listings matched" as before.
+- Mins keep whole numbers whole: 5% under +3 skill levels still asks for +3,
+  not +2. The same stat on two affixes (a hybrid and a pure "increased
+  Physical Damage") is searched as their sum, as the trade site keeps one
+  number for it.
+- Item level is searched up to the best mod level of the base (82, 81 for
+  wands and staves): an item level 86 base is compared with 82 and up.
+  **Unidentified (Tier 4)** items are compared with that tier and up, and
+  unidentified rares and uniques with quality are found by their plain base.
+  Items with unrevealed desecrated mods offer **Unrevealed Modifiers** (off)
+  and turn item level on. Rares and magic items offer **Open Prefixes** and
+  **Open Suffixes** (off) for crafting bases.
+- Gear with rune sockets offers **Sockets** (that many and up). It starts
+  off, as an Artificer's Orb adds sockets, and on when the item is corrupted,
+  mirrored or sanctified, or has more than its kind takes (two for body
+  armours and two-handed weapons, one for other gear).
+- Skill gems search their **Gem Sockets** from 3 up, tablets their **Uses
+  Remaining**, flasks and charms their quality past 20%, and Djinn Barya and
+  Inscribed Ultimatums their **Area Level**: the levels that award as many
+  ascendancy points, up to yours (not their item level).
+- **Heart of the Well** (the unique Diamond) knows all 73 mods it can roll
+  and searches them as the trade site's desecrated stats. Only the lines
+  that set its price start on: Gain % of Damage as Extra Fire, Cold,
+  Lightning or Chaos Damage, or, on a copy without one, +1% to Maximum
+  Resistance. The rest start off, because copies with only those lines ask
+  the same 5 to 15 chaos whatever they roll. Each line shows how far up its
+  range it rolled. A copy with mods still unrevealed is compared with copies
+  with as many unrevealed (**Unrevealed Modifiers**), since buyers pay for
+  the gamble.
+- **Waystones** are priced by what running them gives, not by their mods.
+  The search takes the waystone's **Item Rarity**, **Pack Size**, **Monster
+  Rarity**, **Monster Effectiveness** and **Waystone Drop Chance**, each
+  with its own min and max (all on, mins 5% under yours), plus **Revives
+  Available** (off). **Waystone Tier** searches your tier only; clear its
+  Max to take in higher tiers too. **Modifiers** is how many mods it has (a
+  mod with two lines counts once), off until you switch it on. Its mod lines
+  are shown and can be switched on, but start off: they're the dangers that
+  pay for the totals. A corrupted waystone is compared with corrupted ones,
+  a clean one with clean ones. **Weigh stats** weighs the five totals.
 - **Weigh stats** finds which of your item's stats raise its price. It
   prices any copy with no stat filters (for a unique, any copy of it; for a
   rare or magic item, any rare or magic item of the base), shown as "Any
@@ -80,10 +134,18 @@ leave that slot empty or pick another key.
   matter together show small each, and a rare's combination of mods is
   worth more than any one of them.
 - **Estimated Value** is read off the listings found: the cheapest, the
-  expected sale price (the middle of the 3 cheapest), a range, and a
+  expected sale price (the middle of the 3 cheapest, each seller counted
+  once at their cheapest), a range, and a
   reliability score out of 100, from Very Low to Very High, which rises with
   how many match and how closely the cheapest agree (hover it for why). It is
   not a sales model, so it has no per-mod multipliers.
+- Checking a unique you've checked before shows that last check, greyed
+  out, under the spinner until the trade site answers ("Last check · 2h
+  ago"), so a slow trade site still gives you an idea of the price. If the
+  check fails, it stays under the error card. "Another copy" means the last
+  check was of a different copy, whose lines show that copy's rolls. The
+  last check of each unique (up to 200, for two weeks, per league) is kept
+  in `last-prices.json` in the settings folder.
 - Stackables (currency, runes, omens, fragments...) show their in-game
   **Currency Exchange** price from poe.ninja instead, with a 7-day chart.
   Under the price is how many make the next currency up: an Exalted Orb for
@@ -139,18 +201,20 @@ tray. Run the command again after moving the folder, and
 
 ### Dashboard
 
-Click the tray icon, press **F10** or pick **Dashboard** from the tray menu
-(`npm run dashboard` starts the app with it open). On the left is every
-feature in two groups. **Overlays** work over the game: price check and
-screen check (click one to see its key) and the campaign guide (click to show
-or hide it). **Apps** open inside the same window, so there is only ever one
-window up: currency exchange, loot filter designer, money making guides, My
-sales and overlay appearance. While one is open the list on the left shrinks
-to its icons; **Dashboard** at the top goes back to your session. Their
-hotkeys and tray items open them there too, and each keeps its place when you
-switch between them. Each
-tile shows game art that fits it (a Scroll of Wisdom for the price check, a
-treasure chest for the loot filter designer, a map for the campaign guide), maps
+The dashboard opens every time the app starts, and comes back up if you start
+the app again while it runs. After closing it, click the tray icon, press
+**F10** or pick **Dashboard** from the tray menu. On the left are the
+**Apps**, which open inside the same window so there is only ever one window
+up (currency exchange, loot filter designer, money making guides, My
+sales and Map history), and **Settings**: **Keybinds**, **Overlay appearance** and
+**General** (see [Settings](#settings)). The price check, screen check and
+campaign guide work over the game with their keys, all listed on the
+Keybinds page. Hover a tile for what it does. While a page is open the list
+on the left shrinks to its icons; **Dashboard** at the top goes back to your
+session. The apps' hotkeys and tray items open them there too, and each keeps
+its place when you switch between them. Each app
+tile shows game art that fits it (a Divine Orb for the currency exchange, a
+treasure chest for the loot filter designer), maps
 show their waystone, and the character card shows your class or ascendancy's
 painting from the passive tree. The app ships none of this art: item pictures
 come from the trade site's item list, Atlas paintings from poe2db and class
@@ -166,8 +230,8 @@ same log the campaign guide follows):
   campaign, plus today's totals. **New session** restarts the counters without
   restarting the game; press it again to count from the launch. With the game
   closed it shows your last session.
-- **Character**: your level, levels gained this session and each level-up
-  with how long it took. The game writes no experience numbers to its log and
+- **Character**: your level, levels gained this session and how long the
+  last level took (hover it for the ones before). The game writes no experience numbers to its log and
   the website has no PoE2 experience data, so experience per hour is measured
   between level-ups (at a level-up you have exactly the experience that level
   starts at), over the last three levels of active play. It shows once the log
@@ -219,11 +283,15 @@ the part of the game each suits; hover one to see which tiers S to E it
 starts hiding and a pile of typical campaign or map drops run through the
 filter at that level, `src/core/filter/loot-preview.ts`), **Class** (class
 tiles with the game's class portraits, loaded from the PoE2 wiki; gear under
-"My gear"), **Chase** (chase bases, below), **Items** (search, then click the look you want: S to E or Hide),
+"My gear"), **Chase** (chase bases, below), **Items** (search an item or a
+unique, then click the look you want: S to E or Hide; uniques below),
 **Prices** (one button re-tiers currency by poe.ninja prices, and the price
 each tier S to D needs, in ex, chaos or div; E takes what is cheaper than D,
 and a Hide tier hides what is cheaper than its price; shared with the
-Currency tab, where Hide's price is E's minimum) and **Sounds**
+Currency tab, where Hide's price is E's minimum. Each tier shows how its
+currency drops: the label, beam, map icon and sound, named after the most
+traded currency at that price, "as B" when the filter has that tier
+switched off, and struck out when the strictness hides it) and **Sounds**
 (one alert sound per tier, spoken names on or off). **Advanced** at the top
 right opens the full editor below on the same filter, and **Simple** goes
 back; the app remembers which you used last. The pencil by the filter's name
@@ -247,8 +315,44 @@ with `Class == "Expedition Logbook"` and no BaseType line (in the S tier look),
 so the designer counts that rule as naming the logbook: it shows in its tier,
 in search and in spoken names. Moving it to another tier switches that rule
 off, since it holds nothing else, and moving it back switches it on again.
-Tiers whose Class line would never let a logbook through, such as currency,
-are not offered.
+Logbooks are on the Currency Exchange, so **Prices** and the Currency tab tier
+them by price with the currency: moving one into a currency tier also adds
+`"Expedition Logbook"` to that tier's `Class == "Stackable Currency"` line
+(which alone would never catch it), and takes it out again when it leaves.
+
+**Uniques in search.** Every unique the trade site lists can be searched by
+name, base or both ("Headhunter", "heavy belt", "Headhunter Heavy Belt"), on
+the **Items** page and in Advanced's search. A loot filter can't see a
+unique's name, only that it is a unique and its base, so every unique on one
+base drops with the same look: Headhunter, Waistgate and Zerphi's Genesis are
+all a unique Heavy Belt. A unique shows the rule that catches a unique of its
+base (in a map, the filter run top to bottom at the loot level it is at), the
+other uniques on that base with their poe.ninja prices, and the base's unique
+tiers to pick from; picking one moves the base, so it moves every unique on
+it. A rule above the unique tiers that catches the base anyway (one naming
+the base for every rarity) is named, and so is NeverSink's unknown-item
+warning when no tier names the base. In Advanced a unique opens its base's
+item view set to Unique, with the tier picker in the side panel. Code:
+`src/core/filter/unique-search.ts`.
+
+**Unique tiers.** Before anything is picked, the **Items** page lists every
+unique under the rule it drops by, in filter order: Tier 1, Tier 2, the mixed
+tiers and so on, with any rule above the tiers that catches a base first.
+Each tier says how many uniques and bases it holds and its priciest unique;
+open one to see its uniques, priciest first, and pick one to change its tier.
+A unique's page links to the rest of its tier ("See all 35 uniques there").
+In Advanced, each rule of the Uniques list has a folded "35 uniques drop
+here" under its bases.
+
+**Update uniques** (the **Prices** page) re-tiers unique bases by
+poe.ninja's prices within NeverSink's value tiers: Tier 1, Tier 2, the two
+mixed tiers, Tier 3 and Can be hidden. A base with a dear and a cheap unique
+goes to a mixed tier, and a price from fewer than 5 listings lifts a base no
+higher than Tier 2 unless a well-listed copy of the same unique (the plain
+base of a Runemastered copy) is worth more. Neither ever moves a base down:
+a base already in the tier its priciest unique is worth stays there, so
+Mageblood's Utility Belt stays in Tier 1 although Ingenuity on it is cheap.
+Code: `src/core/filter/unlisted-uniques.ts`.
 
 **Spoken item names.** Clips in the same folder named after an item
 (`Divine Orb.mp3`, apostrophes written as `_`: `Chayula_s Catalyst.mp3`) are
@@ -470,6 +574,89 @@ Settings (`sales` in the settings file): `account`, `overnight`,
 `nightStart`, `nightEnd` and `scanMinutes` (0 = only when you ask). The log is
 kept in `sales.json` in the settings folder; gone items are kept 14 days.
 
+### Map history
+
+Off until you set it up: Dashboard > **Map history** (or the tray menu) >
+**Set up** walks through three steps.
+
+1. **Drops**: which drops are noted. Pick a value (0.5 to 10 div, or
+   **Other** for any amount in divine, exalted or chaos); everything worth
+   that or more on poe.ninja's Currency Exchange counts, and the step shows
+   how many items that is right now. **Your loot filter's S tier** (on by
+   default) also notes every item the S tier of the filter picked in the game's
+   options names, whatever it is worth, and follows the filter: save it in the
+   designer or pick another in game and the next read uses the new S tier. Rules
+   that also ask for a rarity, level or quality (S tier uniques, gems by level)
+   are left out, because a ground label only shows the item's name. Add other
+   names to note whatever they are worth. While you are in a map, the app reads the screen every 2 seconds
+   with Windows' own text reader (the same one the screen check uses) and
+   `Client.txt` gives each map's time and deaths. Nothing leaves your PC.
+2. **Recording**: **Just notes**, or **Notes and video**. With video, each
+   map is recorded once, only the game window and only the game's sound (not
+   voice chat or music), with your graphics card's video encoder when there is
+   one. The app comes with the ffmpeg it records with, so there is nothing to
+   install. Map videos go to `Videos\PoE2 Price Checker\Maps` (**Change...**),
+   one MP4 per map with a chapter at each drop, and the oldest are deleted
+   after 14 days or past 50 GB. **Quality** is **High**, **Balanced** or
+   **Smaller files**, each with the most an hour of video takes (18, 9 or
+   4.5 GB; quiet maps take less), and the **Frame rate** 30 or 60 fps.
+   **Format** shows when your graphics card can record AV1 (NVIDIA RTX 40
+   and newer): **H.264** plays anywhere, **AV1** keeps the same picture in
+   about a quarter less room. Clips you cut from an AV1 video are made H.264,
+   so they play anywhere too.
+3. **Ready**: what it will do, and whether the game log was found. **Turn on**.
+The page is then a library of your maps. On the left, every map by day, with
+a thumbnail of its video, its time, deaths and drops and what they were
+worth, and totals for today and the last 7 days; search by map, drop or
+character, or show only starred maps, maps with drops, deaths or clips. In
+the middle, the picked map's video plays in the app. Its timeline marks each
+drop, death, level-up, return from town and clip; hover a mark for what it
+was, click it to jump there. On the right, **Highlights** lists the same
+moments: click one to watch from 3 seconds before it. Keys: Space plays or
+pauses, Left and Right skip 5 seconds, F hides the lists (Esc brings them
+back). **Star** marks a map to keep track of it, **Show in folder** opens its
+video in Explorer and **Delete video** moves it to the Recycle Bin and keeps
+the map's notes. The map you are running shows its drops as they come; its
+video is ready once the map ends. **End map** (on the running map, or in the
+tray menu) ends it now, rather than when you start the next one: its recording
+stops and its video is ready to watch, and going back into that map doesn't
+start it again.
+
+**Clip**, or **Make clip** beside a drop, picks a clip on the timeline: a band
+from 20 seconds before that moment, 30 seconds long, with a handle at each end
+to drag (I and O set the start and end where the video is). Under it,
+**Play it** plays just the clip, and you pick how it is saved, with the size
+it will be: **Original** (as recorded, saved at once), **1080p**, or
+**720p 30 fps** (small, to share; these take a few seconds). The last one you
+picked is picked next time. **Save clip** puts it in
+`Videos\PoE2 Price Checker\Clips`; **Open** and **Show in folder** on the
+line that says it is saved, and **Open clip** and **Folder** beside it in
+Highlights, play it or show it in File Explorer to share. An Original clip
+starts at the keyframe before the start you picked, up to 2 seconds early.
+Clips are only made when you ask, from the footage already recorded, and never
+deleted by the app. A drop in the map you are still running can be clipped
+too (Make clip then cuts the usual 30 seconds at once). **Turn off** stops the reading and
+recording and keeps the history. **Recording** on the page changes the
+recording settings (quality, frame rate, sound, how long videos are kept,
+clip length) without going through the setup again; they apply from the
+next map.
+
+The history is kept in `map-history.json` in the settings folder (the last
+2000 maps). Expedition logbooks count as maps, their boss arenas included. A
+map ends when you start another one, after 10 minutes away from it, with End
+map, or when the game closes. Drops only count while the game is in
+front, and text on the app's own windows is left out. The screen is read
+every 2 seconds; a drop you pick up straight away still counts, from its
+tooltip as you hover it, unless the inventory or a stash is open then.
+
+Items you buy at a Ritual altar count too, marked **(Ritual)**. They go
+straight to your inventory, so the app reads the Favours window instead, twice
+a second while it is open: an item counts when the tribute falls by its price
+(read off its tooltip as you hover it) and nothing else explains the fall, or
+when nothing else was spent and its price couldn't be read. Deferring and
+rerolling are told apart by their own costs. A fall it can't pin on one item
+is left out, so now and then a Ritual buy is missed, rather than one noted that
+you didn't buy.
 ### Campaign guide
 
 A small overlay in the top-right corner shows the current act, the zone you
@@ -533,7 +720,7 @@ checked with F6 if the options fit it; otherwise the base type is
 guessed from the options. The badges are click-through and go away on the
 hotkey, Esc, or after a minute.
 
-**Ctrl+Q screen check.** Press **Ctrl+Q** (or F7) on either screen:
+**Ctrl+Q screen check.** Press **Ctrl+Q** (or F7) on any of these screens:
 
 - **Well of Souls reveal:** tier badges beside the three options, as above.
 - **A reward list such as the Runes of Aldur page:** each row ("2x Exalted
@@ -551,15 +738,30 @@ hotkey, Esc, or after a minute.
   seconds apart, because the trade site's search limit is shared with your
   price checks; a gem is searched once per half hour. If the limit is too
   full, the rows left say "Trade site busy".
+- **Island Rumours on the Atlas:** hover an Uncharted Waters node so its
+  panel shows ("Use a logbook to chart the area"), then press Ctrl+Q. Each
+  rumour ("It's dry at least...", "Origin of the fall...") gets a tag saying
+  what it leads to: the reward or boss, the Grand Expedition island, a line
+  on what you find there, and a tier from S (best) to D from
+  [conquestcapped.com's 1.0 rumour tier list](https://conquestcapped.com/guides/path-of-exile-2/expedition-tier-list/).
+  The tags sit right of the panel (left of it near the screen's right edge)
+  and go away when you move the pointer off the node, as the game's panel
+  does. The rumours are in a handwriting font that Windows reads badly, so
+  each line is matched to the closest of the 20 known rumours; when even
+  that can't tell (only "fall..." was read), the tag lists the rumours it
+  could be. A rumour a later patch adds shows "Not recognised".
 
-The whole screen is read first to look for a reward list; if there isn't
-one, the middle of the screen is read again for reveal options. When neither
-is found, a short message says so.
+The whole screen is read first to look for Island Rumours or a reward list;
+if there's neither, the middle of the screen is read again for reveal
+options. When nothing is found, a short message says so.
 
 Only the list itself is priced: the rows that line up on one edge and follow
 each other down the screen. The same item name somewhere else (a tooltip,
 chat, a label on the ground) is left out, and so is text inside the app's own
-windows over the game, such as the price overlay. The tags line up in one
+windows over the game, such as the price overlay. A list with a single row
+("1x Olroth's Saga") is priced too: a lone row counts when it sits under the
+list's heading, or gives a count ("1x") or a gem ("Skill Level 20: ...");
+a bare item name on its own never does. The tags line up in one
 column at the list's edge. Each check leaves `screen-check-last.jpg` (the
 screenshot) and `screen-check-last.json` (what was read, which rows were kept
 or left out and why, where the tags went) in the settings folder, replaced by
@@ -601,6 +803,15 @@ The installer isn't code-signed, so Windows SmartScreen warns the first time
 it runs (**More info** > **Run anyway**). `npm run dist:portable` makes a
 single portable exe instead, without the voice pack or auto-updates.
 
+**ffmpeg (Map history's recorder).** Both builds pack `build\ffmpeg` into the
+app (`resources\ffmpeg`). `scripts/ffmpeg.mjs` fills it before each build, from
+an ffmpeg 8 or newer on PATH or in a usual folder; give it one with
+`node scripts/ffmpeg.mjs --from <path to ffmpeg.exe>` (a static build such as
+gyan.dev's essentials). A copy run from source uses `build\ffmpeg` too. The
+build's own `LICENSE` and `README.txt` (its licence, GPL v3 for gyan.dev's
+builds, and where its source is) are copied beside it. It adds about 100 MB
+to the installed app.
+
 ### Publish a release (auto-update)
 
 ```powershell
@@ -623,7 +834,21 @@ names** page) unless you add `--with-clips`.
 
 ## Settings
 
-**Overlay appearance.** Tray menu > **Overlay appearance...** opens a window
+**Keybinds.** Dashboard > **Keybinds** lists every hotkey. Click a key and
+press the new one, with Ctrl, Alt or Shift if you like; Esc cancels. The
+arrow button puts a key back to its default and × turns it off. A key another
+feature already has is refused, and so is a letter, digit or space on its
+own, because a global hotkey takes that key from every app. A key another app
+owns says **Taken by another app**. While the page waits for a key, the app
+lets go of its hotkeys so the key reaches it. The campaign guide's row also
+shows or hides the guide.
+
+**General.** Dashboard > **General** shows the game log (`Client.txt`) the
+dashboard and campaign guide read, with **Change...** to pick another,
+signing in to pathofexile.com, and the settings file with **Open** and
+**Reload**.
+
+**Overlay appearance.** Dashboard or tray menu > **Overlay appearance** opens a page
 with a preview where you pick how every overlay looks (price check, mod
 tiers, screen check tags, campaign guide): a colour theme (Game tooltip,
 Obsidian, Midnight, Ember, Verdant, Amethyst or High contrast), the item
@@ -632,10 +857,11 @@ size (80% to 140%), panel opacity and the price check's size. Changes show
 on the open overlays at once and are saved.
 
 Everything else is in `config.json` in `%APPDATA%\poe2-price-checker\`:
-tray menu > **Advanced settings** > **Edit settings file** opens it; save it,
-then choose **Reload settings file**.
+tray menu > **Advanced settings** > **Edit settings file** (or Dashboard >
+General > **Open**) opens it; save it, then choose **Reload settings file**
+(or **Reload**).
 
-**Signing in (optional).** Right-click the tray icon and choose **Sign in to pathofexile.com...**. GGG's own login page opens in an app window; sign in there as you would in a browser. The window closes by itself once you're in, and trade searches then go through that logged-in session, which can ease logged-out rate limits. The app never sees your password and doesn't store a token in config.json; the session lives in the app's own browser storage. Choose the same menu item again to sign out. `trade.poesessid` still works if you prefer to paste a cookie, but you don't need both.
+**Signing in (optional).** Right-click the tray icon and choose **Sign in to pathofexile.com...** (or Dashboard > General > **Sign in...**). GGG's own login page opens in an app window; sign in there as you would in a browser. The window closes by itself once you're in, and trade searches then go through that logged-in session, which can ease logged-out rate limits. The app never sees your password and doesn't store a token in config.json; the session lives in the app's own browser storage. Choose the same menu item again to sign out. `trade.poesessid` still works if you prefer to paste a cookie, but you don't need both.
 
 | Key | Default | What it does |
 | --- | --- | --- |
@@ -665,7 +891,7 @@ then choose **Reload settings file**.
 | `hotkeys.guideNext` / `guidePrev` | `CommandOrControl+Shift+Right` / `Left` | Steps the guide by hand. |
 | `hotkeys.tierCheck` | `F6` | Mod tier checker (copies with Ctrl+Alt+C). Avoid letter keys: the game reads them as movement or skills even with Ctrl/Alt held. Empty string turns it off. |
 | `hotkeys.revealCheck` | `F7` | Tier badges on the Well of Souls reveal screen (screen OCR). Empty string turns it off. |
-| `hotkeys.screenCheck` | `CommandOrControl+Q` | Screen check: reveal tiers or reward list prices, whichever is on screen. |
+| `hotkeys.screenCheck` | `CommandOrControl+Q` | Screen check: reveal tiers, reward list prices or Island Rumours, whichever is on screen. |
 | `hotkeys.moneyGuides` | `CommandOrControl+O` | Opens the money making guides (press again to minimise). While a price check is on screen, Ctrl+O still opens its trade search. Empty string turns it off. |
 | `hotkeys.currencyExchange` | `F9` | Opens the currency exchange lookup (press again to minimise). Empty string turns it off. |
 | `hotkeys.dashboard` | `F10` | Opens the dashboard (press again to minimise). Clicking the tray icon opens it too. Empty string turns the key off. |
@@ -674,7 +900,22 @@ then choose **Reload settings file**.
 | `guide.x` / `y` | `-1` / `-1` | Guide position; `-1` is just left of the minimap. Set by moving it. |
 | `guide.width` | `340` | Guide width in pixels; the height fits the content. |
 | `guide.opacity` | `0.95` | 0.3 to 1. |
-
+| `maps.enabled` | `false` | Map history on. Set by its setup and the **Turn on** / **Turn off** buttons. |
+| `maps.setUp` | `false` | The setup was finished once; the page then shows the history rather than the first step. |
+| `maps.minValue` / `minUnit` | `1` / `divine` | Drops worth at least this are noted. `minUnit` is `divine`, `exalted` or `chaos`. |
+| `maps.extraItems` | `[]` | Item names to note whatever they are worth, as the game writes them. |
+| `maps.filterTier` | `true` | Also note the S tier of the loot filter picked in the game's options (rules that name items with no other condition), read again whenever the filter is saved. |
+| `maps.readSeconds` | `2` | How often the screen is read while you are in a map, 1 to 10 seconds. |
+| `maps.idleMinutes` | `10` | A map you left ends after this many minutes away, if no other map starts. |
+| `maps.record` | `false` | Records each map (needs ffmpeg). |
+| `maps.gameSound` | `true` | Records the game's own sound with it, and nothing else. |
+| `maps.ffmpeg` | `""` | Full path to an `ffmpeg.exe` to record with instead of the app's own. Empty uses the one that comes with the app, else one on PATH or in a usual install folder. |
+| `maps.folder` | `""` | Folder for map videos (`Maps`) and clips (`Clips`). Empty is `Videos\PoE2 Price Checker`. |
+| `maps.codec` | `h264` | `h264` plays anywhere; `av1` takes about a quarter less room for the same picture, on a graphics card that records AV1 (NVIDIA RTX 40 and newer; else H.264). A map keeps the format it started in, and clips of an AV1 video are made H.264. |
+| `maps.fps` / `quality` / `maxMbps` | `60` / `23` / `20` | Recording frame rate, quality (lower is better and bigger: 18 to 28 is sensible), and the most megabits a second a video takes (bounds its size: 20 is up to 9 GB an hour; NVIDIA and the CPU encoder only; `0`: no cap). The page's Quality choices set the last two. |
+| `maps.keepDays` / `keepGb` | `14` / `50` | Map videos older than this, or past this much space, are deleted (oldest first). `0` keeps them. Clips are never deleted. |
+| `maps.clipLeadSeconds` / `clipSeconds` | `20` / `30` | A clip picked on the timeline starts this long before the moment and lasts this long, until you drag its ends. |
+| `maps.clipQuality` | `original` | How a clip is saved: `original` (as recorded), `1080p60` (1080p, its own frame rate) or `720p30` (720p at 30 fps, small to share). The clip picker sets it to the last one picked. |
 ## How it works
 
 ```
@@ -709,7 +950,11 @@ then choose **Reload settings file**.
      when the game's **Pin popups** key isn't Alt (read from
      `poe2_production_Config.ini`, `src/core/game-keys.ts`), because its Alt
      would leave the item's tooltip pinned. With the plain copy, every
-     numbered mod on a unique starts on. **Weigh stats**
+     numbered mod on a unique starts on. Heart of the Well
+     (`src/core/pricing/heart-of-the-well.ts`) has its own rules: its 73
+     desecrated mods come from `heart-mods.json` (built from Path of
+     Building by `scripts/build-heart-mods.mjs`), and a table of which
+     mods set its price decides what starts on. **Weigh stats**
      (`src/core/pricing/stat-weights.ts`) runs one search for any copy and
      one per weighed line (`weighableLines`: DPS and defence totals, key
      pseudo totals on rares, then mod lines), through the same provider and
@@ -721,7 +966,11 @@ then choose **Reload settings file**.
      it counts as its own Min; below "all", every filter goes into one count
      group, so each damage roll a listing has counts once.
    Each provider builds an editable **draft** query, runs it, and returns a
-   `PriceResult`.
+   `PriceResult`. A check that matches nothing tries up to two looser
+   searches (`src/core/pricing/closest.ts`: Broad mins, then one filter
+   fewer) and returns the first that finds listings, with that draft.
+   Only `PriceChecker.check(item, { findClosest: true })` does this (the
+   overlay's check); reruns, Weigh stats and the sale tracker don't.
 5. **Overlay** (`src/main/overlay-window.ts` + `src/renderer/`) shows the
    result beside the cursor without stealing focus. Edited drafts are sent
    back and re-run by the same provider.
@@ -772,8 +1021,9 @@ or tests.
 - **New filter** (sockets, armour, DPS...): add a field to `SearchDraft.misc`,
   fill it in `SearchProvider.createDraft`, map it in `buildSearchQuery`, and
   add a row in `renderFilters` (`src/renderer/overlay.ts`).
-- **New hotkey action** (e.g. open the wiki): register it in
-  `applyConfig` in `src/main/index.ts` with `hotkeys.set(...)`.
+- **New hotkey action** (e.g. open the wiki): add it to `KEYBINDS` in
+  `src/core/keybinds.ts` and register it in `applyHotkeys` in
+  `src/main/index.ts` with `hotkeys.set(...)`.
 - **Item details**: add the line to `parseItem` and a test with a fixture in
   `test/fixtures/items/`. To capture real text, hover an item, press Ctrl+C
   in game, and paste it into a new `.txt` fixture.
@@ -813,6 +1063,13 @@ test in `e2e/overlay.spec.ts`.
   as "# additional Arrows" at 1, "Loads 2 additional bolts" as "an additional
   bolt" at 2, and a line with its chance left out ("Intimidate enemies in your
   Presence on kill") as that chance at 100%.
+- Some lines are listed under several stat ids with the same words, one for
+  each kind of mod that rolls them ("#% more Spell Fire Damage" on a wand and
+  on a staff, "+# to Spirit" from a prefix and from a rune). Such a filter
+  asks for a listing with any of them, so it finds the item whichever one it
+  carries. Turned-around wordings ("slower", "Lose", "fewer"), stats the game
+  copies over two or three lines, and the site's tagged stats ("(Jewel)",
+  "(Global)") are matched too.
 - The hotkey works in every app while the tool runs. Change it in settings if
   it clashes.
 - Only English game text is supported.

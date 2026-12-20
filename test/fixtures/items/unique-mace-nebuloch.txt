@@ -1,0 +1,26 @@
+Item Class: One Hand Maces
+Rarity: Unique
+Nebuloch
+Execratus Hammer
+--------
+Physical Damage: 89-139 (augmented)
+Chaos Damage: 27-55 (augmented)
+Critical Hit Chance: 7.00% (augmented)
+Attacks per Second: 1.45
+--------
+Requires: Level 57, 101 Str
+--------
+Item Level: 81
+--------
+Gain 1 Reckoning when Hit by an Enemy (implicit)
+--------
+Adds 48 to 77 Physical Damage
++25% to Critical Damage Bonus
+Adds 27 to 55 Chaos damage
+40% increased Critical Hit Chance
+Damaging Attacks which do not already consume Endurance Charges consume an Endurance Charges if able to Gain 150% of Damage as Chaos Damage
+Take 100 Chaos damage per second per Endurance Charge
+--------
+They hoped that, trapped in its prison,
+the creature would age and perish.
+But time would not touch the fiend.

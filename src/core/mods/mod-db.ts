@@ -47,7 +47,7 @@ const CLASS_TAGS: [RegExp, string[]][] = [
   [/^boots$/i, ['boots', 'armour']],
   [/^helmets?$/i, ['helmet', 'armour']],
   [/^body armours?$/i, ['body_armour', 'armour']],
-  [/^(\w+ )?shields?$/i, ['shield', 'armour']], // also "Tower Shields"
+  [/^(\w+ )?shields?$|^targes?$/i, ['shield', 'armour']], // also "Tower Shields", and 1.0's Targes
   [/^foci$|^focus$/i, ['focus', 'armour']],
   [/^quivers?$/i, ['quiver']],
   [/^bows?$/i, ['bow', 'ranged', 'two_hand_weapon', 'weapon']],

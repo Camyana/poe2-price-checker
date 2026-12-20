@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
-import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,6 +8,7 @@ const MIN = 60_000;
 
 let app: ElectronApplication;
 let logPath: string;
+let userData: string;
 /** The fake play session starts this long before the test. */
 const start = Date.now() - 70 * MIN;
 
@@ -45,12 +46,13 @@ test.beforeEach(async () => {
       at(62, ': PartyPal (Witch) is now level 40'),
     ].join('\r\n') + '\r\n',
   );
+  userData = mkdtempSync(join(tmpdir(), 'poe2pc-e2e-'));
   app = await electron.launch({
     args: [root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
     env: {
       ...process.env,
       POE2PC_E2E: '1',
-      POE2PC_USER_DATA: mkdtempSync(join(tmpdir(), 'poe2pc-e2e-')),
+      POE2PC_USER_DATA: userData,
       POE2PC_CLIENT_LOG: logPath,
     },
   });
@@ -81,7 +83,7 @@ async function dashboardPage(): Promise<Page> {
 
 /** Stand-in item art: a coloured orb per id, as a data URL (the real art comes from the trade site). */
 function fakeArt(): Record<string, string> {
-  const ids = ['wisdom', 'expedition-logbook', 'atlas:KiracNotable4', 'divine', 'atlas:StrongboxNotable1', 'atlas:BossMapDrops', 'exalted', 'bauble'];
+  const ids = ['divine', 'atlas:StrongboxNotable1', 'atlas:BossMapDrops', 'exalted'];
   for (let tier = 1; tier <= 16; tier++) ids.push(`waystone-${tier}`);
   const art: Record<string, string> = {};
   ids.forEach((id, i) => {
@@ -114,24 +116,20 @@ test('shows the play session from Client.txt and opens the features', async () =
   const art = fakeArt();
   await setArt(art);
 
-  // Every feature, with its key: overlays first, then the apps.
-  await expect(page.locator('.tile-group h2')).toHaveText(['Overlays', 'Apps']);
-  await expect(page.locator('[data-group="overlay"] .tile-name')).toHaveText(['Price check', 'Screen check', 'Campaign guide']);
-  await expect(page.locator('[data-group="app"] .tile-name')).toHaveText([
-    'Currency exchange',
-    'Loot filter designer',
-    'Money making guides',
-    'My sales',
-    'Overlay appearance',
-  ]);
+  // The apps with their keys, then the settings pages. One line per tile.
+  await expect(page.locator('.tile-group h2')).toHaveText(['Apps', 'Settings']);
+  await expect(page.locator('[data-group="app"] .tile-name')).toHaveText(['Currency exchange', 'Loot filter designer', 'Money making guides', 'My sales', 'Map history']);
+  await expect(page.locator('[data-group="settings"] .tile-name')).toHaveText(['Keybinds', 'Overlay appearance', 'General']);
   await expect(page.locator('.tile.unavailable')).toHaveCount(0);
+  await expect(page.locator('.tile-blurb')).toHaveCount(0);
   await expect(page.locator('[data-feature="currencyExchange"] .keycap')).toHaveText('F9');
+  await expect(page.locator('.footer')).toHaveCount(0);
 
   // This session, read from the log.
   await expect(page.locator('#game')).toHaveText('In game');
   await expect(page.locator('#clock')).toHaveText(/^1:1\d:\d\d$/);
   await expect(page.locator('#zone .zone-name')).toHaveText('Crimson Shores');
-  await expect(page.locator('#zone .zone-meta')).toContainText('Map, area level 80');
+  await expect(page.locator('#zone .zone-meta')).toContainText('Map \u00b7 level 80');
   await expect(page.locator('#stats .stat').nth(2).locator('.stat-value')).toHaveText('2');
   await expect(page.locator('#stats .stat').nth(3).locator('.stat-value')).toHaveText('8m 00s');
   await expect(page.locator('#stats .stat').nth(4).locator('.stat-value')).toHaveText('1');
@@ -142,13 +140,14 @@ test('shows the play session from Client.txt and opens the features', async () =
   await expect(page.locator('.char-name')).toHaveText('Trapwright');
   await expect(page.locator('.char-level')).toHaveText('Level 87');
   await expect(page.locator('.gain')).toHaveText('+2 this session');
-  await expect(page.locator('.levelup').first()).toContainText('Level 87');
-  await expect(page.locator('.levelup').first()).toContainText('took 50m');
   await expect(page.locator('.char-stats .stat').first().locator('.stat-label')).toHaveText('XP per hour');
-  await expect(page.locator('.progress-meta')).toContainText('to level 88 (estimate)');
+  await expect(page.locator('.char-stats .stat').last().locator('.stat-label')).toHaveText('Level 87 took');
+  await expect(page.locator('.char-stats .stat').last().locator('.stat-value')).toHaveText('50m');
+  await expect(page.locator('.progress-meta')).toContainText('to level 88');
 
-  // Game art: item pictures on the tiles, waystones by the maps, the Infiltrator's painting.
-  await expect(page.locator('.tile .tile-art')).toHaveCount(8);
+  // Game art: item pictures on the app tiles, waystones by the maps, the Infiltrator's painting.
+  await expect(page.locator('.tile .tile-art')).toHaveCount(4);
+  await expect(page.locator('[data-group="settings"] .tile-icon svg')).toHaveCount(3);
   await expect(page.locator('[data-feature="currencyExchange"] .tile-art')).toHaveAttribute('src', art.divine!);
   await expect(page.locator('.maps-table .waystone')).toHaveCount(2);
   await expect(page.locator('.maps-table tr.current .waystone')).toHaveAttribute('src', art['waystone-16']!);
@@ -163,12 +162,6 @@ test('shows the play session from Client.txt and opens the features', async () =
   appendFileSync(logPath, at(70, ': Trapwright (Infiltrator) is now level 88') + '\r\n');
   await expect(page.locator('.char-level')).toHaveText('Level 88', { timeout: 10_000 });
   await expect(page.locator('.gain')).toHaveText('+3 this session');
-
-  // A tile for an in-game key says how to use it; an "open" tile opens its window.
-  await page.locator('[data-feature="priceCheck"]').click();
-  await expect(page.locator('[data-feature="priceCheck"] .tile-blurb')).toContainText('press Ctrl+E');
-  await page.locator('[data-feature="screenCheck"]').click();
-  await expect(page.locator('[data-feature="screenCheck"] .tile-blurb')).toContainText('reward list');
 
   // Art that doesn't load gives way to the drawn icon.
   await setArt({ ...art, 'atlas:StrongboxNotable1': 'data:image/png;base64,AAAA' });
@@ -232,4 +225,88 @@ test('has a tray entry and a hotkey line', async () => {
   expect(menu[2]).toBe('Dashboard (F10)');
   const hotkeys = menu.find((m) => typeof m === 'object' && m && (m as { label: string }).label.startsWith('Hotkeys')) as { submenu: string[] };
   expect(hotkeys.submenu).toContain('Dashboard: F10');
+});
+
+test('changes hotkeys on the Keybinds page and shows the general settings', async () => {
+  const page = await dashboardPage();
+  const tray = async () => {
+    const menu = (await app.evaluate(() => (globalThis as unknown as { __poe2pc: { trayMenu(): unknown[] } }).__poe2pc.trayMenu())) as unknown[];
+    return (menu.find((m) => typeof m === 'object' && m && (m as { label: string }).label.startsWith('Hotkeys')) as { submenu: string[] }).submenu;
+  };
+  const savedKeys = () => JSON.parse(readFileSync(join(userData, 'config.json'), 'utf8')).hotkeys as Record<string, string>;
+  const title = () =>
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((b) => b.webContents.getURL().includes('/dashboard/'))!.getTitle());
+
+  // Keybinds takes the dashboard's place, with the narrow rail.
+  await page.locator('[data-feature="keybinds"]').click();
+  await expect(page.locator('body')).toHaveClass(/narrow/);
+  await expect(page.locator('#settings-view')).toBeVisible();
+  await expect(page.locator('#session-card')).toBeHidden();
+  await expect.poll(title).toBe('Keybinds - PoE2 Price Checker');
+  await expect(page.locator('.binds h2')).toHaveText(['In game', 'Windows']);
+  await expect(page.locator('.bind')).toHaveCount(12);
+  const row = (id: string) => page.locator(`.bind[data-key="${id}"]`);
+  await expect(row('priceCheck').locator('.keycap')).toHaveText('Ctrl+E');
+  await expect(row('priceCheck').locator('.icon-btn.reset')).toHaveCount(0);
+  await expect(row('screenCheck').locator('.keycap')).toHaveText('Ctrl+Q');
+
+  // Click the key, press a new one: saved, registered, and in the tray's list.
+  await row('priceCheck').locator('.keycap').click();
+  await expect(row('priceCheck').locator('.keycap')).toHaveClass(/capturing/);
+  await expect(row('priceCheck').locator('.bind-note')).toContainText('Press the new key');
+  await page.keyboard.press('Control');
+  await expect(row('priceCheck').locator('.keycap')).toHaveClass(/capturing/);
+  await page.keyboard.press('F2');
+  await expect(row('priceCheck').locator('.keycap')).toHaveText('F2');
+  await expect(row('priceCheck').locator('.keycap')).not.toHaveClass(/capturing/);
+  await expect.poll(() => savedKeys().priceCheck).toBe('F2');
+  expect(await tray()).toContain('Price check: F2');
+
+  // A key another feature has is refused, and says which.
+  await row('currencyExchange').locator('.keycap').click();
+  await page.keyboard.press('F2');
+  await expect(row('currencyExchange').locator('.bind-note')).toHaveText('F2 is already Price check.');
+  await expect(row('currencyExchange').locator('.keycap')).toHaveText('F9');
+  expect(savedKeys().currencyExchange).toBe('F9');
+
+  // Modifier keys work too; Escape gives up without a change.
+  await row('dashboard').locator('.keycap').click();
+  await page.keyboard.press('Control+Shift+K');
+  await expect(row('dashboard').locator('.keycap')).toHaveText('Ctrl+Shift+K');
+  await row('dashboard').locator('.keycap').click();
+  await page.keyboard.press('Escape');
+  await expect(row('dashboard').locator('.keycap')).toHaveText('Ctrl+Shift+K');
+  await expect(row('dashboard').locator('.keycap')).not.toHaveClass(/capturing/);
+  // Hotkeys are back after giving up.
+  expect(await tray()).toContain('Dashboard: Ctrl+Shift+K');
+
+  // Back to the default, or off.
+  await row('priceCheck').locator('.icon-btn.reset').click();
+  await expect(row('priceCheck').locator('.keycap')).toHaveText('Ctrl+E');
+  await expect.poll(() => savedKeys().priceCheck).toBe('CommandOrControl+E');
+  await row('tierCheck').locator('.icon-btn.clear').click();
+  await expect(row('tierCheck').locator('.keycap')).toHaveText('Off');
+  await expect.poll(() => savedKeys().tierCheck).toBe('');
+  expect(await tray()).toContain('Mod tiers: off (set in the settings file)');
+
+  // The guide's row shows or hides it.
+  const toggle = row('guideToggle').locator('.guide-toggle');
+  const before = await toggle.textContent();
+  await toggle.click();
+  await expect(toggle).toHaveText(before === 'Show' ? 'Hide' : 'Show');
+  await page.screenshot({ path: join(root, 'e2e/screenshots', 'dashboard-keybinds.png') });
+
+  // General: the game log, the account and the settings file.
+  await page.locator('[data-feature="general"]').click();
+  await expect.poll(title).toBe('General settings - PoE2 Price Checker');
+  await expect(page.locator('.setting[data-setting="log"] .setting-value')).toHaveText(logPath);
+  await expect(page.locator('.setting[data-setting="account"] .setting-value')).toHaveText('Not signed in');
+  await expect(page.locator('.setting[data-setting="file"] .setting-value')).toHaveText(join(userData, 'config.json'));
+  await page.screenshot({ path: join(root, 'e2e/screenshots', 'dashboard-general.png') });
+
+  // And home again.
+  await page.locator('[data-feature="home"]').click();
+  await expect(page.locator('#settings-view')).toBeHidden();
+  await expect(page.locator('#session-card')).toBeVisible();
+  await expect.poll(title).toBe('PoE2 Price Checker');
 });

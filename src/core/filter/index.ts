@@ -21,3 +21,4 @@ export * from './themes';
 export * from './file-names';
 export * from './renamed-bases';
 export * from './unlisted-uniques';
+export * from './unique-search';

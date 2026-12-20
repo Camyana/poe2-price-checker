@@ -72,14 +72,20 @@ export function isKnownRow(row: RewardRow): boolean {
 }
 
 // OCR reads "1x" as "IX", "lx", "Ix" or "|x": a lone I, l, | or i counts as 1.
-const COUNT = /^([\dlI|i!]{1,4})\s*[xX×]\s+(.+)$/;
+// It also reads a 0 as the letter O: "10x Chaos Orb" came back as "IOX Chaos Orb".
+const COUNT = /^([\dlI|i!Oo]{1,4})\s*[xX×]\s+(.+)$/;
 
-/** "2x Exalted Orb" -> { count: 2, name: "Exalted Orb" }; "IX Chaos Orb" -> 1x. */
+/** The count OCR read: "IO" is 10. 0 when it isn't one. */
+function countOf(digits: string): number {
+  return Number(digits.replace(/[lI|i!]/g, '1').replace(/[Oo]/g, '0'));
+}
+
+/** "2x Exalted Orb" -> { count: 2, name: "Exalted Orb" }; "IX Chaos Orb" -> 1x; "IOX Chaos Orb" -> 10x. */
 export function splitCount(text: string): { count: number; name: string } {
   const clean = text.replace(/\s+/g, ' ').trim();
   const m = COUNT.exec(clean);
   if (m) {
-    const count = Number(m[1]!.replace(/[lI|i!]/g, '1'));
+    const count = countOf(m[1]!);
     if (count > 0) return { count, name: m[2]!.trim() };
   }
   return { count: 1, name: clean };
@@ -268,8 +274,14 @@ const MAX_ROW_GAP = 2.6;
  * stash. Only the list counts: the largest group of matched rows that line
  * up on one edge (right on a tie) and follow each other down the screen.
  * From there the list grows up and down to lines lined up with it (items the
- * exchange lacks). With no two rows lined up there is no list, and every
- * match is dropped.
+ * exchange lacks).
+ *
+ * A list of one row (a Runeshape Combinations list with a single
+ * combination, "1x Olroth's Saga") has nothing to line up with, so a lone
+ * row counts when it sits under a list heading, or when it can only be a
+ * reward row: it gives a count ("1x ...") or a gem ("Skill Level 20: ...").
+ * A bare item name (a tooltip title, a ground label) never makes a list on
+ * its own. With neither there is no list, and every match is dropped.
  */
 export function findRewardList(
   lines: OcrLine[],
@@ -279,21 +291,40 @@ export function findRewardList(
 ): RewardList {
   const matched: RewardRow[] = [];
   const rest: OcrLine[] = [];
-  for (const line of lines) {
+  /** Rows whose line gave a count ("1x Olroth's Saga"). */
+  const counted = new Set<RewardRow>();
+  for (const line of lines.flatMap(splitAtGaps)) {
     const row = matchRow(line, idFor, groupFor, gemFor);
-    if (row) matched.push(row);
-    else rest.push(line);
+    if (!row) {
+      rest.push(line);
+      continue;
+    }
+    matched.push(row);
+    if (hasCount(line.text)) counted.add(row);
   }
-  // A lone match is no list either way; it's kept so callers can tell what was read.
-  if (matched.length < 2) return { rows: matched, dropped: [] };
+  if (!matched.length) return { rows: [], dropped: [] };
 
-  const height = median(matched.map((r) => r.box.height));
   const rightOf = (b: RewardRow['box']) => b.x + b.width;
-  const byRight = largestAligned(matched, (r) => rightOf(r.box), height);
-  const byLeft = largestAligned(matched, (r) => r.box.x, height);
-  const side: 'left' | 'right' = byRight.length >= byLeft.length ? 'right' : 'left';
-  const core = longestRun(side === 'right' ? byRight : byLeft, height);
-  if (core.length < 2) return { rows: [], dropped: matched.map((row) => ({ row, reason: 'no two rows line up' })) };
+  let height = median(matched.map((r) => r.box.height));
+  let side: 'left' | 'right' = 'right';
+  let core: RewardRow[] = [];
+  if (matched.length >= 2) {
+    const byRight = largestAligned(matched, (r) => rightOf(r.box), height);
+    const byLeft = largestAligned(matched, (r) => r.box.x, height);
+    side = byRight.length >= byLeft.length ? 'right' : 'left';
+    core = longestRun(side === 'right' ? byRight : byLeft, height);
+  }
+  if (core.length < 2) {
+    const lone = loneRow(matched, rest.filter(isListHeading), counted);
+    if (!lone) {
+      const reason = matched.length < 2 ? 'a lone match with no count or list heading' : 'no two rows line up';
+      return { rows: [], dropped: matched.map((row) => ({ row, reason })) };
+    }
+    // The reward lists seen so far are right-aligned; the row's own size sets the scale.
+    core = [lone];
+    side = 'right';
+    height = lone.box.height;
+  }
 
   const edgeOf = (b: RewardRow['box']) => (side === 'right' ? rightOf(b) : b.x);
   const edge = median(core.map((r) => edgeOf(r.box)));
@@ -344,6 +375,79 @@ export function rewardColumnX(rows: readonly RewardRow[], side: 'left' | 'right'
   if (!rows.length) return undefined;
   const rights = rows.map((r) => r.box.x + r.box.width);
   return side === 'right' ? median(rights) : Math.max(...rights);
+}
+
+/** A gap between words wider than this many word heights parts a line (word gaps are about 0.4). */
+const WIDE_GAP = 1.2;
+
+/**
+ * Windows OCR joins text at one height into one line even across a wide
+ * gap: a row with a number further along, or a scrap of the panel's frame
+ * where a closer read's crop ends ("lx Orb of Transmutation x."). Such a line
+ * is split at each wide gap, so every piece is matched and boxed alone and
+ * the row lines up with the list again. Lines without words are kept whole.
+ */
+export function splitAtGaps(line: OcrLine): OcrLine[] {
+  const words = line.words;
+  if (!words || words.length < 2) return [line];
+  const size = median(words.map((w) => w.height));
+  const pieces: OcrWord[][] = [[words[0]!]];
+  for (let i = 1; i < words.length; i++) {
+    const prev = words[i - 1]!;
+    const word = words[i]!;
+    if (word.x - (prev.x + prev.width) > size * WIDE_GAP) pieces.push([word]);
+    else pieces[pieces.length - 1]!.push(word);
+  }
+  if (pieces.length === 1) return [line];
+  return pieces.map((ws) => {
+    const x = Math.min(...ws.map((w) => w.x));
+    const y = Math.min(...ws.map((w) => w.y));
+    const right = Math.max(...ws.map((w) => w.x + w.width));
+    const bottom = Math.max(...ws.map((w) => w.y + w.height));
+    return { text: ws.map((w) => w.text).join(' '), x, y, width: right - x, height: bottom - y, words: ws };
+  });
+}
+
+/** Whether an OCR line starts with a count: "1x Olroth's Saga", "IX Chaos Orb". */
+function hasCount(text: string): boolean {
+  const m = COUNT.exec(text.replace(/\s+/g, ' ').trim());
+  return !!m && countOf(m[1]!) > 0;
+}
+
+/**
+ * The heading of a reward list. The title font reads badly: "Runeshape
+ * Combinations" comes back as "Ruweshape Combimüou", so any of a few
+ * fragments will do.
+ */
+const LIST_HEADING = /runeshape|shapecomb|combinations/;
+
+function isListHeading(line: OcrLine): boolean {
+  return LIST_HEADING.test(squash(line.text));
+}
+
+/**
+ * The first row of a list under `heading`: below it, a few rows down at
+ * most, and roughly under it (the heading is centred over the panel, the
+ * rows are right-aligned in it).
+ */
+function underHeading(box: RewardRow['box'], heading: OcrLine): boolean {
+  const size = Math.max(box.height, heading.height);
+  const gap = box.y - (heading.y + heading.height);
+  const centre = (b: { x: number; width: number }) => b.x + b.width / 2;
+  return gap > -size / 2 && gap <= size * 6 && Math.abs(centre(box) - centre(heading)) <= Math.max(heading.width * 2, size * 8);
+}
+
+/**
+ * The row a one-row list is made of, when no two rows line up: the topmost
+ * match under a list heading, else the only match that gives a count or a
+ * gem. Undefined when there's no such row, or more than one could be it.
+ */
+function loneRow(matched: readonly RewardRow[], headings: readonly OcrLine[], counted: ReadonlySet<RewardRow>): RewardRow | undefined {
+  const byY = [...matched].sort((a, b) => a.box.y - b.box.y);
+  const headed = byY.find((r) => headings.some((h) => underHeading(r.box, h)));
+  if (headed) return headed;
+  const sure = byY.filter((r) => counted.has(r) || r.gem);
+  return sure.length === 1 ? sure[0] : undefined;
 }
 
 /** The most rows whose `edge` values lie within `tolerance` of each other. */

@@ -16,11 +16,13 @@ import type {
 import { reliabilityLevel, type ValueEstimate } from '../core/pricing/estimate';
 import { clampStatCount, defaultStatCount, matchUnits } from '../core/pricing/stat-count';
 import { minPercentFor, propertyMin, statBounds } from '../core/pricing/bounds';
+import { ownRarity } from '../core/pricing/rarity';
+import { isWaystoneDraft } from '../core/pricing/waystone';
 import type { ListedItem, ListedModKind, Versus } from '../core/pricing/listed-item';
 import type { AffixCounts } from '../core/pricing/mod-value';
 import { anyCopyLabel, linesThatMatter, weighableLines, weighKey, weighLineKey, type StatWeight, type WeighReport } from '../core/pricing/stat-weights';
 import type { Range } from '../core/trade/types';
-import type { ItemSummary, OverlayBridge, OverlayState } from '../shared/ipc';
+import type { ItemSummary, OverlayBridge, OverlayState, StaleResult } from '../shared/ipc';
 
 declare global {
   interface Window {
@@ -178,10 +180,12 @@ function stopRetryTimer(): void {
  * search from the overlay, Back returns to its filters.
  */
 function renderError(state: Extract<OverlayState, { status: 'error' }>): void {
+  // A unique's last check, under the card: drawn first, as drawing it sets (then clears) the keys.
+  const stale = state.stale ? staleSection(state.stale, state.item, false) : [];
   actions = {};
   const error = state.error;
   if (!error) {
-    content.replaceChildren(el('div', { class: 'card error' }, state.message));
+    content.replaceChildren(el('div', { class: 'card error' }, state.message), ...stale);
     return;
   }
   const buttons: HTMLElement[] = [];
@@ -191,6 +195,7 @@ function renderError(state: Extract<OverlayState, { status: 'error' }>): void {
     const run = () => {
       if (retry.disabled) return;
       retry.disabled = true;
+      if (state.afterSearch) searchAsked = true;
       api.retry();
     };
     retry.addEventListener('click', run);
@@ -227,8 +232,61 @@ function renderError(state: Extract<OverlayState, { status: 'error' }>): void {
       buttons.length ? el('div', { class: 'check-error-actions' }, ...buttons) : null,
       error.detail ? el('div', { class: 'check-error-detail', title: state.message }, error.detail) : null,
     ),
+    ...stale,
   );
 }
+
+/* ---------- A unique's last check, greyed out ---------- */
+
+/** "just now", "5m ago", "2h ago". */
+function agoText(iso: string): string {
+  return Date.now() - new Date(iso).getTime() < 60_000 ? 'just now' : `${timeAgo(iso)} ago`;
+}
+
+/**
+ * Checking a unique checked before: its last check, drawn as a result but
+ * greyed out and dead to the mouse and keys, for an idea of the price while
+ * the trade site answers (or after it failed). It heads with a line saying
+ * when, and whether it was this item or another copy (whose lines show that
+ * copy's rolls). Empty when the result can't be drawn (saved by an app that
+ * drew results differently, say): then there is only the spinner.
+ */
+function staleSection(stale: StaleResult, item: ItemSummary | undefined, checking: boolean): HTMLElement[] {
+  if (stale.result.draft.kind !== 'search') return [];
+  let nodes: Node[];
+  try {
+    nodes = resultNodes(stale.result, item);
+  } catch (err) {
+    console.warn('Could not draw the last check', err);
+    nodes = [];
+  }
+  // Nothing on it answers: Enter and Ctrl+O wait for the new result. Its Search button is left out.
+  actions = {};
+  const cards = nodes.filter((n): n is HTMLElement => n instanceof HTMLElement && !n.matches('.button.search'));
+  if (!cards.length) return [];
+  for (const card of cards) {
+    card.classList.add('stale');
+    card.inert = true;
+  }
+  const when = new Date(stale.at).toLocaleString();
+  const title =
+    stale.of === 'item'
+      ? `Your last check of this item (${when}), greyed out until the trade site answers.`
+      : `Your last check of this unique (${when}). It was another copy, so its lines show that copy's rolls.`;
+  const age = el('span', { class: 'stale-age' }, `Last check${stale.of === 'copy' ? ' (another copy)' : ''} · ${agoText(stale.at)}`);
+  const note = checking
+    ? el('div', { class: 'stale-note checking', title }, el('div', { class: 'spinner' }), el('span', {}, 'Checking prices...'), age)
+    : el('div', { class: 'stale-note', title }, age);
+  return [note, ...cards];
+}
+
+/** The spinner over a unique's last check (or alone when there is none to draw). */
+function renderChecking(stale: StaleResult, item?: ItemSummary): void {
+  const section = staleSection(stale, item, true);
+  if (section.length) content.replaceChildren(...section);
+  else renderLoading();
+}
+
 /* ---------- Hero: cheapest, median, spread ---------- */
 
 /**
@@ -724,14 +782,30 @@ function groupLine(group: StatGroupDraft): HTMLElement {
 }
 
 /** Units the game prints after a property's value. */
-const PROPERTY_UNITS: Record<string, string> = { crit: '%', block: '%' };
+const PROPERTY_UNITS: Record<string, string> = {
+  crit: '%',
+  block: '%',
+  map_iir: '%',
+  map_packsize: '%',
+  map_rare_monsters: '%',
+  map_magic_monsters: '%',
+  map_bonus: '%',
+};
 
-/** Armour, evasion, energy shield, DPS...: the item's own total. */
+/** "+26%" as a waystone shows its pack size; "1.65" or "12%" for the rest. */
+function propertyValue(prop: PropertyFilterDraft): string {
+  const unit = PROPERTY_UNITS[prop.id] ?? '';
+  const value = `${formatAmount(prop.itemValue)}${unit}`;
+  return prop.group === 'map' && unit && prop.itemValue > 0 ? `+${value}` : value;
+}
+
+/** Armour, evasion, energy shield, DPS, a waystone's pack size...: the item's own total. */
 function propertyLine(prop: PropertyFilterDraft): HTMLElement {
   const tags: (HTMLElement | null)[] = prop.atQuality !== undefined ? [tag(`q${prop.atQuality}`, `Your value at ${prop.atQuality}% quality, as the trade site compares it`)] : [];
   tags.push(weightSlot({ kind: 'property', id: prop.id, label: prop.label }));
   return ttLine({
-    text: kv(prop.label, `${formatAmount(prop.itemValue)}${PROPERTY_UNITS[prop.id] ?? ''}`),
+    // A waystone's totals read blue, as the game shows them (raised by its mods).
+    text: kv(prop.label, propertyValue(prop), prop.group === 'map' ? 'v-aug' : ''),
     tone: 'prop',
     on: prop.enabled,
     onToggle: (on) => (prop.enabled = on),
@@ -747,8 +821,30 @@ function propertyLine(prop: PropertyFilterDraft): HTMLElement {
   });
 }
 
+/**
+ * Item Rarity, as the game shows it. On a normal, magic or rare item it is
+ * also a filter: on searches only items of its rarity, off any rarity but
+ * unique. Normal and magic items start with it on, rares with it off
+ * (startingRarity). A unique's line is plain: its name (or base) pins it.
+ */
+function rarityLine(draft: SearchDraft, item?: ItemSummary): HTMLElement | null {
+  const shown = item?.rarity ?? draft.itemRarity;
+  if (!shown || ['Unknown', 'Currency', 'Gem'].includes(shown)) return null;
+  // A waystone has an Item Rarity line of its own (+27%), so its rarity is just "Rarity".
+  const text = kv(isWaystoneDraft(draft) ? 'Rarity' : 'Item Rarity', shown, `rarity-${shown}`);
+  const own = ownRarity(draft);
+  if (!own) return ttLine({ text, tone: 'prop' });
+  return ttLine({
+    text,
+    tone: 'prop',
+    on: draft.rarity === own,
+    onToggle: (on) => (draft.rarity = on ? own : 'nonunique'),
+    title: `On: only ${shown.toLowerCase()} items. Off: any rarity but unique.`,
+  });
+}
+
 /** Item level, gem level, waystone tier, quality: a line that is also a filter. */
-function miscLine(label: string, t: Toggle<Range> | undefined, yours?: number, suffix = ''): HTMLElement | null {
+function miscLine(label: string, t: Toggle<Range> | undefined, yours?: number, suffix = '', title?: string): HTMLElement | null {
   if (!t) return null;
   const value = yours ?? t.value.min;
   return ttLine({
@@ -756,8 +852,33 @@ function miscLine(label: string, t: Toggle<Range> | undefined, yours?: number, s
     tone: 'prop',
     on: t.enabled,
     onToggle: (on) => (t.enabled = on),
+    title,
     range: { min: t.value.min, max: t.value.max, set: (r) => (t.value = r) },
   });
+}
+
+/**
+ * Corrupted, mirrored or sanctified, or none of them, as one line with one
+ * switch for every filter it stands for (see addLockedStates in
+ * search-provider.ts). Null when the search has none of them.
+ */
+function lockedStateLine(misc: SearchDraft['misc']): HTMLElement | null {
+  const { corrupted, twiceCorrupted, mirrored, sanctified } = misc;
+  const toggles = [corrupted, twiceCorrupted, mirrored, sanctified].filter((t): t is Toggle<boolean> => t !== undefined);
+  if (!toggles.length) return null;
+  const onToggle = (on: boolean) => toggles.forEach((t) => (t.enabled = on));
+  const line = (text: string, locked: boolean, title?: string) =>
+    ttLine({ text: [text], tone: locked ? 'corrupted' : 'flag', on: toggles.every((t) => t.enabled), onToggle, title });
+  if (sanctified?.value) return line('Sanctified', true, 'Only sanctified copies, which can no longer be changed.');
+  if (mirrored?.value) return line('Mirrored', true, 'Only mirrored copies, which can no longer be changed.');
+  if (corrupted?.value) {
+    if (twiceCorrupted?.value) return line('Twice Corrupted', true, 'Only copies corrupted twice.');
+    return line('Corrupted', true, twiceCorrupted ? 'Only corrupted copies, leaving out those corrupted twice.' : undefined);
+  }
+  if (mirrored || sanctified) {
+    return line('Not corrupted, mirrored or sanctified', false, 'Leaves out copies that can no longer be changed, as yours still can.');
+  }
+  return line('Not corrupted', false);
 }
 
 /**
@@ -776,13 +897,18 @@ const STAT_SECTIONS: { key: string; takes: (s: StatFilterDraft) => boolean }[] =
 /** Property filters that read as weapon damage; the rest are defences. */
 const WEAPON_PROPERTIES = new Set(['dps', 'pdps', 'edps', 'aps', 'crit']);
 
-/** Whether the pseudo totals that are off are shown (kept across re-renders). */
+/**
+ * Whether the pseudo totals that are off are shown. Each new item starts with
+ * them folded; a search from the overlay keeps what the player chose.
+ */
 let showHiddenTotals = false;
+/** The overlay asked for a search (or its retry), so the loading state that follows is the same item, not a new one. */
+let searchAsked = false;
 
 /**
  * The item as the game's tooltip shows it, each line a filter: click a line
  * to search on it. Pseudo totals that are off fold away under "Show N more
- * totals", as they repeat the mod lines above them.
+ * totals", as they repeat the mod lines above them, and read fainter when shown.
  */
 function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
   const misc = draft.misc;
@@ -797,20 +923,54 @@ function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
   };
 
   // Rarity, item level and the like.
-  const rarity = item && !['Unknown', 'Currency', 'Gem'].includes(item.rarity) ? ttLine({ text: kv('Item Rarity', item.rarity, `rarity-${item.rarity}`), tone: 'prop' }) : null;
+  const rarity = rarityLine(draft, item);
   const ilvl =
     miscLine('Item Level', misc.itemLevel, item?.itemLevel) ??
     (item?.itemLevel !== undefined ? ttLine({ text: kv('Item Level', String(item.itemLevel)), tone: 'prop' }) : null);
   const quality =
     miscLine('Quality', misc.quality, item?.quality, '%') ??
     (item?.quality ? ttLine({ text: kv('Quality', `+${item.quality}%`, 'v-aug'), tone: 'prop' }) : null);
+  // A waystone's tier sets its monster level (tier 15 is level 79).
+  const tier = item?.waystoneTier ?? misc.waystoneTier?.value.min;
+  const tierTitle =
+    tier !== undefined && isWaystoneDraft(draft)
+      ? `Monster level ${64 + tier}. Searches tier ${tier} only: clear Max to take in higher tiers too.`
+      : undefined;
   add([
     rarity,
     ilvl,
     miscLine('Gem Level', misc.gemLevel),
-    miscLine('Waystone Tier', misc.waystoneTier),
+    miscLine('Waystone Tier', misc.waystoneTier, item?.waystoneTier, '', tierTitle),
+    miscLine(
+      'Modifiers',
+      misc.modifiers,
+      misc.modifiers?.itemValue,
+      '',
+      'How many mods it has, a mod with two lines counted once. Off: any number.',
+    ),
     quality,
-    miscLine('Sockets', misc.sockets),
+    miscLine(
+      'Sockets',
+      misc.sockets,
+      undefined,
+      '',
+      'Rune sockets, filled or empty. Searches this many and up. Off: any number.',
+    ),
+    miscLine('Gem Sockets', misc.gemSockets, undefined, '', 'Support sockets. Off: any number.'),
+    miscLine(
+      'Unidentified Tier',
+      misc.unidentifiedTier,
+      undefined,
+      '',
+      'The higher the tier, the fewer low mod tiers it can roll. Searches this tier and up.',
+    ),
+    miscLine(
+      'Area Level',
+      misc.areaLevel,
+      misc.areaLevel?.value.max,
+      '',
+      'Sets how many ascendancy points the trial awards. Searches the levels that award as many, up to yours.',
+    ),
     item?.stack ? ttLine({ text: kv('Stack Size', String(item.stack)), tone: 'prop' }) : null,
   ]);
 
@@ -836,31 +996,40 @@ function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
 
   // Pseudo totals and "any element" groups: the ones that are on stay in view.
   const totals = [...(draft.groups ?? []).map(groupLine), ...grouped.get('total')!.map((s) => statLine(s))];
-  const folded = totals.filter((t) => !t.classList.contains('on')).length;
   if (totals.length) {
     const box = el('div', { class: `tt-totals${showHiddenTotals ? ' open' : ''}` }, ...totals);
     const lines: HTMLElement[] = [box];
-    if (folded) {
-      const more = el('button', { class: 'tt-more', type: 'button' });
-      const sync = () => {
-        box.classList.toggle('open', showHiddenTotals);
-        more.classList.toggle('open', showHiddenTotals);
-        more.replaceChildren(el('span', { class: 'chev' }), showHiddenTotals ? 'Hide unused totals' : `Show ${folded} more total${folded === 1 ? '' : 's'}`);
-      };
+    // Folded away: off, and not just switched off (a total switched off while
+    // they're folded stays in view, "kept", so it can be switched back on).
+    const hidden = () => totals.filter((t) => !t.classList.contains('on') && !t.classList.contains('kept')).length;
+    const more = hidden() ? el('button', { class: 'tt-more', type: 'button' }) : null;
+    const sync = () => {
+      box.classList.toggle('open', showHiddenTotals);
+      if (!more) return;
+      const n = hidden();
+      more.classList.toggle('open', showHiddenTotals);
+      more.hidden = !showHiddenTotals && n === 0;
+      more.replaceChildren(el('span', { class: 'chev' }), showHiddenTotals ? 'Hide unused totals' : `Show ${n} more total${n === 1 ? '' : 's'}`);
+    };
+    box.addEventListener('change', (e) => {
+      const row = e.target;
+      if (!(row instanceof HTMLElement) || !row.classList.contains('tt-line')) return;
+      if (!showHiddenTotals && !row.classList.contains('on')) row.classList.add('kept');
+      sync();
+    });
+    if (more) {
       more.addEventListener('click', () => {
         showHiddenTotals = !showHiddenTotals;
+        if (!showHiddenTotals) for (const t of totals) t.classList.remove('kept');
         sync();
       });
-      sync();
       lines.push(more);
     }
+    sync();
     sections.push(lines);
   }
 
-  const c = misc.corrupted;
-  if (c) {
-    add([ttLine({ text: [c.value ? 'Corrupted' : 'Not corrupted'], tone: c.value ? 'corrupted' : 'flag', on: c.enabled, onToggle: (on) => (c.enabled = on) })]);
-  }
+  add([lockedStateLine(misc)]);
 
   const body = el('div', { class: 'tt-body' });
   // "Tiering" heads the gutter when any line has a tier or roll; the
@@ -1145,7 +1314,7 @@ function profileRow(draft: SearchDraft): HTMLElement | null {
     draft.exactMins = exact;
     const percent = minPercentFor(draft);
     for (const s of draft.stats) if (s.itemValue !== undefined) Object.assign(s, { min: undefined, max: undefined }, statBounds(s.itemValue, percent));
-    for (const p of draft.properties ?? []) p.min = propertyMin(p.itemValue, percent);
+    for (const p of draft.properties ?? []) p.min = propertyMin(p.itemValue, percent, p.group === 'map');
     api.setExactMins(exact);
     rerender(draft);
   };
@@ -1540,6 +1709,7 @@ function renderItemCard(item: ListedItem): HTMLElement {
     item.mods.some((m) => m.matched) ||
     item.properties.some((p) => p.matched) ||
     item.itemLevelMatched ||
+    !!item.sockets?.matched ||
     !!item.dps?.matched?.length ||
     item.flags.some((f) => f.matched);
 
@@ -1601,7 +1771,7 @@ function socketsLine(sockets: NonNullable<ListedItem['sockets']>): HTMLElement {
   const names = [...counts].map(([name, n]) => (n > 1 ? `${n}× ${name}` : name));
   const empty = sockets.count - sockets.filled.length;
   if (empty > 0) names.push(`${empty} empty`);
-  return el('div', { class: 'ic-line' }, glyphs, el('span', { class: 'ic-socketed' }, names.join(', ')));
+  return el('div', { class: `ic-line${sockets.matched ? ' matched' : ''}` }, glyphs, el('span', { class: 'ic-socketed' }, names.join(', ')));
 }
 
 
@@ -1620,6 +1790,11 @@ function stackCard(item?: ItemSummary): HTMLElement | null {
 function renderResult(result: PriceResult, item?: ItemSummary): void {
   shownResult = result;
   shownItem = item;
+  content.replaceChildren(...resultNodes(result, item));
+}
+
+/** A result's cards, top to bottom. Sets the keys (Enter, Ctrl+O) to its search and trade link. */
+function resultNodes(result: PriceResult, item?: ItemSummary): Node[] {
   currencyArt = result.currencyIcons ?? {};
   // Work on a copy so edits are only sent when the user searches again.
   const draft = structuredClone(result.draft);
@@ -1633,20 +1808,16 @@ function renderResult(result: PriceResult, item?: ItemSummary): void {
   // On the Currency Exchange: its price and history replace the trade site lookup.
   if (draft.kind === 'exchange' && result.market && result.history !== undefined) {
     actions.open = undefined;
-    content.replaceChildren(
-      ...[stackCard(item), renderMarket(result.market, result), renderHistory(draft, result.history, result.market.currency), ...warnings].filter(
-        (n): n is HTMLElement => n !== null,
-      ),
+    return [stackCard(item), renderMarket(result.market, result), renderHistory(draft, result.history, result.market.currency), ...warnings].filter(
+      (n): n is HTMLElement => n !== null,
     );
-    return;
   }
   // Only traded on the Currency Exchange, which has no price (or couldn't be
   // reached): there are no trade site listings to fall back on.
   if (draft.kind === 'exchange' && draft.marketGroup) {
     actions.open = undefined;
     const nodes: Node[] = result.market === null ? [renderMarket(null)] : [];
-    content.replaceChildren(...nodes, ...warnings);
-    return;
+    return [...nodes, ...warnings];
   }
 
   const nodes: Node[] = [];
@@ -1654,6 +1825,7 @@ function renderResult(result: PriceResult, item?: ItemSummary): void {
     const tooltip = renderTooltip(draft, item);
     actions.search = () => {
       searchedDraft = draft;
+      searchAsked = true;
       api.rerun(draft);
     };
     const search = el('button', { class: 'button search', type: 'button' }, 'Search', el('kbd', {}, 'Enter'));
@@ -1669,7 +1841,7 @@ function renderResult(result: PriceResult, item?: ItemSummary): void {
     nodes.push(el('div', { class: 'notice' }, `Player listings on the trade site for ${draft.haveName}, price per item.${rate}`));
     nodes.push(renderResults(result, draft));
   }
-  content.replaceChildren(...nodes);
+  return nodes;
 }
 
 /**
@@ -1679,8 +1851,11 @@ function renderResult(result: PriceResult, item?: ItemSummary): void {
  */
 function hasSideColumn(state: OverlayState): boolean {
   if (state.status === 'result') return state.result.draft.kind === 'search';
+  if (state.status === 'idle') return false;
+  // A unique's last check, greyed out under the spinner or the error card.
+  if (state.stale) return state.stale.result.draft.kind === 'search';
   // An error card has no item lines to put a column beside.
-  if (state.status === 'idle' || state.status === 'error') return false;
+  if (state.status === 'error') return false;
   return ['Magic', 'Rare', 'Unique'].includes(state.item?.rarity ?? '');
 }
 
@@ -1694,6 +1869,11 @@ function render(state: OverlayState): void {
     report.done = true;
     report.error = 'Stopped before it finished.';
   }
+  // A new item starts with its unused pseudo totals folded; a search from the overlay keeps them as they were.
+  if (state.status === 'idle' || state.status === 'loading') {
+    if (!searchAsked) showHiddenTotals = false;
+    searchAsked = false;
+  }
   const result = state.status === 'result' ? state.result : undefined;
   panelEl.classList.toggle('with-side', hasSideColumn(state));
   // The column may have gone, or main stopped passing clicks when it closed; the next mouse move decides again.
@@ -1702,8 +1882,10 @@ function render(state: OverlayState): void {
   if (state.status === 'idle') {
     actions = {};
     content.replaceChildren();
-  } else if (state.status === 'loading') renderLoading(state.message);
-  else if (state.status === 'error') renderError(state);
+  } else if (state.status === 'loading') {
+    if (state.stale) renderChecking(state.stale, state.item);
+    else renderLoading(state.message);
+  } else if (state.status === 'error') renderError(state);
   else renderResult(state.result, state.item);
 }
 

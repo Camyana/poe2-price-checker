@@ -95,7 +95,19 @@ import {
   migrateRenamedBases,
   type BaseRename,
   placeUnlistedUniques,
+  baseTypes,
+  moveUniqueBase,
+  placeUnique,
+  searchUniques,
+  uniqueBaseClass,
+  placementKey,
+  uniquePrice,
+  uniquesByRule,
+  uniquesOnBase,
+  uniqueTierRules,
+  type UniqueItem,
   type UniquePlacement,
+  type UniqueRuleGroup,
 } from '../../core/filter';
 import type {
   AlertSoundsResult,
@@ -109,7 +121,7 @@ import type {
 import * as preview from './preview';
 import { buildNavButton, renderBuildView, RELOAD_COMMAND } from './build-view';
 // Currency tab
-import { marketCount, renderCurrencyView, type CurrencyHost } from './currency-view';
+import { divinesText, exaltedPerDivine, formatExalted, marketCount, renderCurrencyView, type CurrencyHost } from './currency-view';
 import { chaseCard } from './chase-view';
 // Simple mode: setup wizard and plain pages for new players
 import { icon as uiIcon } from './icons';
@@ -142,8 +154,11 @@ interface State {
    * list), one detailed tier list, or the spoken names.
    */
   view: 'parent' | 'tiers' | 'tts' | 'item' | 'currency' | 'build' | 'chase';
-  /** The item view's filters: rarity, where it drops, and the item's class. */
-  itemView: { rarity: ItemRarity | ''; area: 'maps' | 'campaign' | 'any'; classFor?: string; itemClass?: string; showGeneral: boolean };
+  /**
+   * The item view's filters: rarity, where it drops, and the item's class;
+   * `unique` names the unique it was opened for (it shows its base).
+   */
+  itemView: { rarity: ItemRarity | ''; area: 'maps' | 'campaign' | 'any'; classFor?: string; itemClass?: string; showGeneral: boolean; unique?: string };
   parentTier?: ParentTier;
   /** Whether the sidebar lists every detailed tier list (remembered). */
   showLists: boolean;
@@ -176,6 +191,8 @@ interface State {
   blockId?: number;
   item?: string;
   expanded: Set<number>;
+  /** Rules whose list of uniques is unfolded on their tier card. */
+  uniquesOpen: Set<number>;
   /** Where alert sound previews come from: the game, or why not. */
   soundNote: string;
   /** Simple mode (wizard and plain pages) or the full editor. Remembered. */
@@ -207,6 +224,7 @@ const state: State = {
   uniques: { bases: [], prices: [] },
   icons: new Map(),
   expanded: new Set(),
+  uniquesOpen: new Set(),
   soundNote: 'Loading the game\'s alert sounds…',
   mode: initialMode(),
 };
@@ -231,6 +249,7 @@ function loadDocument(file: LoadedFilter): void {
   state.item = undefined;
   state.blockId = undefined;
   state.expanded.clear();
+  state.uniquesOpen.clear();
   const cats = categories(state.doc);
   state.categoryKey =
     cats.find((c) => c.key === state.categoryKey)?.key ?? cats.find((c) => c.key === 'currency')?.key ?? cats[0]?.key;
@@ -278,6 +297,7 @@ function loadUniques(): Promise<void> {
       state.uniquesAt = Date.now();
       uniquesLoading = undefined;
       if (state.mode === 'simple') queueSimpleRender();
+      else renderSearch();
     });
   return uniquesLoading;
 }
@@ -286,6 +306,35 @@ function loadUniques(): Promise<void> {
 function uniqueData(): UniqueData | undefined {
   if (!uniquesLoading && (!state.uniquesAt || Date.now() - state.uniquesAt > UNIQUES_REUSE_MS)) void loadUniques();
   return state.uniquesAt ? state.uniques : undefined;
+}
+
+let uniqueGroupsCache:
+  | { doc: FilterDocument; version: number; key: string; uniques: UniqueData; groups: UniqueRuleGroup[]; byBlock: Map<FilterBlock, UniqueRuleGroup> }
+  | undefined;
+
+/**
+ * Every unique by the rule it drops by; undefined until uniques load. It
+ * runs about 700 bases through the filter (tens of ms), so it is kept until
+ * an edit changes where drops fall, not just a style.
+ */
+function uniqueGroupsNow(): typeof uniqueGroupsCache {
+  const uniques = uniqueData();
+  const doc = state.doc;
+  if (!doc || !uniques) return undefined;
+  const c = uniqueGroupsCache;
+  if (c && c.doc === doc && c.uniques === uniques && c.version === state.version) return c;
+  const key = placementKey(doc);
+  if (c && c.doc === doc && c.uniques === uniques && c.key === key) {
+    c.version = state.version;
+    return c;
+  }
+  const groups = uniquesByRule(doc, uniques.bases, uniques.prices);
+  uniqueGroupsCache = { doc, version: state.version, key, uniques, groups, byBlock: new Map(groups.flatMap((g) => (g.block ? [[g.block, g] as const] : []))) };
+  return uniqueGroupsCache;
+}
+
+function uniqueGroups(): UniqueRuleGroup[] | undefined {
+  return uniqueGroupsNow()?.groups;
 }
 
 function uniquesNote(placed: UniquePlacement[]): string {
@@ -1402,8 +1451,10 @@ function renderSearch(): void {
   const q = $<HTMLInputElement>('search').value;
   if (!q.trim()) return;
   const results = searchCatalog(state.catalog, q, 40);
-  if (!results.length) {
-    box.append(h('div', { class: 'empty small' }, 'No item matches that name.'));
+  const uniques = uniqueData();
+  const found = uniques ? searchUniques(uniques.bases, q, 20) : [];
+  if (!results.length && !found.length) {
+    box.append(h('div', { class: 'empty small' }, uniques ? 'No item matches that name.' : 'No item matches that name. Loading uniques…'));
     return;
   }
   for (const item of results) {
@@ -1425,6 +1476,28 @@ function renderSearch(): void {
       ),
     );
   }
+  if (found.length) box.append(h('div', { class: 'results-head' }, 'Uniques'));
+  for (const u of found) box.append(uniqueResult(u));
+}
+
+/** A unique in the search results: where a unique of its base drops (a filter can't see the unique's name). */
+function uniqueResult(u: UniqueItem): HTMLElement {
+  const placed = state.doc ? placeUnique(state.doc, u.base) : undefined;
+  const block = placed?.block;
+  const art = uniquePrice(state.uniques.prices, u)?.icon;
+  return h(
+    'button',
+    {
+      class: `result result-unique${state.view === 'item' && state.item === u.base && state.itemView.unique === u.name ? ' active' : ''}`,
+      'data-unique': `${u.name}|${u.base}`,
+      onclick: () => openUnique(u),
+    },
+    art ? h('img', { class: 'item-icon', src: art, alt: '', loading: 'lazy' }) : icon(u.name),
+    h('span', { class: 'result-text' }, h('span', { class: 'result-name unique-name' }, u.name), h('span', { class: 'result-cat' }, `Unique ${u.base}`)),
+    block && placed
+      ? h('span', { class: 'result-tier' }, itemLabel(placed.style, tierShort(block), placed.shown ? effectiveVisibility(block) : 'Hide', 0.32))
+      : h('span', { class: 'result-tier none', title: 'No rule catches it' }, '—'),
+  );
 }
 
 function currentCategory(): TierCategory | undefined {
@@ -1992,14 +2065,30 @@ function deleteRule(block: FilterBlock): void {
 const AREAS = { maps: [65, 83], campaign: [1, 64], any: undefined } as const;
 
 function openItem(name: string): void {
+  state.itemView.unique = undefined;
   state.view = 'item';
   selectItem(name);
+}
+
+/** Opens a unique's base in the item view, as a unique, with the rule that decides it selected. */
+function openUnique(u: UniqueItem): void {
+  state.itemView.rarity = 'Unique';
+  state.itemView.unique = u.name;
+  state.view = 'item';
+  state.item = u.base;
+  const block = state.doc ? placeUnique(state.doc, u.base).block : undefined;
+  if (block) {
+    state.blockId = block.id;
+    state.categoryKey = categoryKey(block);
+  }
+  renderAll();
+  document.querySelector(`[data-block="${state.blockId}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 function currentItemClass(name: string): string | undefined {
   if (state.itemView.classFor !== name) {
     state.itemView.classFor = name;
-    state.itemView.itemClass = state.doc ? itemClassOf(state.doc, name) : undefined;
+    state.itemView.itemClass = (state.doc ? itemClassOf(state.doc, name) : undefined) ?? (uniqueBaseClass(name) || undefined);
   }
   return state.itemView.itemClass;
 }
@@ -2022,8 +2111,11 @@ function renderItemView(main: HTMLElement, name: string): void {
     rarity: view.rarity || undefined,
     area: area ? [area[0], area[1]] : undefined,
   });
-  const general = rules.filter((r) => !r.specific).length;
-  const shown = view.showGeneral ? rules : rules.filter((r) => r.specific);
+  // Unique tiers name hundreds of bases, yet a rule naming the base is about a unique of it.
+  const forUnique = !!view.unique && view.rarity === 'Unique';
+  const aboutIt = (r: ItemRule) => r.specific || (forUnique && r.named);
+  const general = rules.filter((r) => !aboutIt(r)).length;
+  const shown = view.showGeneral ? rules : rules.filter(aboutIt);
   const end = rules.find((r) => r.match === 'always' && !r.continues);
   const first = rules.find((r) => !r.continues) ?? rules[0];
   const named = rules.find((r) => r.named && !r.continues);
@@ -2097,9 +2189,21 @@ function renderItemView(main: HTMLElement, name: string): void {
       !view.showGeneral || end ? '' : ' None is certain, so it may fall through to the game default.',
     ),
   );
+  const note = uniqueNote(name);
+  if (note) main.querySelector('.item-head-main')?.after(note);
   const list = h('div', { class: 'item-rules', id: 'item-rules' });
   for (const rule of shown) list.append(itemRuleRow(name, rule));
   main.append(list);
+}
+
+/** Opened for a unique: it drops as its base, alike with every other unique on that base. */
+function uniqueNote(base: string): HTMLElement | null {
+  const name = state.itemView.unique;
+  if (!name || state.itemView.rarity !== 'Unique') return null;
+  const others = uniquesOnBase(state.uniques.bases, base).filter((n) => n !== name);
+  const list = others.length > 1 ? `${others.slice(0, -1).join(', ')} and ${others.at(-1)}` : others[0];
+  const alike = list ? `, like ${list}: a filter sees the base, not the unique` : '';
+  return h('div', { class: 'item-summary unique-note', id: 'item-unique' }, h('span', { class: 'unique-name' }, name), ` drops as a unique ${base}${alike}.`);
 }
 
 function itemRuleRow(name: string, rule: ItemRule): HTMLElement {
@@ -2278,7 +2382,7 @@ function tierCard(block: FilterBlock): HTMLElement {
     class: `tier${block.id === state.blockId ? ' selected' : ''}${block.enabled ? '' : ' off'}${receives ? ' receives' : ''}`,
     'data-block': block.id,
     onclick: (e) => {
-      if ((e.target as HTMLElement).closest('.chip, .more')) return;
+      if ((e.target as HTMLElement).closest('.chip, .more, .unique-names')) return;
       state.blockId = block.id;
       state.categoryKey = categoryKey(block);
       state.item = undefined;
@@ -2327,6 +2431,10 @@ function tierCard(block: FilterBlock): HTMLElement {
   } else {
     card.append(h('div', { class: 'conditions' }, 'Empty tier. Drop an item here to use it.'));
   }
+  // Placing every unique takes tens of ms: only for unique rules, or when it is already done.
+  const uniques = block.type === 'uniques' ? uniqueGroupsNow() : uniqueGroupsCache?.doc === state.doc ? uniqueGroupsCache : undefined;
+  const caught = uniques?.byBlock.get(block);
+  if (caught?.uniques.length) card.append(uniqueNames(block, caught));
 
   if (receives) {
     card.addEventListener('dragover', (e) => {
@@ -2342,6 +2450,47 @@ function tierCard(block: FilterBlock): HTMLElement {
     });
   }
   return card;
+}
+
+/**
+ * The uniques a rule decides, by name: a filter tiers uniques by base, so
+ * the chips above name bases. Folded until asked for; a name opens that
+ * unique's item view.
+ */
+function uniqueNames(block: FilterBlock, group: UniqueRuleGroup): HTMLElement {
+  const exPerDiv = exaltedPerDivine(currencyHost);
+  const list = h('div', { class: 'chips unique-chips' });
+  const fill = () =>
+    list.replaceChildren(
+      ...group.uniques.map((u) => {
+        const p = uniquePrice(state.uniques.prices, u);
+        const ex = p && exPerDiv ? p.value * exPerDiv : undefined;
+        const price = p ? (ex !== undefined ? (divinesText(ex, exPerDiv) ?? `${formatExalted(ex)} ex`) : `${Number(p.value.toPrecision(2))} div`) : '';
+        return h(
+          'button',
+          { class: 'chip unique-chip', 'data-unique': `${u.name}|${u.base}`, title: `${u.name}, unique ${u.base}${price ? `, ${price}` : ''}`, onclick: () => openUnique(u) },
+          p?.icon ? h('img', { class: 'item-icon', src: p.icon, alt: '', loading: 'lazy' }) : icon(u.name),
+          h('span', { class: 'chip-name unique-name' }, u.name),
+          price ? h('span', { class: 'chip-price' }, price) : null,
+        );
+      }),
+    );
+  const open = state.uniquesOpen.has(block.id);
+  if (open) fill();
+  const bases = group.bases.length;
+  const details = h(
+    'details',
+    { class: 'unique-names', open },
+    h('summary', {}, `${group.uniques.length} unique${group.uniques.length === 1 ? '' : 's'} drop here${bases > 1 ? ` (${bases} bases)` : ''}`),
+    list,
+  );
+  details.addEventListener('toggle', () => {
+    if (details.open) {
+      state.uniquesOpen.add(block.id);
+      if (!list.childElementCount) fill();
+    } else state.uniquesOpen.delete(block.id);
+  });
+  return details;
 }
 
 function chip(name: string, block: FilterBlock): HTMLElement {
@@ -2484,6 +2633,7 @@ const simpleHost: SimpleHost = {
   },
   currency: { ...currencyHost, rerender: queueSimpleRender },
   uniques: uniqueData,
+  uniqueGroups,
   advanced: (view) => setMode('advanced', view),
   rerender: () => renderAll(),
 };
@@ -2540,7 +2690,10 @@ function renderInspector(): void {
   const panel = $('inspector');
   panel.replaceChildren();
   if (!state.doc) return;
-  if (state.item) panel.append(itemSection(state.item));
+  if (state.item) {
+    const unique = state.view === 'item' ? state.itemView.unique : undefined;
+    panel.append(unique ? uniqueSection(state.item, unique) : itemSection(state.item));
+  }
   const block = selectedBlock();
   if (block) panel.append(styleSection(block));
   else if (!state.item) {
@@ -2614,6 +2767,59 @@ function itemSection(name: string): HTMLElement {
           onclick: () => {
             const target = blocks(doc).find((b) => b.id === Number(select.value));
             if (target) move(name, target);
+          },
+        },
+        'Move',
+      ),
+    ),
+  );
+  return section;
+}
+
+/**
+ * The panel for a unique opened from the search: its base's unique tier to
+ * pick (a filter tiers uniques by base, so the move takes every unique on it).
+ */
+function uniqueSection(base: string, unique: string): HTMLElement {
+  const doc = state.doc!;
+  const art = uniquePrice(state.uniques.prices, { name: unique, base })?.icon;
+  const section = h(
+    'section',
+    { class: 'panel-section item-section' },
+    h(
+      'div',
+      { class: 'item-head' },
+      art ? h('img', { class: 'item-icon', src: art, alt: '', loading: 'lazy' }) : icon(unique),
+      h('div', {}, h('h2', { class: 'unique-name' }, unique), h('div', { class: 'muted' }, `Unique ${base}`)),
+    ),
+  );
+  const tiers = uniqueTierRules(doc);
+  if (!tiers.length) return section;
+  const rule = placeUnique(doc, base).block;
+  const current = tiers.find((b) => b === rule) ?? tiers.find((b) => b.enabled && baseTypes(b).includes(base));
+  const select = h('select', { id: 'unique-move-target' });
+  if (!current) select.append(h('option', { value: '', selected: true }, 'Not in a unique tier'));
+  for (const b of tiers) {
+    select.append(h('option', { value: b.id, selected: b === current, title: tierTag(b) }, `${tierLabel(b)}${b.enabled ? '' : ' (off)'}${b.visibility === 'Hide' ? ' · hidden' : ''}`));
+  }
+  section.append(
+    h('div', { class: 'field-label', title: `A filter tiers uniques by base: this moves every unique ${base}` }, `Unique tier of every ${base}`),
+    h(
+      'div',
+      { class: 'row' },
+      select,
+      h(
+        'button',
+        {
+          class: 'btn primary',
+          id: 'unique-move-button',
+          onclick: () => {
+            const target = tiers.find((b) => b.id === Number(select.value));
+            if (!target || target === current) return;
+            state.blockId = target.id;
+            state.categoryKey = categoryKey(target);
+            edit((d) => moveUniqueBase(d, base, blocks(d).find((b) => b.id === target.id)!));
+            status(`Moved every unique ${base} to ${tierShort(target)}.`);
           },
         },
         'Move',

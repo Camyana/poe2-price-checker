@@ -75,8 +75,10 @@ test/         Vitest unit tests, fixtures in test/fixtures/ (item text, filters,
 e2e/          Playwright tests that drive the built app, plus mock servers.
 scripts/      Build, dev launcher, data generators, installer and release helpers (.mjs).
 assets/       Icon, and PowerShell helpers: ocr.ps1 (Windows OCR), foreground.ps1 (focused window),
-              focus-game.ps1 (brings the game to the front).
-build/        installer.nsh (NSIS additions for the voice pack page).
+              focus-game.ps1 (brings the game to the front),
+              game-audio.ps1 (records only the game's sound, for Map history).
+build/        installer.nsh (NSIS additions for the voice pack page); ffmpeg/ (not in git: the ffmpeg
+              Map history records with, filled by scripts/ffmpeg.mjs and packed into the installer).
 ```
 
 The layers only depend downwards: `renderer` -> `shared` (types) and pure
@@ -119,16 +121,20 @@ one shared `RateLimiter` (`core/trade/rate-limiter.ts`), created once in
 | Feature (default key) | Main process | Core logic | Window | Tests |
 | --- | --- | --- | --- | --- |
 | Price check overlay (Ctrl+E) | `price-check-service.ts`, `overlay-window.ts`, `overlay-bounds.ts`, `item-capture.ts`, `check-log.ts` | `item/`, `pricing/`, `trade/` | `renderer/index.html`, `overlay.ts`, `styles.css` | `test/parser`, `query-builder`, `mod-value`, `pseudo`, ... `e2e/overlay.spec.ts`, `unique-picker.spec.ts` |
+| Closest listings when a check matches nothing (Broad mins, then one filter fewer) | `price-check-service.ts` (`check(item, { findClosest: true })`) | `pricing/closest.ts`, `search-provider.ts` (`run`) | `overlay.ts` (warnings, profile radio, Match box) | `test/closest.test.ts`, `e2e/closest.spec.ts` |
 | Weigh stats: which lines raise an item's price (overlay button) | `price-check-service.ts` (`weigh`) | `pricing/stat-weights.ts` | `overlay.ts` (`weighing`, `paintWeights`) | `test/stat-weights.test.ts`, `e2e/stat-weights.spec.ts` |
+| Waystones: searched by tier, pack size, rarity and the other totals (map_filters), mods off | `price-check-service.ts` (`summarizeItem`) | `pricing/waystone.ts`, `search-provider.ts` (`createDraft`), `query-builder.ts` | `overlay.ts` (`propertyLine`, `miscLine`) | `test/waystone.test.ts` |
+| A unique's last check, greyed out while it is checked again (or under the error card) | `price-check-service.ts`, `last-prices-file.ts` | `pricing/last-prices.ts` | `overlay.ts` (`staleSection`) | `test/last-prices.test.ts`, `e2e/overlay.spec.ts` |
 | Mod tier checker (F6) | `tier-checker.ts` | `mods/tier-check.ts`, `mods/mod-db.ts`, `mods/mod-data.json` | `renderer/tiers/` | `test/tiers.test.ts`, `e2e/tiers.spec.ts` |
-| Screen check: reveal tiers and reward prices (Ctrl+Q, F7) | `reveal-overlay.ts`, `windows-ocr.ts` (+ `assets/ocr.ps1`) | `mods/reveal.ts`, `pricing/reward-rows.ts` (rows, exchange prices), `pricing/reward-trade.ts` (gem rows via trade search) | `renderer/reveal/` | `test/reveal`, `reward-rows`, `reward-trade`, `e2e/reveal.spec.ts`, `rewards.spec.ts` |
-| Loot filter designer (Ctrl+F) | `filter-designer.ts`, `game-sounds.ts`, `designer-market.ts` | `filter/` (parse, tiers, styles, strictness, build, chase bases, voices) | `renderer/filter-designer/` | `test/filter`, `parent-tiers`, `build-strictness`, `chase-bases`, `currency-tiers`..., `e2e/filter-designer.spec.ts`, `simple-mode.spec.ts`... |
+| Screen check: reveal tiers, reward prices and Island Rumours (Ctrl+Q, F7) | `reveal-overlay.ts`, `windows-ocr.ts` (+ `assets/ocr.ps1`) | `mods/reveal.ts`, `pricing/reward-rows.ts` (rows, exchange prices), `pricing/reward-trade.ts` (gem rows via trade search), `expedition/rumours.ts` (the rumour list and matching) | `renderer/reveal/` | `test/reveal`, `reward-rows`, `reward-trade`, `rumours`, `e2e/reveal.spec.ts`, `rewards.spec.ts`, `rumours.spec.ts` |
+| Loot filter designer (Ctrl+F) | `filter-designer.ts`, `game-sounds.ts`, `designer-market.ts` | `filter/` (parse, tiers, styles, strictness, build, chase bases, voices) | `renderer/filter-designer/` | `test/filter`, `parent-tiers`, `build-strictness`, `chase-bases`, `currency-tiers`, `unique-search`..., `e2e/filter-designer.spec.ts`, `simple-mode.spec.ts`... |
 | Reload in game (designer button: types `/reloaditemfilter` in chat) | `game-chat.ts` (+ `assets/focus-game.ps1`), `game-keys.ts` | `game-chat.ts`, `game-keys.ts` (chat key, picked filter) | `renderer/filter-designer/` | `test/game-chat.test.ts`, `game-keys.test.ts` |
 | Campaign guide (Ctrl+Shift+G) | `campaign-guide.ts`, `client-log.ts`, `log-tailer.ts` | `guide/campaign.ts` (route), `guide/engine.ts`, `guide/log-parser.ts` | `renderer/guide/` | `test/guide.test.ts`, `e2e/guide.spec.ts` |
 | Money making guides (Ctrl+O) | `money-guides.ts` | `farming/` (`guides.ts` is the content) | `renderer/money-guides/` | `test/farming.test.ts` |
 | Currency exchange lookup (F9) | `currency-exchange.ts` | `pricing/exchange-lookup.ts` (search, units, converter), `pricing/currency-market.ts` (`catalog`, `history`) | `renderer/currency-exchange/` (`chart.ts` draws the chart) | `test/exchange-lookup.test.ts`, `e2e/currency-exchange.spec.ts` |
-| Dashboard: the main window, feature tiles and play session stats (F10, tray icon click); the apps open as pages in it | `dashboard.ts`, `hosted-page.ts`, `session-tracker.ts` (reads `Client.txt` via `log-tailer.ts`) | `dashboard.ts` (tiles), `session/` (log lines, sessions, experience table) | `renderer/dashboard/` | `test/session.test.ts`, `e2e/dashboard.spec.ts` |
+| Dashboard: the main window, feature tiles and play session stats (F10, tray icon click); the apps open as pages in it, and its own Keybinds and General settings pages | `dashboard.ts` (`SettingsHooks`, key capture), `hosted-page.ts`, `session-tracker.ts` (reads `Client.txt` via `log-tailer.ts`) | `dashboard.ts` (tiles, `ViewId`), `keybinds.ts` (rows, key press to accelerator, which keys are allowed), `session/` (log lines, sessions, experience table) | `renderer/dashboard/` | `test/session.test.ts`, `test/keybinds.test.ts`, `e2e/dashboard.spec.ts` |
 | My sales (tray menu) | `sales-tracker.ts` | `sales/` | `renderer/sales/` | `test/sales.test.ts` |
+| Map history: each map's time, deaths and valuable drops (screen OCR while in a map), optional recording of each map and clips of a drop (Dashboard, tray menu; off until set up) | `map-tracker.ts` (runs, watch list, history file), `filter-tier.ts` (the S tier of the filter picked in game, read again when saved), `drop-reader.ts` (screen OCR; `assets/ocr.ps1` takes the screenshot itself with a `screen:` request, because Electron's `desktopCapturer` holds up the main process for most of a second), `map-recorder.ts` (ffmpeg parts, join, clips, thumbnails), `map-media.ts` (the `poe2pc-media://` scheme the player reads videos and thumbnails from, with byte ranges for seeking), `ffmpeg.ts` (the app's own ffmpeg first, else find one; check it) (+ `assets/game-audio.ps1`: the game's own sound by process loopback, captured on one thread and written on another so a slow reader never loses sound; `scripts/ffmpeg.mjs` fills `build/ffmpeg`, which the installer ships) | `maps/` (`map-runs.ts` runs from `Client.txt`, `drop-matcher.ts` OCR lines to drops, `history.ts` watch list and sums, `filter/parent-tiers.ts` `plainTierItems` the S tier's names, `ritual.ts` items bought in a Ritual's Favours window, from the tribute count and the prices hovered, `footage.ts` ffmpeg arguments (H.264 or AV1), recording presets, clip ranges, retention, `player.ts` the timeline's events, media addresses, byte ranges) | `renderer/dashboard/` (`renderMapsPage`: setup steps and the head of the page; `map-library.ts` the map list, player, timeline and highlights; `dom.ts` small DOM helpers both use) | `test/maps.test.ts`, `e2e/maps.spec.ts` |
 | Settings | `config-store.ts` | `config.ts` | (none: `config.json`) | `mergeConfig` in `test/query-builder.test.ts`, `bounds.test.ts` |
 | Tray menu, hotkey wiring, sign-in | `index.ts`, `hotkeys.ts`, `poe-account.ts` | `copy-keys.ts` | | `test/copy-keys.test.ts` |
 | Overlays hide when the game is not in front | `overlay-gate.ts`, `foreground-watcher.ts` (+ `assets/foreground.ps1`) | `game-focus.ts` | | `test/game-focus.test.ts`, `e2e/overlay-focus.spec.ts` |
@@ -145,21 +151,53 @@ Runeshape gem row ("Skill Level 20: Conductive Runes"). The whole screen is
 read, so only the largest group of matches lined up on one edge and
 following each other down the screen is the list; the other matches
 (tooltips, chat, ground labels) come back in `dropped` with the reason, and
-lines lined up with the list are rows too. A row's box covers only its count
+lines lined up with the list are rows too. A one-row list has nothing to line
+up with, so `loneRow` takes a lone match under a list heading (`LIST_HEADING`,
+loose because the title font OCRs badly), or the only match that gives a
+count ("1x ...") or a gem; a bare item name alone is never a list. Before
+matching, `splitAtGaps` parts an OCR line at a word gap wider than about a
+word height, so a scrap read past the row (a number, the panel's frame where
+a closer read's crop ends) gets its own line instead of widening the row. A row's box covers only its count
 and item name (OCR word boxes, `nameBox`), and the tags start at
 `rewardColumnX`, the list's edge, not its widest row. `reveal-overlay.ts`
 leaves out text inside the app's own windows over the game
-(`splitLinesByRects`) before matching. `priceRewardRows` prices the exchange rows
+(`splitLinesByRects`) before matching. Which windows count is
+`windowOverGame`: the always-on-top overlays, and another window only while
+it's in front, never while the game is (Electron can call a window focused
+that Windows kept behind the game). `priceRewardRows` prices the exchange rows
 at once and marks gem rows pending; `RewardTradePrices.priceGems` then runs
 one trade search per gem (cached 30 minutes), waiting for rate limit room
 so price checks never queue behind it, and `reveal-overlay.ts` redraws the
 tags as each answer comes in.
+
+Before the reward list, the full read is checked for an Uncharted Waters
+panel (`findRumourPanel` in `core/expedition/rumours.ts`): the lines under
+its "ISLAND RUMOURS" heading, down to "REQUIRES:". The heading and the rest
+of the panel are in a plain font and read cleanly; the rumours themselves are
+handwritten and come back garbled ("OriQiw of fall..." for "Origin of the
+fall..."), so `matchRumour` takes the closest of `RUMOURS` by edit distance
+over its length, only when it is clearly closer than the next, then falls
+back to the last word, which survives best. A closer 2x read was worse, so
+there is none. The panel is a hover tooltip: the tags hide once the pointer
+moves off the node (`watchPointer`). `RUMOURS` (islands, rewards, tiers) is
+hand-written content dated in its comment; update it when a patch changes
+the rumours.
 
 In the filter designer, `designer.ts` is the Advanced editor and the shell
 both modes share (state, undo, save, voices); `simple-view.ts` is Simple mode
 and its setup wizard; `build-view.ts`, `chase-view.ts`, `currency-view.ts` and
 `style-view.ts` are pages; `preview.ts` draws item labels and plays sounds.
 Large renderer files are split into sections by `// ----` banner comments.
+
+Uniques come from the trade site's `/data/items` and poe.ninja's prices
+(`UniqueData`, loaded by `loadUniques` in `designer.ts`). A filter tiers
+uniques by base type, never by name, so `unlisted-uniques.ts` places and
+re-tiers bases (`moveUniqueBase` for one) and `unique-search.ts` finds a
+unique by name or base and runs a unique drop of its base through the filter
+(`placeDrop` in `loot-preview.ts`) to say which rule catches it.
+`uniquesByRule` does that for every base at once (the unique tier lists);
+it takes tens of ms, so `uniqueGroups` in `designer.ts` keeps the answer until
+`placementKey` (rules on or off, shown or hidden, their conditions) changes.
 
 ## How to make common changes
 
@@ -171,8 +209,10 @@ Settings table in `README.md`. `mergeConfig` drops keys that are not in
 `config.json`, so changing a default does not reach existing users; to move
 them off an old default, add it to `RETIRED_DEFAULTS`.
 
-**Add a hotkey.** Add it to `hotkeys` in `AppConfig`/`DEFAULT_CONFIG`, then
-register it in `applyConfig` in `src/main/index.ts` with
+**Add a hotkey.** Add it to `hotkeys` in `AppConfig`/`DEFAULT_CONFIG` and a
+row to `KEYBINDS` in `src/core/keybinds.ts` (the dashboard's Keybinds page;
+`test/keybinds.test.ts` checks every hotkey has one), then
+register it in `applyHotkeys` in `src/main/index.ts` with
 `hotkeys.set('name', accelerator, handler)` (an empty accelerator turns it
 off; `set` returns false when another app owns the key). Avoid plain letters
 and Ctrl+Alt+letter: the game still reads letters as movement and skills.
@@ -184,6 +224,13 @@ stat/property draft) in `src/core/pricing/types.ts`, fill it in
 `src/core/pricing/query-builder.ts` (the only place that knows the trade
 site's filter names), and draw its row in `renderTooltip` in
 `src/renderer/overlay.ts`. Cover the query in `test/query-builder.test.ts`.
+Edge cases already handled, each with a test in `test/edge-cases.test.ts`:
+whole-number mins round up (`statBounds`), two filters on one stat id are
+searched as their sum (`mergeSameStat`), the item level filter stops at the
+base's best mod level (`item-level.ts`), trial items search area level
+(`trials.ts`), and corrupted / mirrored / sanctified states
+(`addLockedStates` in `search-provider.ts`, one overlay line,
+`lockedStateLine`).
 
 **Add a price source.** Implement `PriceProvider` (`src/core/pricing/types.ts`)
 and add it to the list in the `PriceChecker` constructor. Order decides
@@ -200,10 +247,37 @@ mod the trade site lacks is still shown as unsearchable.
 **A mod line finds no trade stat.** `StatIndex.match`
 (`src/core/trade/stat-index.ts`) tries the exact wording, then letters only,
 then counts evened out (`countKey`: "an additional Arrow" against "#
-additional Arrows", plurals dropped), then "#% chance to ..." at 100%. Relic
-lines look in the site's `sanctum` stat group first. To see which lines of a
-whole item type miss, match the RePoE PoE2 `mods.min.json` texts for its
-domain against a fresh `/api/trade2/data/stats`.
+additional Arrows", plurals dropped), then turned-around wordings
+(`NEGATION_SWAPS`: reduced/increased, slower/faster, fewer/additional,
+Lose/Gain) and site rewordings (`WORDINGS`), then "#% chance to ...", "#% of
+..." and "Always ..." at 100%. Relic lines look in the site's `sanctum` stat
+group first. Things the site does that are easy to miss:
+- Some stats are listed several times with the same words under different
+  ids, one per mod family ("#% more Spell Fire Damage" is one id on wands and
+  another on staves). `match` returns the others in `alternatives`, the draft
+  keeps them in `anyOf`, and `query-builder.ts` searches them as a `count`
+  group of min 1, so either id matches.
+- Tagged stats ("(Jewel)", "(Charm)", "(Flask)", "(Global)") are found by
+  their untagged words too. "(Local)" is only taken for a local line
+  (`local-stats.ts` decides which lines are local, by item class).
+- Wordings with fixed numbers ("per 20 Dexterity", "Every 10 seconds") pick
+  the stat whose written numbers match the item; only the `#` slots give the
+  value.
+- A stat can span up to four lines; `multiLineStat` in `search-provider.ts`
+  tries the joined lines before each line on its own.
+- Heart of the Well's mods are desecrated: trade listings carry them as
+  `desecrated.stat_N`, and unrevealed ones only as `veiledMods`.
+  `heart-of-the-well.ts` knows its whole pool (`heart-mods.json`) and gives
+  each line its pool stat, so a line `StatIndex` reads another way still
+  searches the right one. Which of its mods start on is a price table there
+  (`WORTH`), checked against live listings; update it when the market moves.
+
+`npm run stat-sweep` runs every mod in Path of Building's PoE2 data through
+the same matching and checks each against the trade id Path of Building gives
+it (`tradeHashes`), against a fresh stat list. It prints the counts per
+domain and every line that is matched wrongly or not at all. Offline:
+`--stats test/fixtures/live-stats.json --pob <folder of PoB's src/Data
+.lua files>`. Run it after a patch; `wrong` should stay at 0.
 
 **Add an IPC call to a window.** Every window follows the same four-file
 pattern. For window `x`:
@@ -268,6 +342,7 @@ edit them by hand, re-run the script:
 | `src/core/filter/gear-bases.json` | `node scripts/build-base-data.mjs` | Path of Building PoE2 fork |
 | `src/core/farming/atlas-tree.json` | `node scripts/build-atlas-data.mjs` | RePoE PoE2 export |
 | `src/core/pricing/exchange-items.json` | `node scripts/build-exchange-items.mjs` | RePoE PoE2 export |
+| `src/core/pricing/heart-mods.json` | `node scripts/build-heart-mods.mjs` | Path of Building PoE2 fork (`ModVeiled.lua`) |
 
 ## Things that are easy to get wrong
 
@@ -288,7 +363,10 @@ edit them by hand, re-run the script:
   the Expedition Logbook by `Class == "Expedition Logbook"` alone. To ask
   which items a rule names, use `listedItems` (or `classItem`) from
   `src/core/filter/tiers.ts`, not `baseTypes`; new one-item classes go in
-  its `ONE_ITEM_CLASSES`.
+  its `ONE_ITEM_CLASSES`. Such an item can still be tiered by price:
+  `addBaseType` adds its class to a currency tier's `Class` line
+  (`widenClass`) and `removeBaseType` takes it out again, so go through
+  those two rather than editing BaseType values directly.
 - Renderers have no Node access. Anything touching files, the network or the
   OS goes through IPC to main.
 - Global hotkeys swallow the key before any window sees it (that's why Ctrl+O
@@ -322,6 +400,7 @@ edit them by hand, re-run the script:
 | `POE2PC_USER_DATA` | tests, scratch installs | Settings folder to use instead of `%APPDATA%\poe2-price-checker`. |
 | `POE2PC_TRADE_BASE_URL`, `POE2PC_NINJA_BASE_URL`, `POE2PC_HISTORY_BASE_URL` | e2e (only with `POE2PC_E2E=1`) | Mock trade site, poe.ninja and price history servers. |
 | `POE2PC_FILTER_DIR` | tests | Folder with `.filter` files instead of `Documents\My Games\Path of Exile 2`. |
+| `POE2PC_ITEM_FILTER` | e2e (only with `POE2PC_E2E=1`) | The loot filter Map history takes as picked in the game, instead of the game's own settings. |
 | `POE2PC_GAME_DIR` | tests | PoE2 install folder (alert sounds). |
 | `POE2PC_CLIENT_LOG` | tests | `Client.txt` to follow. |
 | `POE2PC_VOICES_DIR` | app, `scripts/voices.mjs` | Voice packs folder. |

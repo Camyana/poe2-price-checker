@@ -9,7 +9,8 @@
  * - Cheapest: the cheapest listing. Items sell at the bottom of the market,
  *   so this is the price to beat.
  * - Expected sale price: the middle of the 3 cheapest, so a single bargain or
- *   typo at the bottom doesn't set it. With fewer than 3 listed there is
+ *   typo at the bottom doesn't set it. Each seller counts once, at their
+ *   cheapest (cheapestPerSeller), so one seller's copies can't set it either. With fewer than 3 listed there is
  *   nothing to read it from, and there is none: one listing at a hopeful
  *   price isn't a price (a Blood Veil, 2026-12-14: the only other listing
  *   asked 24 chaos and the old estimate said it was worth that).
@@ -83,7 +84,7 @@ function reliabilityOf(score: number): Reliability {
 }
 
 export function estimateValue(listings: Listing[], total: number, rates?: MarketRates | null): ValueEstimate | null {
-  const worth = worths(listings, rates);
+  const worth = worths(cheapestPerSeller(listings), rates);
   if (!worth) return null;
   const { values, show } = worth;
   const n = values.length;
@@ -104,6 +105,34 @@ export function estimateValue(listings: Listing[], total: number, rates?: Market
   };
   if (expected !== undefined) estimate.expected = show(expected);
   return estimate;
+}
+
+/**
+ * Each seller's cheapest listing: one seller with several copies is one ask,
+ * so they can't set the expected price or the range on their own (Exiled
+ * Exchange 2 collapses listings by account the same way). Listings without
+ * an account are kept as they are.
+ */
+export function cheapestPerSeller(listings: Listing[]): Listing[] {
+  const kept = new Map<string, Listing>();
+  const out: Listing[] = [];
+  const worth = (l: Listing) => l.exalted ?? l.amount;
+  for (const l of listings) {
+    const account = l.account?.trim().toLowerCase();
+    if (!account) {
+      out.push(l);
+      continue;
+    }
+    const seen = kept.get(account);
+    if (!seen) {
+      kept.set(account, l);
+      out.push(l);
+    } else if (worth(l) < worth(seen)) {
+      out[out.indexOf(seen)] = l;
+      kept.set(account, l);
+    }
+  }
+  return out;
 }
 
 /**

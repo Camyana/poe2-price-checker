@@ -147,6 +147,70 @@ export interface AppConfig {
     /** 0.3 to 1. */
     opacity: number;
   };
+  /**
+   * The Map history (src/main/map-tracker.ts): each map run from Client.txt,
+   * and the valuable drops whose labels Windows OCR reads off the screen while
+   * you're in a map. Off until it is set up on the Map history page.
+   */
+  maps: {
+    /** Reading runs and drops. */
+    enabled: boolean;
+    /** The setup has been through once (the page then shows the history, even when off). */
+    setUp: boolean;
+    /** Drops worth at least this much (Currency Exchange prices) are noted... */
+    minValue: number;
+    /** ...in this currency: "exalted", "chaos" or "divine". */
+    minUnit: string;
+    /** Also noted whatever they're worth: item names as the game writes them. */
+    extraItems: string[];
+    /**
+     * Also note the S tier of the loot filter picked in the game's options:
+     * the items its S tier rules name with no other condition, read again
+     * whenever the filter is saved.
+     */
+    filterTier: boolean;
+    /** Seconds between screen reads while you're in a map (1 to 10). */
+    readSeconds: number;
+    /** A run ends after this many minutes out of its map (hideout, town). */
+    idleMinutes: number;
+    /** Record each map (the game's window and sound) with ffmpeg, to cut clips of drops from. */
+    record: boolean;
+    /** Record the game's own sound (only the game: no voice chat or music). */
+    gameSound: boolean;
+    /** ffmpeg.exe (8 or newer). Empty: found on PATH or in the usual folders. */
+    ffmpeg: string;
+    /** Where map videos and clips go. Empty: Videos\PoE2 Price Checker. */
+    folder: string;
+    /** Frames per second recorded (15 to 120). */
+    fps: number;
+    /** Video quality, 15 (best, big files) to 35 (small). */
+    quality: number;
+    /**
+     * The most megabits a second a map video may take, which bounds its size
+     * (NVIDIA and the CPU encoder; AMD and Windows' own go by quality alone).
+     * 0: no cap.
+     */
+    maxMbps: number;
+    /**
+     * 'h264' plays anywhere; 'av1' takes about a quarter less room for the same
+     * picture, on a graphics card that encodes AV1 (NVIDIA RTX 40 and newer).
+     * Clips of an AV1 video are made H.264.
+     */
+    codec: string;
+    /** Map videos older than this many days are deleted (0 keeps them). Clips are kept. */
+    keepDays: number;
+    /** The oldest map videos are deleted past this many GB in all (0: no limit). Clips are kept. */
+    keepGb: number;
+    /** A clip starts this many seconds before the drop... */
+    clipLeadSeconds: number;
+    /** ...and lasts this long. */
+    clipSeconds: number;
+    /**
+     * How a clip is saved: 'original' (copied as recorded), '1080p60' or
+     * '720p30' (encoded smaller, to share). The clip picker remembers the last one.
+     */
+    clipQuality: string;
+  };
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -210,6 +274,32 @@ export const DEFAULT_CONFIG: AppConfig = {
     y: -1,
     width: 340,
     opacity: 0.95,
+  },
+  maps: {
+    enabled: false,
+    setUp: false,
+    // The loot filter designer's top (S) tier starts at 1 divine too.
+    minValue: 1,
+    minUnit: 'divine',
+    extraItems: [],
+    filterTier: true,
+    readSeconds: 2,
+    idleMinutes: 10,
+    record: false,
+    gameSound: true,
+    ffmpeg: '',
+    folder: '',
+    fps: 60,
+    // NVENC's constant quality 23 looked right in the player's own recorder (Sep 2026).
+    quality: 23,
+    // 1440p at 60 fps hit the old 40 Mbps cap all the time, 17 GB an hour (Dec 19 2026).
+    maxMbps: 20,
+    codec: 'h264',
+    keepDays: 14,
+    keepGb: 50,
+    clipLeadSeconds: 20,
+    clipSeconds: 30,
+    clipQuality: 'original',
   },
 };
 

@@ -1,10 +1,12 @@
 /**
  * The screen check's click-through layer (Ctrl+Q, F7): tier badges beside
- * the Well of Souls reveal options, or a price beside each row of a reward
- * list, and the "Checking..." pill while it reads the screen.
+ * the Well of Souls reveal options, a price beside each row of a reward
+ * list, what each Island Rumour leads to, and the "Checking..." pill while
+ * it reads the screen.
  * src/main/reveal-overlay.ts takes the screenshot, runs the OCR and matching
  * and sends a RevealState over `window.reveal`; this file only places them.
  */
+import type { RumourTier } from '../../core/expedition/rumours';
 import type { RevealMatch } from '../../core/mods/reveal';
 import type { RevealBridge, RevealState } from '../../shared/reveal-ipc';
 
@@ -119,6 +121,53 @@ function renderRewards(state: Extract<RevealState, { status: 'rewards' }>): void
   }
 }
 
+type RumourState = Extract<RevealState, { status: 'rumours' }>;
+
+/** Tier colours, as the reveal badges use them: S gold, A green, then fading. */
+const RUMOUR_TIER: Record<RumourTier, string> = { S: 'tier-1', A: 'tier-high', B: 'tier-mid', C: 'tier-low', D: 'tier-unknown' };
+
+/** One rumour's tag: its tier, what it's for and where, and a line on what you find there. */
+function rumourTag(row: RumourState['rows'][number]): HTMLElement {
+  const r = row.rumour;
+  if (r) {
+    const detail = row.guessed ? `${r.detail} (guessed: the rumour was hard to read)` : r.detail;
+    return el(
+      'div',
+      'reveal-badge rumour',
+      el('div', `tier ${RUMOUR_TIER[r.tier]}`, r.tier),
+      el('div', 'info', el('div', '', el('b', '', r.reward), el('span', 'where', ` · ${r.island}`)), el('div', '', detail)),
+    );
+  }
+  const head = row.maybe ? `${row.maybe.map((m) => m.reward).join(' or ')}?` : 'Not recognised';
+  const detail = row.maybe ? `Hard to read: ${row.maybe.map((m) => m.island).join(' or ')}` : `Read as "${row.text}"`;
+  return el('div', 'reveal-badge rumour', el('div', 'tier tier-unknown', '?'), el('div', 'info', el('b', '', head), el('div', 'warn', detail)));
+}
+
+/**
+ * A tag beside each rumour, right of the panel, or left of it when the
+ * panel sits too near the right edge of the screen for the tags to fit.
+ */
+function renderRumours(state: RumourState): void {
+  const height = Math.max(...state.rows.map((r) => r.box.height));
+  // Clear of the panel's frame, which reaches past its widest text.
+  const gap = Math.round(height * 1.2) + 10;
+  const tags = state.rows.map((row) => {
+    const tag = place(rumourTag(row), state.right + gap, row.box.y + row.box.height / 2);
+    layer.append(tag);
+    return tag;
+  });
+  const first = state.rows[0]!;
+  const caption = el('div', 'reveal-caption rumour-caption', el('b', '', 'Island Rumours'), `  ·  tiers from conquestcapped.com  ·  ${state.hotkey} hides`);
+  layer.append(place(caption, state.right + gap, first.box.y + first.box.height / 2 - 26));
+  const widest = Math.max(...tags.map((t) => t.offsetWidth), caption.offsetWidth);
+  if (state.right + gap + widest > window.innerWidth - 8) {
+    for (const node of [...tags, caption]) {
+      node.classList.add('flip');
+      node.style.left = `${Math.round(state.left - gap)}px`;
+    }
+  }
+}
+
 window.reveal.onState((state: RevealState) => {
   layer.replaceChildren();
   if (state.status === 'busy') {
@@ -132,6 +181,10 @@ window.reveal.onState((state: RevealState) => {
   }
   if (state.status === 'rewards') {
     renderRewards(state);
+    return;
+  }
+  if (state.status === 'rumours') {
+    renderRumours(state);
     return;
   }
   const right = Math.max(...state.options.map((o) => o.box.x + o.box.width));

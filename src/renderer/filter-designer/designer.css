@@ -109,6 +109,13 @@ option, optgroup { background: var(--panel-solid); }
 .result-cat { color: var(--muted); font-size: 11px; }
 .result-tier { flex-shrink: 0; max-width: 120px; overflow: hidden; }
 .result-tier.none { color: var(--muted); }
+.results-head {
+  margin: 8px 4px 2px; padding-top: 6px; border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em;
+}
+/* A unique's name, in the game's unique colour made readable on the dark panel. */
+.unique-name { color: #e08a3c; }
+.unique-note { padding: 2px 4px 6px; font-size: 13px; }
 
 .section-title {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -162,6 +169,11 @@ option, optgroup { background: var(--panel-solid); }
 .chip.active { border-color: var(--gold); background: var(--gold-soft); }
 .chip.shadowed { opacity: 0.45; text-decoration: line-through; }
 .more { background: none; border: none; color: var(--gold); cursor: pointer; font-size: 12px; }
+/* The uniques a rule decides, by name, under its base chips */
+.unique-names { margin-top: 8px; cursor: default; }
+.unique-names > summary { width: fit-content; color: var(--gold); font-size: 12px; cursor: pointer; }
+.unique-chip { cursor: pointer; }
+.chip-price { color: var(--muted); font-size: 11px; }
 
 .item-icon { width: 20px; height: 20px; object-fit: contain; flex-shrink: 0; }
 .item-icon.placeholder {

@@ -3,6 +3,7 @@
  * src/main/reveal-overlay.ts, src/preload/reveal.ts and src/renderer/reveal/reveal.ts.
  * A new call touches all four files ("Add an IPC call" in AGENTS.md).
  */
+import type { RumourRow } from '../core/expedition/rumours';
 import type { RevealMatch } from '../core/mods/reveal';
 import type { PricedRow } from '../core/pricing/reward-rows';
 
@@ -26,6 +27,15 @@ export type RevealState =
       source: string;
       best?: number;
       warning?: string;
+      hotkey: string;
+    }
+  | {
+      /** An Uncharted Waters panel on the Atlas: what each Island Rumour leads to. */
+      status: 'rumours';
+      rows: RumourRow[];
+      /** Where the panel's text starts and ends: tags go right of it, or left when there's no room. */
+      left: number;
+      right: number;
       hotkey: string;
     }
   | { status: 'message'; message: string; at: { x: number; y: number }; hotkey: string }

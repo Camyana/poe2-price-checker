@@ -8,6 +8,7 @@ playwright-report/
 build/voice-pack/
 build/voice-pack.nsh
 build/voices/
+build/ffmpeg/
 
 # Kept on this PC only, never pushed to GitHub
 backups/

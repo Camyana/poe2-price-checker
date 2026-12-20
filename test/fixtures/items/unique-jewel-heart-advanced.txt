@@ -1,0 +1,22 @@
+Item Class: Jewels
+Rarity: Unique
+Heart of the Well
+Diamond
+--------
+Limited to: 1
+--------
+Item Level: 82
+--------
+{ Desecrated Prefix Modifier }
+Gain 15(9-15)% of Damage as Extra Lightning Damage
+{ Desecrated Prefix Modifier }
+Regenerate 1.3(1-1.5)% of maximum Life per Second if you've used a Life Flask in the past 10 seconds
+{ Desecrated Suffix Modifier }
++1% to Maximum Cold Resistance
+{ Desecrated Suffix Modifier }
+8(3-8)% increased Skill Effect Duration
+--------
+Countless souls scream in agonising harmony,
+forever sinking under the weight of the newly dead.
+--------
+Place into an allocated Jewel Socket on the Passive Skill Tree. Right click to remove from the Socket.

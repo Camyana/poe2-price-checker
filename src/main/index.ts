@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { PoeNinjaMarket } from '../core/pricing/currency-market';
 import { ExchangeHistory } from '../core/pricing/exchange-history';
 import { PriceChecker } from '../core/pricing/price-checker';
+import { LastPrices } from '../core/pricing/last-prices';
 import { UniqueArt } from '../core/pricing/unique-art';
 import type { ExchangeDraft, HistoryRange, QueryDraft } from '../core/pricing/types';
 import { RateLimiter } from '../core/trade/rate-limiter';
@@ -22,9 +23,10 @@ import { IPC } from '../shared/ipc';
 import { acceleratorModifiers, isFindKey } from '../core/copy-keys';
 import { CampaignGuideOverlay, label } from './campaign-guide';
 import { ConfigStore } from './config-store';
-import { FilterDesigner } from './filter-designer';
+import { DEFAULT_CONFIG } from '../core/config';
+import { FilterDesigner, gameFilterFolder } from './filter-designer';
 import { designerMarket, designerUniquePrices } from './designer-market';
-import { overlaysAllowed, type ForegroundWindow } from '../core/game-focus';
+import { isGameWindow, overlaysAllowed, type ForegroundWindow } from '../core/game-focus';
 import { ForegroundWatcher } from './foreground-watcher';
 import { GameKeyBindings } from './game-keys';
 import { reloadFilterInGame } from './game-chat';
@@ -33,9 +35,14 @@ import { overlayGate } from './overlay-gate';
 import { HotkeyManager } from './hotkeys';
 import { log } from './logger';
 import { MoneyGuides } from './money-guides';
-import { DashboardWindow, type Launchers } from './dashboard';
+import { DashboardWindow, type Launchers, type SettingsHooks } from './dashboard';
 import { SessionTracker } from './session-tracker';
+import { DropReader } from './drop-reader';
+import { LootFilterTier } from './filter-tier';
+import { registerMapMediaScheme, serveMapMedia } from './map-media';
+import { MapTracker } from './map-tracker';
 import { featureTiles } from '../core/dashboard';
+import { checkKeybind, KEYBINDS, keybindRows, type HotkeyId } from '../core/keybinds';
 import { CurrencyExchangeWindow } from './currency-exchange';
 import { OverlayWindow } from './overlay-window';
 import { PriceCheckService } from './price-check-service';
@@ -46,6 +53,7 @@ import { RevealOverlay } from './reveal-overlay';
 import { SalesTracker } from './sales-tracker';
 import { TierChecker } from './tier-checker';
 import { uniqueArtFile } from './unique-art-store';
+import { lastPricesFile } from './last-prices-file';
 import { Updater } from './updater';
 import { AppearanceWindow, OverlayAppearance } from './appearance';
 import { hotkeyMenuLines, withKey, type HotkeyProblems } from '../core/hotkey-menu';
@@ -60,6 +68,9 @@ const isDev = process.argv.includes('--dev');
 const e2e = process.env.POE2PC_E2E === '1';
 // Also outside e2e: update tests use it to run an installed copy beside the dev copy.
 if (process.env.POE2PC_USER_DATA) app.setPath('userData', process.env.POE2PC_USER_DATA);
+
+// The Map history's player loads videos from its own scheme, which must be known before ready.
+registerMapMediaScheme();
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -123,6 +134,8 @@ async function start(): Promise<void> {
   // Escape is only grabbed while a popup (price overlay or tier panel) is open, so the game keeps it otherwise.
   let tiers: TierChecker | null = null;
   let reveal: RevealOverlay | null = null;
+  /** The window in front, while the foreground watcher runs; undefined when it doesn't. */
+  let lastForeground: ForegroundWindow | undefined;
   const syncCloseKey = () => {
     if (overlay.visible || tiers?.visible || reveal?.visible) {
       hotkeys.set('close', store.get().hotkeys.closeOverlay, () => {
@@ -141,10 +154,11 @@ async function start(): Promise<void> {
     () => tiers!.lastItem,
     syncCloseKey,
     () => (rewardChecker ??= createChecker(store)).context(),
+    () => (lastForeground ? isGameWindow(lastForeground) : undefined),
   );
   // Copies with Ctrl+Alt+C only while Alt doesn't pin tooltips in the game.
   const gameKeys = new GameKeyBindings();
-  const service = new PriceCheckService(overlay, createChecker(store), () => !gameKeys.altPinsPopups());
+  const service = new PriceCheckService(overlay, createChecker(store), () => !gameKeys.altPinsPopups(), new LastPrices(lastPricesFile()));
   // "Reload in game" types /reloaditemfilter in the game's chat. e2e runs never
   // type into a real window: they only note which filter asked.
   const filterReloads: string[] = [];
@@ -180,23 +194,85 @@ async function start(): Promise<void> {
   // whether the game is running through a test hook.
   let e2eGameRunning = false;
   const sessionTracker = new SessionTracker(() => store.get().guide.clientLog, e2e ? async () => e2eGameRunning : undefined);
+  // The Map history (off until set up on its page): map runs from Client.txt,
+  // valuable drops read off the screen while in a map, priced with the
+  // Currency Exchange, and (if chosen) a recording of each map to cut clips
+  // from. e2e runs feed it screen text through a test hook and never record.
+  const gameInFront = () => (lastForeground ? isGameWindow(lastForeground) : undefined);
+  const dropReader = new DropReader(gameInFront);
+  // e2e runs name the "picked" filter (in POE2PC_FILTER_DIR) instead of reading the game's settings.
+  const filterTier = new LootFilterTier(() => (e2e ? process.env.POE2PC_ITEM_FILTER : gameKeys.itemFilter()), gameFilterFolder);
+  const mapTracker = new MapTracker({
+    config: () => store.get().maps,
+    save: () => store.save(),
+    clientLog: () => store.get().guide.clientLog,
+    catalog: async () => {
+      const ctx = await service.context();
+      if (!ctx.market?.catalog) throw new Error('no Currency Exchange prices');
+      return ctx.market.catalog(ctx.league);
+    },
+    readScreen: e2e ? null : () => dropReader.read(),
+    gameInFront,
+    // The S tier of the filter picked in the game's options, read again when it's saved.
+    filterTier: () => filterTier.read(),
+    isRunning: e2e ? async () => e2eGameRunning : undefined,
+    recording: !e2e,
+    // Drop reads wait while another app is in front, so the foreground watcher runs while it's on.
+    onToggle: () => syncGate(),
+    onOpenMap: () => rebuildTrayMenu(),
+  });
+  serveMapMedia((kind, runId, item) => mapTracker.mediaFile(kind, runId, item));
   // What the dashboard's tiles open. A tile without a launcher here is greyed out.
   const launchers: Launchers = {
     currencyExchange: () => currencyExchange.open(),
     filterDesigner: () => void designer.open(),
     moneyGuides: () => moneyGuides.open(),
     sales: () => sales.open(),
-    guide: () => {
+    appearance: () => appearanceWindow.open(),
+  };
+  // What the Keybinds and General pages read and change.
+  const settings: SettingsHooks = {
+    keybinds: () =>
+      keybindRows(
+        store.get().hotkeys,
+        DEFAULT_CONFIG.hotkeys,
+        Object.fromEntries(KEYBINDS.map((k) => [k.id, hotkeys.isTaken(k.id)])) as Partial<Record<HotkeyId, boolean>>,
+      ),
+    setHotkey: (id, accelerator) => {
+      const check = checkKeybind(store.get().hotkeys, id, accelerator);
+      if (!check.ok) return check;
+      store.get().hotkeys[id] = accelerator;
+      store.save();
+      applyHotkeys();
+      return check;
+    },
+    defaultKey: (id) => DEFAULT_CONFIG.hotkeys[id],
+    // Global hotkeys take their keys before any window sees them, so they
+    // are let go while the Keybinds page waits for a new key.
+    suspendHotkeys: (on) => {
+      if (on) hotkeys.clearAll();
+      else {
+        applyHotkeys();
+        syncCloseKey();
+      }
+    },
+    guideVisible: () => guide.visible,
+    toggleGuide: () => {
       guide.toggle();
       rebuildTrayMenu();
     },
-    appearance: () => appearanceWindow.open(),
+    signedIn: () => signedIn,
+    toggleSignIn: () => toggleSignIn(),
+    settingsPath: () => store.path,
+    openSettingsFile: () => void shell.openPath(store.path),
+    reloadSettings: () => reloadSettings(),
   };
   const dashboard: DashboardWindow = new DashboardWindow(
     sessionTracker,
-    () => featureTiles(store.get().hotkeys, { guideVisible: guide.visible, launchable: dashboard.launchable }),
+    () => featureTiles(store.get().hotkeys, { launchable: dashboard.launchable }),
     launchers,
     () => guide.chooseLogFile().then(() => rebuildTrayMenu()),
+    settings,
     // Tile and waystone art from the trade site's item list (cached with the
     // price check's). e2e runs get theirs from a test hook instead.
     e2e
@@ -211,6 +287,7 @@ async function start(): Promise<void> {
           }
           return art;
         },
+    mapTracker,
   );
   // The apps open as pages inside the dashboard's window, not as windows of their own.
   for (const appPage of [currencyExchange, designer, moneyGuides, sales, appearanceWindow]) appPage.host = dashboard;
@@ -249,6 +326,7 @@ async function start(): Promise<void> {
   };
 
   const onForeground = (fg: ForegroundWindow) => {
+    lastForeground = fg;
     const allowed = overlaysAllowed(fg, process.pid);
     if (allowed === undefined) return;
     overlayGate.update(allowed);
@@ -262,11 +340,13 @@ async function start(): Promise<void> {
     const config = store.get();
     const gate = foregroundOk && config.overlay.hideWhenUnfocused;
     overlayGate.setEnabled(gate);
-    // Ctrl+F as the designer's key needs the foreground too, gate or not.
-    if (gate || (foregroundOk && isFindKey(config.hotkeys.filterDesigner))) {
+    // Ctrl+F as the designer's key needs the foreground too, gate or not, and
+    // so does the Map history (it reads the screen only while the game is in front).
+    if (gate || (foregroundOk && (isFindKey(config.hotkeys.filterDesigner) || config.maps.enabled))) {
       foreground.start();
     } else {
       foreground.stop();
+      lastForeground = undefined;
       if (!gameOrAppInFront) {
         gameOrAppInFront = true;
         syncDesignerKey();
@@ -292,15 +372,30 @@ async function start(): Promise<void> {
   void isSignedIn().then((value) => {
     signedIn = value;
     rebuildTrayMenu();
+    dashboard.refresh();
   });
+  /** Signs in to pathofexile.com, or out when signed in (tray menu, General settings). */
+  const toggleSignIn = async (): Promise<void> => {
+    const value = signedIn ? (await signOut(), false) : await openSignIn();
+    signedIn = value === true;
+    service.setChecker(createChecker(store));
+    rebuildTrayMenu();
+  };
 
   const config = () => store.get();
   const applyConfig = () => {
     const config = store.get();
     overlay.setSize(config.overlay);
     overlayAppearance.apply();
-    syncGate();
     service.setChecker(createChecker(store));
+    rewardChecker = null; // settings may have changed (league, POESESSID)
+    applyHotkeys();
+    mapTracker.applyConfig();
+  };
+  /** (Re)registers every hotkey from the settings: at start, after the settings file is read again, and from the Keybinds page. */
+  const applyHotkeys = () => {
+    const config = store.get();
+    syncGate();
     // The copy leaves the hotkey's own modifiers (Ctrl for Ctrl+E) held, so
     // a Ctrl+click right after the check still has Ctrl in the game.
     const ok = hotkeys.set('priceCheck', config.hotkeys.priceCheck, () => {
@@ -323,7 +418,6 @@ async function start(): Promise<void> {
       overlay.hide();
       tiers!.checkItemUnderCursor(acceleratorModifiers(config.hotkeys.tierCheck)).catch((err) => log.error(err));
     });
-    rewardChecker = null; // settings may have changed (league, POESESSID)
     revealKeyOk = [
       hotkeys.set('revealCheck', config.hotkeys.revealCheck, () => {
         reveal!.toggle().catch((err) => log.error(err));
@@ -455,6 +549,7 @@ async function start(): Promise<void> {
   const trayTemplate = (): MenuItemConstructorOptions[] => {
     const keys = config().hotkeys;
     const taken = Object.values(takenKeys()).filter(Boolean).length;
+    const openMap = mapTracker.openMap;
     return [
       { label: `PoE2 Price Checker v${app.getVersion()}${updater.enabled ? '' : ' (dev copy)'}`, enabled: false },
       { type: 'separator' },
@@ -463,6 +558,9 @@ async function start(): Promise<void> {
       { label: withKey('Money making guides', keys.moneyGuides, moneyKeyOk), click: () => moneyGuides.open() },
       { label: withKey('Currency exchange', keys.currencyExchange, currencyKeyOk), click: () => currencyExchange.open() },
       { label: 'My sales', click: () => sales.open() },
+      { label: 'Map history', click: () => dashboard.showView('maps') },
+      // Ends the map now rather than when the next starts: its video is ready at once.
+      ...(openMap ? [{ label: `End map (${openMap.name})`, click: () => mapTracker.endMap(openMap.id) }] : []),
       { label: 'Campaign guide', submenu: guideMenu() },
       {
         label: taken ? `Hotkeys (${taken} taken by another app)` : 'Hotkeys',
@@ -472,28 +570,13 @@ async function start(): Promise<void> {
       { label: 'Overlay appearance...', click: () => appearanceWindow.open() },
       {
         label: signedIn ? 'Signed in to pathofexile.com (click to sign out)' : 'Sign in to pathofexile.com...',
-        click: () => {
-          const done = (value: unknown) => {
-            signedIn = value === true;
-            service.setChecker(createChecker(store));
-            rebuildTrayMenu();
-          };
-          if (signedIn) void signOut().then(() => done(false));
-          else void openSignIn().then(done);
-        },
+        click: () => void toggleSignIn().then(() => dashboard.refresh()),
       },
       {
         label: 'Advanced settings',
         submenu: [
           { label: 'Edit settings file (config.json)', click: () => void shell.openPath(store.path) },
-          {
-            label: 'Reload settings file',
-            click: () => {
-              store.load();
-              applyConfig();
-              void guide.startLog().then(rebuildTrayMenu);
-            },
-          },
+          { label: 'Reload settings file', click: () => void reloadSettings() },
         ],
       },
       ...(updater.enabled ? [updateMenuItem()] : []),
@@ -519,6 +602,13 @@ async function start(): Promise<void> {
     ];
   };
   rebuildTrayMenu = () => tray?.setContextMenu(Menu.buildFromTemplate(trayTemplate()));
+  /** Reads the settings file again (tray menu, General settings). */
+  const reloadSettings = async (): Promise<void> => {
+    store.load();
+    applyConfig();
+    await guide.startLog();
+    rebuildTrayMenu();
+  };
 
   applyConfig();
   await guide.startLog();
@@ -535,10 +625,14 @@ async function start(): Promise<void> {
   log.info(`Ready. Press ${store.get().hotkeys.priceCheck} over an item. Settings: ${store.path}`);
 
   if (isDev) overlay.openDevTools();
+  // The dashboard opens every time the app starts, and again when it's started
+  // while already running (the second copy quits). e2e runs open it only when a
+  // test asks, so the other tests start with no window up.
+  if (!e2e || process.argv.includes('--dashboard')) dashboard.open();
+  app.on('second-instance', () => dashboard.open());
   if (process.argv.includes('--filter-designer')) designer.open();
   if (process.argv.includes('--money-guides')) moneyGuides.open();
   if (process.argv.includes('--currency-exchange')) currencyExchange.open();
-  if (process.argv.includes('--dashboard')) dashboard.open();
   if (process.argv.includes('--sales')) sales.open();
 
   if (e2e) {
@@ -576,6 +670,7 @@ async function start(): Promise<void> {
       tierState: () => tiers!.state,
       revealLines: (lines: OcrLine[]) => reveal!.showLines(lines),
       rewardLines: (lines: OcrLine[]) => reveal!.showRewards(lines),
+      rumourLines: (lines: OcrLine[]) => reveal!.showRumours(lines),
       revealBusy: (cursor?: { x: number; y: number }) => reveal!.showBusy(undefined, cursor),
       revealState: () => reveal!.state,
       guide,
@@ -584,6 +679,9 @@ async function start(): Promise<void> {
         overlayGate.setEnabled(true);
         onForeground(fg);
       },
+      /** Lines "read off the screen" for the Map history's drop matcher (judged at once). */
+      mapLines: (lines: string[]) => mapTracker.feed(lines),
+      mapsState: () => mapTracker.state(),
     };
   }
 
@@ -597,5 +695,7 @@ async function start(): Promise<void> {
     reveal!.destroy();
     sales.destroy();
     sessionTracker.stop();
+    mapTracker.stop();
+    dropReader.stop();
   });
 }

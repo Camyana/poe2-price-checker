@@ -1,0 +1,24 @@
+Item Class: Rings
+Rarity: Unique
+Vigilant View
+Emerald Ring
+--------
+Requires: Level 60
+--------
+Item Level: 79
+--------
+{ Implicit Modifier — Attack }
++160(120-160) to Accuracy Rating (implicit)
+--------
+{ Unique Modifier — Attack }
++150(100-150) to Accuracy Rating
+{ Unique Modifier — Defences }
++141(100-150) to Evasion Rating
+{ Unique Modifier }
+16(10-20)% increased Rarity of Items found
+{ Unique Modifier — Attribute }
++29(20-30) to Dexterity
+{ Unique Modifier }
+Enemies have an Accuracy Penalty against you based on Distance — Unscalable Value
+{ Unique Modifier — Defences }
+Maximum Chance to Evade is 50% — Unscalable Value

@@ -1,5 +1,5 @@
 import { blocks, type FilterBlock, type FilterDocument } from './document';
-import { categoryKey, listedItems } from './tiers';
+import { categoryKey, listedItems, otherConditions } from './tiers';
 
 /**
  * Parent tiers: NeverSink-style filters split every kind of loot into its own
@@ -76,4 +76,27 @@ export function parentTiers(doc: FilterDocument, skip?: (block: FilterBlock) => 
     group.items += listedItems(block).length;
   }
   return PARENT_TIERS.filter((k) => groups.has(k)).map((k) => groups.get(k)!);
+}
+
+/**
+ * The items a tier names by their name alone: switched-on rules of that
+ * letter that show the item and ask nothing else of it (no rarity, item or
+ * gem level, quality). Map history watches the ground for these, and a
+ * label read gives only the name: a unique tier's "Heavy Belt" also drops
+ * as plain loot, so rules with conditions are left out. In filter order,
+ * without repeats.
+ */
+export function plainTierItems(doc: FilterDocument, tier: ParentTier, skip?: (block: FilterBlock) => boolean): string[] {
+  const seen = new Set<string>();
+  const items: string[] = [];
+  for (const block of blocks(doc)) {
+    if (!block.enabled || block.visibility === 'Hide' || skip?.(block) || parentTierOf(block) !== tier) continue;
+    if (otherConditions(block).length) continue;
+    for (const name of listedItems(block)) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      items.push(name);
+    }
+  }
+  return items;
 }

@@ -1,0 +1,16 @@
+Item Class: Body Armours
+Rarity: Magic
+Adroit Wyrmscale Coat of Flexure
+--------
+Evasion Rating: 682 (augmented)
+--------
+Requires: Level 75, 121 Dex
+--------
+Sockets: S S 
+--------
+Item Level: 81
+--------
+31% increased Elemental Ailment Threshold (implicit)
+--------
++231 to Evasion Rating
+Gain Deflection Rating equal to 22% of Evasion Rating

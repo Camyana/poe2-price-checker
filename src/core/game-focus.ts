@@ -36,3 +36,17 @@ export function overlaysAllowed(fg: ForegroundWindow, ownPid: number): boolean |
   if (fg.pid === 0) return undefined;
   return fg.pid === ownPid || isGameWindow(fg);
 }
+
+/**
+ * Whether one of the app's own windows sits over the game in a screenshot,
+ * so text read inside it is the app's, not the game's. The always-on-top
+ * overlays always do. Any other window only while it is in front, and with
+ * the game known to be in front (`gameInFront` true) none is: Electron can
+ * still call a window focused that Windows kept behind the game, such as the
+ * dashboard opening at start-up while the player is already back in game.
+ * `gameInFront` is undefined when the foreground isn't being followed.
+ */
+export function windowOverGame(win: { alwaysOnTop: boolean; focused: boolean }, gameInFront: boolean | undefined): boolean {
+  if (win.alwaysOnTop) return true;
+  return gameInFront !== true && win.focused;
+}

@@ -253,6 +253,15 @@ export function itemTextFromListing(raw: unknown, bases?: Record<string, BaseEnt
     }
     if (lines.length) sections.push(lines);
   }
+  // Unrevealed desecrated mods: the site gives only their side (`veiledMods`,
+  // 2026-12-19: 'Prefix Modifier ""' on an unrevealed Heart of the Well).
+  const veiled = list(raw.veiledMods)
+    .filter(isRaw)
+    .map((m) => {
+      const side = /\b(prefix|suffix)\b/i.exec(str(m.description) ?? '')?.[1]?.toLowerCase();
+      return side ? `Unrevealed Desecrated ${side === 'prefix' ? 'Prefix' : 'Suffix'}` : 'Unrevealed Desecrated Modifier';
+    });
+  if (veiled.length) sections.push(veiled);
 
   const flags: string[] = [];
   if (raw.identified === false) flags.push('Unidentified');

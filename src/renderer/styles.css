@@ -557,8 +557,18 @@ html, body {
 }
 .unique-caption.named { color: var(--unique); font-size: calc(15px * var(--text-scale)); }
 
-/* Pseudo totals that are off fold away until "Show N more totals". */
-.tt-totals:not(.open) .tt-line:not(.on) { display: none; }
+/*
+ * Pseudo totals that are off fold away until "Show N more totals" (each new
+ * item starts folded), and read fainter than the ones being searched. One
+ * switched off while folded stays in view (.kept) until they're next folded.
+ */
+.tt-totals:not(.open) .tt-line:not(.on):not(.kept) { display: none; }
+/* A touch smaller than the item's own mod lines above them. */
+.tt-totals .tt-line { min-height: 25px; }
+.tt-totals .tt-text { font-size: calc(16px * var(--text-scale)); }
+.tt-totals .tt-line:not(.on) .tt-text { opacity: 0.6; transition: opacity 0.1s; }
+.tt-totals .tt-line:not(.on):hover .tt-text { opacity: 0.9; }
+.tt-more[hidden] { display: none; }
 .tt-more {
   display: flex;
   align-items: center;
@@ -1146,6 +1156,28 @@ kbd {
   animation: spin 0.8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/*
+ * Checking a unique checked before: its last check, greyed out and dead to
+ * the mouse under the spinner while the trade site answers, or under the
+ * error card when it didn't (staleSection in overlay.ts).
+ */
+.stale-note { display: flex; align-items: center; gap: 10px; color: var(--muted); padding: 2px 4px 0; }
+.stale-note.checking { padding: 8px 4px 2px; }
+.stale-note .spinner { flex: none; }
+.stale-age { font-size: calc(12px * var(--text-scale)); }
+.stale-note.checking .stale-age { margin-left: auto; }
+.content > .stale {
+  filter: grayscale(1);
+  pointer-events: none;
+  user-select: none;
+}
+/* The tooltip's frames stay solid: its Min and Max column sits outside the panel, over the game. */
+.content > .stale:not(.sided),
+.content > .stale.sided > * { opacity: 0.5; }
+/* Under the note, not hanging off the banner: closed at the top. */
+.tooltip.sided.stale::before { border-top: 1px solid var(--tooltip-edge); border-radius: 3px; }
+.stale .weigh-row { display: none; }
 
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 4px; }
