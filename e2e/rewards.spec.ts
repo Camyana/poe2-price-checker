@@ -132,3 +132,57 @@ test('lines up with a live Runes of Aldur page', async () => {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await page.screenshot({ path: join(root, 'e2e/screenshots', 'reward-prices-live.png'), omitBackground: true });
 });
+
+test('hides the prices by themselves once the list closes in game', async () => {
+  type Hooks = { __poe2pc: { rewardLines(l: unknown): Promise<boolean>; fakeListScreen(rgb: number[]): void } };
+  // The list's parchment, as the watch sees it while the list is open.
+  await app.evaluate(() => (globalThis as unknown as Hooks).__poe2pc.fakeListScreen([196, 180, 160]));
+  const shown = await app.evaluate(async (_e, lines) => (globalThis as unknown as Hooks).__poe2pc.rewardLines(lines), ALDUR);
+  expect(shown).toBe(true);
+  const find = () => app.windows().find((w) => w.url().includes('/reveal/'));
+  await expect.poll(() => !!find(), { timeout: 15_000 }).toBe(true);
+  await expect(find()!.locator('.reveal-badge.reward')).toHaveCount(4);
+  const revealShown = () =>
+    app.evaluate(({ BrowserWindow }) => !!BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('/reveal/'))?.isVisible());
+
+  // Still open after a few looks: the prices stay.
+  await new Promise((r) => setTimeout(r, 2000));
+  expect(await revealShown()).toBe(true);
+
+  // Closed: the dark sea of the Atlas where the parchment was.
+  await app.evaluate(() => (globalThis as unknown as Hooks).__poe2pc.fakeListScreen([18, 52, 60]));
+  await expect.poll(revealShown, { timeout: 5_000 }).toBe(false);
+});
+
+test('reads the list again when it is scrolled, and only then', async () => {
+  type Hooks = {
+    __poe2pc: {
+      rewardLines(l: unknown): Promise<boolean>;
+      scrollWheel(x: number, y: number): void;
+      revealState(): { status: string } | null;
+    };
+  };
+  const shown = await app.evaluate(async (_e, lines) => (globalThis as unknown as Hooks).__poe2pc.rewardLines(lines), ALDUR);
+  expect(shown).toBe(true);
+  const find = () => app.windows().find((w) => w.url().includes('/reveal/'));
+  await expect.poll(() => !!find(), { timeout: 15_000 }).toBe(true);
+  await expect(find()!.locator('.reveal-badge.reward')).toHaveCount(4);
+  const revealShown = () =>
+    app.evaluate(({ BrowserWindow }) => !!BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('/reveal/'))?.isVisible());
+
+  // The wheel turned over the Atlas, well right of the list: nothing to do.
+  await app.evaluate(() => (globalThis as unknown as Hooks).__poe2pc.scrollWheel(1500, 400));
+  await new Promise((r) => setTimeout(r, 1200));
+  expect(await revealShown()).toBe(true);
+  expect(await app.evaluate(() => (globalThis as unknown as Hooks).__poe2pc.revealState()?.status)).toBe('rewards');
+
+  // Over the list (left of its rows, where the runes are): the tags would be
+  // wrong now, so they go and the screen is read again. There is no Windows
+  // OCR here, so that read fails, and a re-read that finds no list stays
+  // quiet: no error message takes the tags' place.
+  await app.evaluate(() => (globalThis as unknown as Hooks).__poe2pc.scrollWheel(600, 400));
+  await expect.poll(revealShown, { timeout: 8_000 }).toBe(false);
+  await new Promise((r) => setTimeout(r, 500));
+  expect(await revealShown()).toBe(false);
+  expect(await app.evaluate(() => (globalThis as unknown as Hooks).__poe2pc.revealState()?.status)).not.toBe('message');
+});

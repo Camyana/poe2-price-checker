@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://web.poecdn.com https://www.pathofexile.com https://assets.poe.ninja https://cdn.poe2db.tw https://raw.githubusercontent.com blob:"
+    />
+    <title>Path of Building</title>
+    <!-- The Trade market's look (item cards, the equipment screen, Compare), then this page's layout. -->
+    <link rel="stylesheet" href="../trade-market/market.css" />
+    <link rel="stylesheet" href="pob.css" />
+  </head>
+  <body class="pob-page">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">Path of Building</span>
+        <span class="wip-badge" title="Work in progress: this section is still being built. Things may change or break.">WIP</span>
+      </div>
+
+      <nav id="pob-tabs" class="pob-tabs" role="tablist" aria-label="Path of Building">
+        <button class="pob-tab" role="tab" data-tab="items">Items</button>
+        <button class="pob-tab" role="tab" data-tab="skills">Skills</button>
+        <button class="pob-tab" role="tab" data-tab="tree">Passive tree</button>
+        <button class="pob-tab" role="tab" data-tab="compare">Compare an item</button>
+        <button class="pob-tab" role="tab" data-tab="import">Import build</button>
+      </nav>
+
+      <div class="actions">
+        <span id="engine-chip" class="engine-chip"></span>
+        <button id="open-market" class="btn ghost" title="The trade site in the app">Trade market</button>
+      </div>
+    </header>
+
+    <div class="pob-layout">
+      <aside id="pob-side" class="pob-side" aria-label="Your build"></aside>
+      <main id="pob-main" class="pob-main"></main>
+    </div>
+
+    <!-- Compare: the item, what it replaces, and what changes. -->
+    <section id="compare" class="compare" aria-label="Compare with your build" hidden></section>
+
+    <div id="tooltip" class="tooltip" hidden></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="pob.js"></script>
+  </body>
+</html>

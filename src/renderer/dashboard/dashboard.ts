@@ -5,13 +5,14 @@
  * and on new log lines; the clocks tick here in between.
  */
 import { classArt, classArtCss } from '../../core/class-art';
-import { FEATURE_GROUPS, isViewId, waystoneArt, type FeatureId, type FeatureTile, type ViewId } from '../../core/dashboard';
+import { FEATURE_GROUPS, initials, isViewId, waystoneArt, type FeatureTile, type ViewId } from '../../core/dashboard';
 import { gbPerHour, RECORD_PRESETS, recordPreset } from '../../core/maps';
 import { formatAmount, priceIn, UNIT_SHORT } from '../../core/pricing/exchange-lookup';
 import { KEYBIND_GROUPS, type KeybindRow } from '../../core/keybinds';
 import { formatApprox, formatClock, formatDuration, formatTimeOfDay, formatXp } from '../../core/session/format';
 import { xpToNext } from '../../core/session/xp';
 import type { CharacterStats, SessionSnapshot, SessionStats, ZoneKind } from '../../core/session';
+import type { UpdateBanner } from '../../core/update-status';
 import type { DashboardBridge, DashboardState, MapsPreview, MapsSettings, MapsState } from '../../shared/dashboard-ipc';
 import { el, makeButton } from './dom';
 import { MapLibrary } from './map-library';
@@ -31,7 +32,8 @@ let receivedAt = Date.now();
 let tilesKey = '';
 let charactersKey = '';
 let settingsKey = '';
-/** Art URLs that didn't load (offline, or the trade site moved them): their places keep the drawn icons. */
+let updateKey = '';
+/** Art URLs that didn't load (offline, or the trade site moved them): they aren't asked for again. */
 const failedArt = new Set<string>();
 
 // ---------------------------------------------------------------- helpers
@@ -61,69 +63,21 @@ const KIND_NAMES: Record<ZoneKind, string> = {
   other: 'Area',
 };
 
-/** Line icons for the tiles, 20 x 20, drawn with the tile's text colour. */
-const ICONS: Record<FeatureId | 'home', string[]> = {
-  home: ['M3.5 3.5h5.5v6h-5.5z', 'M11 3.5h5.5v3.5H11z', 'M11 9h5.5v7.5H11z', 'M3.5 11.5h5.5v5H3.5z'],
-  keybinds: ['M2.5 5.5h15v9h-15z', 'M5.5 8.5h.01', 'M8.5 8.5h.01', 'M11.5 8.5h.01', 'M14.5 8.5h.01', 'M6.5 11.5h7'],
-  general: [
-    'M4 5.5h12',
-    'M4 10h12',
-    'M4 14.5h12',
-    'M7 4v3',
-    'M13 8.5v3',
-    'M9 13v3',
-  ],
-  currencyExchange: ['M4 7h11.5', 'M12.5 4l3 3-3 3', 'M16 13H4.5', 'M7.5 10l-3 3 3 3'],
-  filterDesigner: ['M3 4h14l-5.5 6.5v5l-3 1.5v-6.5z'],
-  moneyGuides: [
-    'M4 6c0-1.4 2.7-2.5 6-2.5s6 1.1 6 2.5-2.7 2.5-6 2.5S4 7.4 4 6z',
-    'M4 6v4c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V6',
-    'M4 10v4c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-4',
-  ],
-  sales: ['M3.5 3.5h6.5l6.5 6.5-6.5 6.5-6.5-6.5z', 'M7 7.2h.01'],
-  maps: ['M10 2.5l5.5 3.5v8L10 17.5 4.5 14V6z', 'M10 6.5v7', 'M7.5 9l2.5-2.5L12.5 9'],
-  appearance: [
-    'M10 3a7 7 0 1 0 0 14c1.2 0 1.6-.9 1.2-1.7-.5-1 .2-2.1 1.3-2.1H15a2 2 0 0 0 2-2A7 7 0 0 0 10 3z',
-    'M6.5 9.5h.01',
-    'M9 6.5h.01',
-    'M12.5 7h.01',
-  ],
-};
-
-function icon(id: FeatureId | 'home'): SVGSVGElement {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 20 20');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '1.6');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-  for (const d of ICONS[id]) {
-    const path = document.createElementNS(ns, 'path');
-    path.setAttribute('d', d);
-    svg.append(path);
-  }
-  return svg;
-}
-
-/** The trade site's art for a Currency Exchange id ("divine"), unless it failed to load. */
+/** The trade site's art for a Currency Exchange id ("waystone-16"), unless it failed to load. */
 function artUrl(id: string): string | undefined {
   const url = state?.art[id];
   return url && !failedArt.has(url) ? url : undefined;
 }
 
-/** An item picture; if it fails to load, `fallback` takes its place (or it just goes). */
-function artImg(url: string, cls: string, fallback?: () => Element): HTMLImageElement {
+/** An item picture; if it fails to load, it just goes. */
+function artImg(url: string, cls: string): HTMLImageElement {
   const img = el('img', cls);
   img.alt = '';
   img.decoding = 'async';
   img.draggable = false;
   img.addEventListener('error', () => {
     failedArt.add(url);
-    if (fallback) img.replaceWith(fallback());
-    else img.remove();
+    img.remove();
   });
   img.src = url;
   return img;
@@ -132,7 +86,7 @@ function artImg(url: string, cls: string, fallback?: () => Element): HTMLImageEl
 // ---------------------------------------------------------------- feature tiles
 
 function renderTiles(tiles: FeatureTile[], page: string): void {
-  const key = JSON.stringify([tiles, tiles.map((t) => artUrl(t.art)), page]);
+  const key = JSON.stringify([tiles, page]);
   if (key === tilesKey) return;
   tilesKey = key;
   const box = $('tiles');
@@ -151,47 +105,39 @@ function renderTiles(tiles: FeatureTile[], page: string): void {
   );
 }
 
+/**
+ * A rail button: its name, or its initials while the rail is narrow (an app
+ * or settings page is open).
+ */
+function railButton(name: string, short: string, cls: string, active: boolean, key = '', wip = false): HTMLButtonElement {
+  const tile = el('button', `tile${cls}${active ? ' active' : ''}${wip ? ' wip' : ''}`);
+  tile.type = 'button';
+  tile.setAttribute('aria-label', `${name}${wip ? ', work in progress' : ''}${key ? ` (${key})` : ''}`);
+  if (active) tile.setAttribute('aria-current', 'page');
+  const shortBox = el('span', 'tile-short', short);
+  shortBox.setAttribute('aria-hidden', 'true');
+  const text = el('span', 'tile-text');
+  text.append(el('span', 'tile-name', name));
+  // Work in progress: a small tag after the name (a dot on the narrow rail).
+  if (wip) text.append(el('span', 'wip-tag', 'WIP'));
+  if (key) text.append(el('span', 'keycap', key));
+  tile.append(shortBox, text);
+  return tile;
+}
+
 /** The way back to the session stats while an app's page shows. */
 function homeButton(active: boolean): HTMLButtonElement {
-  const tile = el('button', `tile home${active ? ' active' : ''}`);
-  tile.type = 'button';
+  const tile = railButton('Dashboard', initials('Dashboard'), ' home', active);
   tile.dataset.feature = 'home';
   tile.title = 'Dashboard: this session, your character and maps';
-  const iconBox = el('span', 'tile-icon');
-  iconBox.append(icon('home'));
-  const text = el('span', 'tile-text');
-  const head = el('span', 'tile-head');
-  head.append(el('span', 'tile-name', 'Dashboard'));
-  text.append(head);
-  tile.append(iconBox, text);
-  if (active) tile.setAttribute('aria-current', 'page');
   tile.addEventListener('click', () => void api.home().then(apply));
   return tile;
 }
 
 function tileButton(t: FeatureTile, active: boolean): HTMLButtonElement {
-  const tile = el('button', `tile${t.unavailable ? ' unavailable' : ''}${active ? ' active' : ''}`);
-  tile.type = 'button';
+  const tile = railButton(t.name, t.short, t.unavailable ? ' unavailable' : '', active, t.key, t.wip);
   tile.dataset.feature = t.id;
-  if (active) tile.setAttribute('aria-current', 'page');
-  const art = t.art ? artUrl(t.art) : undefined;
-  const painting = t.art.startsWith('atlas:');
-  const iconBox = el('span', `tile-icon${art ? ' art' : ''}${art && painting ? ' painting' : ''}`);
-  iconBox.append(
-    art
-      ? artImg(art, 'tile-art', () => {
-          iconBox.classList.remove('art', 'painting');
-          return icon(t.id);
-        })
-      : icon(t.id),
-  );
-  const text = el('span', 'tile-text');
-  const head = el('span', 'tile-head');
-  head.append(el('span', 'tile-name', t.name));
-  if (t.key) head.append(el('span', 'keycap', t.key));
-  text.append(head);
-  tile.append(iconBox, text);
-  tile.title = t.unavailable ? `${t.name}: not in this version yet` : `${t.name}: ${t.blurb}`;
+  tile.title = t.unavailable ? `${t.name}: not in this version yet` : `${t.name}${t.wip ? ' (work in progress)' : ''}: ${t.blurb}`;
   if (t.unavailable) tile.setAttribute('aria-disabled', 'true');
   tile.addEventListener('click', () => {
     if (!t.unavailable) void api.launch(t.id).then(apply);
@@ -550,6 +496,8 @@ const LINE_ICONS = {
   gem: ['M6 4h8l3 4-7 8.5L3 8z', 'M3 8h14', 'M8 4L7 8l3 8.5', 'M12 4l1 4-3 8.5'],
   scissors: ['M6 6.5a2 2 0 1 0 0-.01', 'M6 15.5a2 2 0 1 0 0-.01', 'M7.6 7.5L16 14', 'M7.6 14.5L16 8'],
   warn: ['M10 3.5l7 12.5H3z', 'M10 8.5v3.5', 'M10 14h.01'],
+  update: ['M10 3.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z', 'M10 13.5v-7', 'M7 9.5l3-3 3 3'],
+  download: ['M10 3.5v9', 'M6.5 9l3.5 3.5 3.5-3.5', 'M4.5 16h11'],
 };
 
 function lineIcon(kind: keyof typeof LINE_ICONS, size = 16): SVGSVGElement {
@@ -1262,12 +1210,52 @@ function chooseLog(): void {
   void api.chooseLog().then(apply);
 }
 
+// ---------------------------------------------------------------- update banner
+
+/**
+ * The strip along the bottom of the window while an app update downloads or
+ * waits to install. It sits under the apps' pages too: the content area they
+ * fill ends above it (reportArea hears the resize).
+ */
+function renderUpdate(banner: UpdateBanner | null): void {
+  const key = JSON.stringify(banner);
+  if (key === updateKey) return;
+  updateKey = key;
+  const bar = $('update-banner');
+  bar.hidden = !banner;
+  if (!banner) {
+    bar.replaceChildren();
+    return;
+  }
+  bar.classList.toggle('ready', banner.kind === 'ready');
+  const icon = el('span', 'update-icon');
+  icon.append(lineIcon(banner.kind === 'ready' ? 'update' : 'download', 18));
+  const text = el('div', 'update-text');
+  text.append(el('strong', 'update-title', banner.title), el('span', 'update-detail', banner.detail));
+  const parts: HTMLElement[] = [icon, text];
+  if (banner.kind === 'downloading') {
+    const meter = el('span', 'update-meter');
+    const fill = el('span', 'update-fill');
+    fill.style.width = `${banner.percent ?? 0}%`;
+    meter.append(fill);
+    parts.push(meter);
+  } else {
+    const restart = makeButton('Restart and update', () => void api.appUpdate('restart').then(apply), 'btn small primary');
+    restart.title = 'Closes the app, installs the update and starts it again';
+    const later = makeButton('Later', () => void api.appUpdate('later').then(apply), 'btn small ghost');
+    later.title = 'Hides this until the next update; this one still installs when you quit';
+    parts.push(restart, later);
+  }
+  bar.replaceChildren(...parts);
+}
+
 // ---------------------------------------------------------------- page
 
 function render(): void {
   if (!state) return;
   const snap = state.snapshot;
   $('version').textContent = `v${state.version}`;
+  renderUpdate(state.update);
   const page = state.page;
   const narrow = page !== 'home';
   if (document.body.classList.contains('narrow') !== narrow) {

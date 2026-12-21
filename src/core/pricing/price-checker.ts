@@ -71,6 +71,21 @@ export class PriceChecker {
     throw new Error('No price provider can handle this item');
   }
 
+  /**
+   * The search a price check would run for an item, without running it (the
+   * Trade market's "find items like this"). `pricing` overrides the
+   * settings' pricing options for it, such as how far under the item's
+   * values the mins start.
+   */
+  async draft(item: ParsedItem, pricing: Partial<AppConfig['pricing']> = {}): Promise<QueryDraft> {
+    const base = await this.context();
+    const ctx: PricingContext = { ...base, config: { ...base.config, pricing: { ...base.config.pricing, ...pricing } } };
+    for (const provider of this.providers) {
+      if (await provider.canHandle(item, ctx)) return provider.createDraft(item, ctx);
+    }
+    throw new Error('No price provider can handle this item');
+  }
+
   /** Currency Exchange price history for a bulk item, for the overlay's chart. */
   async history(draft: ExchangeDraft, range: HistoryRange, currency: string): Promise<PriceHistory | null> {
     const provider = this.providers.find((p) => p.id === draft.provider);

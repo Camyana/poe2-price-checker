@@ -537,6 +537,7 @@ input:disabled, select:disabled { opacity: 0.4; }
 .cx-tier.tier-d, .cx-tier.tier-e { color: var(--muted); }
 .cx-warn { color: var(--danger); cursor: help; }
 .cx-fixed { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cx-override-mark { margin-left: 6px; padding: 0 5px; border-radius: 6px; font-size: 10px; color: var(--gold); border: 1px solid var(--gold-line); vertical-align: middle; }
 .cx-to { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; }
 .cx-to .tier-letter { width: 18px; height: 18px; font-size: 11px; }
 .cx-to .cx-arrow { color: var(--gold); }

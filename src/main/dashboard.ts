@@ -1,8 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain, shell, type BrowserWindowConstructorOptions, type WebContents } from 'electron';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { atlasArt, dashboardArtIds, isViewId, type FeatureId, type FeatureTile, type ViewId } from '../core/dashboard';
+import { dashboardArtIds, isViewId, type FeatureId, type FeatureTile, type ViewId } from '../core/dashboard';
 import { acceleratorFromPress, isHotkeyId, type HotkeyId, type KeybindCheck, type KeybindRow, type KeyPress } from '../core/keybinds';
+import { updateBanner, type UpdateState } from '../core/update-status';
 import { DASHBOARD_IPC, type DashboardState, type PageArea } from '../shared/dashboard-ipc';
 import { HostedPage, type PageHost, type PageId, type PageShell } from './hosted-page';
 import { log } from './logger';
@@ -14,7 +15,7 @@ const REFRESH_MS = 5000;
 /** How long to wait before asking for the item art again after the trade site couldn't be reached. */
 const ART_RETRY_MS = 5 * 60_000;
 /** Where an app's page goes before the window says (dashboard.css: the narrow rail and the top bar). */
-const RAIL_NARROW = 72;
+const RAIL_NARROW = 64;
 const TOPBAR = 64;
 const TITLE = 'PoE2 Price Checker';
 /** How long the Keybinds page waits for a key press before giving up. */
@@ -23,7 +24,7 @@ const VIEW_TITLES: Record<ViewId, string> = { maps: 'Map history', keybinds: 'Ke
 
 export type Launchers = Partial<Record<Exclude<FeatureId, ViewId>, () => void>>;
 
-/** What the settings pages read and change, from src/main/index.ts. */
+/** What the settings pages and the update banner read and change, from src/main/index.ts. */
 export interface SettingsHooks {
   keybinds(): KeybindRow[];
   /** Checks, saves and registers a hotkey's new key ('' turns it off). */
@@ -40,6 +41,10 @@ export interface SettingsHooks {
   settingsPath(): string;
   openSettingsFile(): void;
   reloadSettings(): Promise<void>;
+  /** The app update's state (src/main/updater.ts). */
+  updateState(): UpdateState;
+  /** Quits and installs the downloaded update. */
+  installUpdate(): void;
 }
 
 /** Looks up item art by Currency Exchange id: absolute image URLs, missing ids left out. */
@@ -86,6 +91,8 @@ export class DashboardWindow implements PageHost, PageShell {
   private art: Record<string, string> = {};
   private artLoading = false;
   private artTriedAt = 0;
+  /** The update version the player closed the banner for ("Later"). */
+  private updateHidden: string | null = null;
 
   constructor(
     private readonly tracker: SessionTracker,
@@ -242,6 +249,14 @@ export class DashboardWindow implements PageHost, PageShell {
     });
     ipcMain.handle(DASHBOARD_IPC.mapsEnd, async (_e, runId: unknown) => {
       this.maps?.endMap(runId);
+      return this.state();
+    });
+    ipcMain.handle(DASHBOARD_IPC.appUpdate, async (_e, action: unknown) => {
+      const update = this.settings.updateState();
+      if (update.kind === 'ready') {
+        if (action === 'restart') this.settings.installUpdate();
+        else if (action === 'later') this.updateHidden = update.version;
+      }
       return this.state();
     });
     if (this.maps) this.maps.onChange = () => {
@@ -482,7 +497,7 @@ export class DashboardWindow implements PageHost, PageShell {
   }
 
   /**
-   * Fetches the tiles' and waystones' art once (the trade site's item list,
+   * Fetches the waystones' art once (the trade site's item list,
    * which the price check caches too), and again a while after a failure.
    */
   private loadArt(): void {
@@ -490,7 +505,7 @@ export class DashboardWindow implements PageHost, PageShell {
     if (Date.now() - this.artTriedAt < ART_RETRY_MS) return;
     this.artLoading = true;
     this.artTriedAt = Date.now();
-    this.artSource(dashboardArtIds(this.tiles()))
+    this.artSource(dashboardArtIds())
       .then((art) => {
         if (!Object.keys(this.art).length && Object.keys(art).length) {
           this.art = art;
@@ -513,7 +528,7 @@ export class DashboardWindow implements PageHost, PageShell {
       logPath: this.tracker.logPath,
       picked: this.tracker.picked,
       loading: this.tracker.isLoading,
-      art: { ...atlasArt(tiles), ...this.art },
+      art: { ...this.art },
       page: this.current,
       keybinds: this.settings.keybinds(),
       capturing: this.capturing,
@@ -522,6 +537,7 @@ export class DashboardWindow implements PageHost, PageShell {
       signedIn: this.settings.signedIn(),
       settingsPath: this.settings.settingsPath(),
       maps: this.current === 'maps' && this.maps ? this.maps.state() : null,
+      update: updateBanner(this.settings.updateState(), this.updateHidden),
     };
   }
 

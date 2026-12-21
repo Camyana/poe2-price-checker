@@ -6,6 +6,8 @@ import { findRumourPanel, type RumourPanel } from '../core/expedition/rumours';
 import { windowOverGame } from '../core/game-focus';
 import { bundledModDatabase } from '../core/mods/load';
 import { groupRevealOptions, matchRevealOptions, splitLinesByRects, type OcrLine, type OcrWord } from '../core/mods/reveal';
+import { gridSize, rowsArea, watchPanel, type CellGrid } from '../core/panel-watch';
+import { scrollZone, ScrollWatch } from '../core/scroll-watch';
 import {
   findRewardList,
   fuzzyNameLookup,
@@ -18,6 +20,7 @@ import {
 import { RewardTradePrices } from '../core/pricing/reward-trade';
 import type { PricingContext } from '../core/pricing/types';
 import { REVEAL_IPC, type RevealState } from '../shared/reveal-ipc';
+import { GlobalMouse } from './global-mouse';
 import { log } from './logger';
 import { overlayGate } from './overlay-gate';
 import { WindowsOcr } from './windows-ocr';
@@ -39,6 +42,11 @@ const AUTO_HIDE_MS = 60_000;
  * gone, and so are the tags.
  */
 const RUMOUR_POINTER_REACH = 0.05;
+/**
+ * After the old tags are hidden for a re-read, a moment for them to leave
+ * the screen before the screenshot.
+ */
+const REREAD_CLEAR_MS = 120;
 /** Room the in-progress pill needs (CSS px), to keep it on the display. */
 const BUSY_PILL = { width: 220, height: 40 };
 
@@ -84,6 +92,8 @@ interface CheckRecord {
   columnX?: number;
   /** Closed (hotkey again or Esc) before it finished: nothing was shown. */
   cancelled?: boolean;
+  /** A re-read of a reward list after it was scrolled (only a list is looked for). */
+  reread?: boolean;
 }
 
 /**
@@ -92,8 +102,11 @@ interface CheckRecord {
  * matches each option to its mod and tier, and draws a badge to the right of
  * each option in a click-through overlay. The same hotkey prices a reward
  * list (Runes of Aldur...) and says what each Island Rumour on an Uncharted
- * Waters panel leads to. Press the hotkey again (or Esc) to hide it. Like
- * the other overlays it steps aside while another app is in front.
+ * Waters panel leads to. Press the hotkey again (or Esc) to hide it; reward
+ * prices also go by themselves once the list closes in game (watchList), and
+ * are worked out again when it's scrolled (watchScroll); rumour tags go once
+ * the pointer leaves the node. Like the other overlays it steps aside while
+ * another app is in front.
  */
 export class RevealOverlay {
   private win: BrowserWindow | null = null;
@@ -112,6 +125,20 @@ export class RevealOverlay {
   private rewardRun: { stopped: boolean } | null = null;
   /** Hides Island Rumour tags when the pointer leaves the node (see RUMOUR_POINTER_REACH). */
   private pointerWatch: NodeJS.Timeout | null = null;
+  /** Hides reward prices when their list closes in game (see watchList). */
+  private listWatch: { stop(): void } | null = null;
+  /** Reads a reward list again when it's scrolled (see watchScroll); lives through its re-reads. */
+  private scrollWatch: { watch: ScrollWatch; unlisten: () => void } | null = null;
+  /** The list was scrolled again while it was being read: read it once more when that's done. */
+  private scrolledWhileBusy = false;
+  /** The wheel and drags over the list, for watchScroll. e2e runs scroll through `emit`. */
+  readonly mouse = new GlobalMouse(process.env.POE2PC_E2E !== '1');
+
+  /**
+   * Takes a coarse picture of part of the screen (physical pixels) for
+   * watchList. e2e runs, which have no Windows OCR helper, put a fake screen here.
+   */
+  sampleScreen = (rect: Rect, grid: { cols: number; rows: number }): Promise<CellGrid> => this.ocr.sampleScreen(rect, grid);
 
   constructor(
     private readonly hotkeyLabel: () => string,
@@ -141,8 +168,37 @@ export class RevealOverlay {
       this.hide();
       return;
     }
+    this.stopScrollWatch();
+    await this.check(false);
+  }
+
+  /**
+   * The reward list under the tags was scrolled: they'd point at the wrong
+   * rows now, so they go and the list is read again. Only a reward list is
+   * looked for; when none is found (the list closed meanwhile) nothing shows.
+   */
+  private async reread(): Promise<void> {
+    if (this.busy) {
+      this.scrolledWhileBusy = true;
+      return;
+    }
+    if (!this.win || !overlayGate.isOpen(this.win)) return;
+    this.clear();
+    // The old tags mustn't be in the screenshot.
+    await new Promise((r) => setTimeout(r, REREAD_CLEAR_MS));
+    // Hidden (Esc, the hotkey) or checked afresh meanwhile.
+    if (this.busy || !this.scrollWatch) return;
+    await this.check(true);
+  }
+
+  /**
+   * Reads the screen and shows what's there. `reread`: a scrolled reward
+   * list, read again; anything else, or nothing, just leaves the tags closed.
+   */
+  private async check(reread: boolean): Promise<void> {
     this.busy = true;
     this.cancelled = false;
+    this.scrolledWhileBusy = false;
     this.stopRewardRun();
     const cursor = screen.getCursorScreenPoint();
     const display = screen.getDisplayNearestPoint(cursor);
@@ -153,6 +209,7 @@ export class RevealOverlay {
       cursor,
       appWindows: [],
       reads: [],
+      ...(reread ? { reread: true } : {}),
     };
     let shot: Electron.NativeImage | undefined;
     // Loads the overlay page (first use only) while the screen is captured.
@@ -176,7 +233,7 @@ export class RevealOverlay {
       const full = await read('full', FULL);
       // An Uncharted Waters panel on the Atlas. Read at full size only: a
       // closer read of its handwriting came out worse (Dec 20 2026).
-      const rumours = findRumourPanel(full.lines);
+      const rumours = reread ? undefined : findRumourPanel(full.lines);
       if (rumours) {
         record.shown = 'rumours';
         record.rumours = rumours.rows.map((r) => ({
@@ -201,21 +258,33 @@ export class RevealOverlay {
         await this.showRewardRows(found.list, found.ctx, display);
         return;
       }
+      if (reread) {
+        record.message = 'Scrolled list read again: no reward list found';
+        this.hide();
+        return;
+      }
       // Otherwise the Well of Souls reveal, read again from the middle at a
       // larger size so its small text reads cleanly.
       const middle = await read('well of souls', SCAN);
       record.shown = await this.showLines(middle.lines, display);
     } catch (err) {
       log.error('Reveal tiers failed', err);
-      record.shown = 'message';
       record.message = err instanceof Error ? err.message : String(err);
-      await this.showMessage(display, record.message);
+      if (reread) {
+        this.hide();
+      } else {
+        record.shown = 'message';
+        await this.showMessage(display, record.message);
+      }
     } finally {
       record.cancelled = this.cancelled;
       this.busy = false;
       // Nothing replaced the indicator: don't leave it spinning.
       if (this.lastState?.status === 'busy') this.hide();
       if (shot) void saveCheck(shot, record);
+      // Scrolled again while this read was under way: what's shown is already out of date.
+      if (this.scrolledWhileBusy && this.scrollWatch && this.lastState?.status === 'rewards') void this.reread();
+      this.scrolledWhileBusy = false;
     }
   }
 
@@ -332,7 +401,13 @@ export class RevealOverlay {
     const priced = await priceRewardRows(list.rows, ctx);
     const state = () => this.rewardState(priced, display, list.columnX);
     await this.show(display, state());
-    if (!priced.rows.some((r) => r.pending) || !this.win || !overlayGate.isOpen(this.win)) return;
+    if (!this.win || !overlayGate.isOpen(this.win)) return;
+    const where = listPlace(list, display);
+    if (where) {
+      this.watchList(where);
+      this.watchScroll(where);
+    }
+    if (!priced.rows.some((r) => r.pending)) return;
     const run = { stopped: false };
     this.rewardRun = run;
     const win = this.win;
@@ -357,6 +432,67 @@ export class RevealOverlay {
       warning: priced.warning,
       hotkey: this.hotkeyLabel(),
     };
+  }
+
+  /**
+   * Hides the prices once their list closes in game: the game says nothing
+   * when a panel closes, so the list's area (its rows, up to where the tags
+   * start, so they're never in the picture) is looked at a few times a second
+   * and compared with how it looked when the tags went up (core/panel-watch.ts).
+   * A look is skipped while another app is in front, or one of this app's
+   * windows sits over the list.
+   */
+  private watchList({ area, physical, lineHeight }: ListPlace): void {
+    this.stopListWatch();
+    const grid = gridSize(physical.width, physical.height, lineHeight);
+    const watch = watchPanel({
+      grab: async () => {
+        if (!overlayGate.isActive) return undefined;
+        if (this.windowsOverGame().some((w) => overlaps(w.bounds, area))) return undefined;
+        return this.sampleScreen(physical, grid);
+      },
+      onGone: (share) => {
+        if (this.listWatch !== watch) return;
+        log.info(`Reward list closed (${Math.round(share * 100)}% of it changed): hiding its prices`);
+        this.hide();
+      },
+      onError: (err) => log.warn('Reward prices: stopped watching for the list to close', err),
+    });
+    this.listWatch = watch;
+  }
+
+  private stopListWatch(): void {
+    this.listWatch?.stop();
+    this.listWatch = null;
+  }
+
+  /**
+   * Reads the list again when it's scrolled (core/scroll-watch.ts): a wheel
+   * turn over it or a drag on its scrollbar, heard through the mouse hook,
+   * once it has sat still. Each re-read's tags bring a new watch for where
+   * the list is now; one scrolled during a re-read is read again after it.
+   */
+  private watchScroll({ physical, lineHeight }: ListPlace): void {
+    const old = this.scrollWatch;
+    const watch = new ScrollWatch(scrollZone(physical, lineHeight), lineHeight, () => {
+      if (this.scrollWatch?.watch === watch) void this.reread();
+    });
+    const unlisten = this.mouse.listen({
+      wheel: (x, y) => watch.wheel(x, y),
+      mouseDown: (x, y) => watch.mouseDown(x, y),
+      mouseUp: (x, y) => watch.mouseUp(x, y),
+    });
+    this.scrollWatch = { watch, unlisten };
+    // After the new one listens, so the mouse hook isn't stopped and started again in between.
+    old?.watch.stop();
+    old?.unlisten();
+  }
+
+  private stopScrollWatch(): void {
+    if (!this.scrollWatch) return;
+    this.scrollWatch.watch.stop();
+    this.scrollWatch.unlisten();
+    this.scrollWatch = null;
   }
 
   /** Gem prices still coming in for the list on screen stop coming. */
@@ -398,8 +534,15 @@ export class RevealOverlay {
 
   hide(): void {
     if (this.busy) this.cancelled = true;
+    this.stopScrollWatch();
+    this.clear();
+  }
+
+  /** Takes everything off the screen; a scrolled list's watch (see reread) is left to the caller. */
+  private clear(): void {
     this.stopRewardRun();
     this.stopPointerWatch();
+    this.stopListWatch();
     if (this.hideTimer) clearTimeout(this.hideTimer);
     this.hideTimer = null;
     // Also closes badges waiting for the game to come back to the front.
@@ -412,6 +555,9 @@ export class RevealOverlay {
 
   destroy(): void {
     this.stopPointerWatch();
+    this.stopListWatch();
+    this.stopScrollWatch();
+    this.mouse.stop();
     this.ocr.stop();
     this.win?.destroy();
     this.win = null;
@@ -501,8 +647,10 @@ export class RevealOverlay {
   private async show(display: Display, state: RevealState, hideAfter = AUTO_HIDE_MS): Promise<void> {
     // The check this belongs to was cancelled: the overlay stays closed.
     if (this.busy && this.cancelled) return;
-    // Whatever replaces Island Rumour tags no longer follows the pointer.
+    // Whatever replaces Island Rumour tags no longer follows the pointer, and
+    // whatever replaces reward prices no longer watches their list.
     this.stopPointerWatch();
+    this.stopListWatch();
     this.lastState = state;
     const win = this.ensure();
     win.setBounds(display.bounds);
@@ -546,6 +694,40 @@ export class RevealOverlay {
     this.win = win;
     return win;
   }
+}
+
+/** Where a reward list sits, for watching it: its rows up to the tag column. */
+interface ListPlace {
+  /** Screen DIPs, like the rows and the app's windows. */
+  area: Rect;
+  /** Physical pixels, like the helper's screenshots and the mouse hook. */
+  physical: Rect;
+  /** A row's height in physical pixels. */
+  lineHeight: number;
+}
+
+function listPlace(list: RewardList, display: Display): ListPlace | undefined {
+  const area = rowsArea(list.rows.map((r) => r.box), list.columnX);
+  if (!area) return undefined;
+  const physical = toPhysical(area, display);
+  const lineHeight = median(list.rows.map((r) => r.box.height)) * (physical.height / area.height);
+  return { area, physical, lineHeight };
+}
+
+/** Screen DIPs to the physical pixels the OCR helper's screenshots use. */
+function toPhysical(rect: Rect, display: Display): Rect {
+  if (process.platform === 'win32') return screen.dipToScreenRect(null, rect);
+  const sf = display.scaleFactor;
+  return { x: rect.x * sf, y: rect.y * sf, width: rect.width * sf, height: rect.height * sf };
+}
+
+function overlaps(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)] ?? 0;
 }
 
 function known(rows: RewardRow[]): number {

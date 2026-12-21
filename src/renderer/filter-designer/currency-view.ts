@@ -495,7 +495,9 @@ function itemRow(item: MarketItem, d: Derived, move: TierMove | undefined, host:
   const shown = st.shownBy;
   const look = shown ? itemLabel(readStyle(shown), item.name, shown.enabled ? shown.visibility : 'Off', 0.34) : itemLabel({}, item.name, 'Show', 0.34);
   if (!shown) look.classList.add('cx-unlisted');
-  look.title = shown ? `Shown by ${categoryLabel(categoryKey(shown))} · ${tierLabel(shown)}${shown.visibility === 'Hide' ? ' (hidden)' : ''}` : 'No rule names it: a general rule decides how it shows';
+  look.title = st.override
+    ? `Your override from the Items page decides how it looks${st.override.visibility === 'Hide' ? ' (hidden)' : ''}, whatever its tier`
+    : shown ? `Shown by ${categoryLabel(categoryKey(shown))} · ${tierLabel(shown)}${shown.visibility === 'Hide' ? ' (hidden)' : ''}` : 'No rule names it: a general rule decides how it shows';
   const art = host.icon(item.name) ?? (item.icon ? (h('img', { class: 'item-icon', src: item.icon, alt: '', loading: 'lazy' }) as HTMLImageElement) : h('span', { class: 'item-icon placeholder' }, item.name[0] ?? '?'));
   const div = divinesText(item.exalted, view.data?.exaltedPerDivine);
   const kept = view.keep.has(item.name);
@@ -511,7 +513,7 @@ function itemRow(item: MarketItem, d: Derived, move: TierMove | undefined, host:
     'div',
     { class: `cx-row${host.selected() === item.name ? ' active' : ''}`, 'data-item': item.name },
     art,
-    h('button', { class: 'cx-name', onclick: () => host.select(item.name) }, look),
+    h('button', { class: 'cx-name', onclick: () => host.select(item.name) }, look, st.override ? h('span', { class: 'cx-override-mark', title: 'Your override from the Items page' }, 'yours') : null),
     h('span', { class: 'cx-value', title: `${item.exalted.toPrecision(4)} ex each${item.change !== undefined ? ` · ${item.change > 0 ? '+' : ''}${Math.round(item.change)}% this week` : ''}` }, `${formatExalted(item.exalted)} ex`, div ? h('span', { class: 'cx-div' }, div) : null),
     tierControl(item, st, d, host),
     move ? planBadge(move) : h('span', {}),

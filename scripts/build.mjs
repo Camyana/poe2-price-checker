@@ -14,6 +14,8 @@ await mkdir('dist/renderer/currency-exchange', { recursive: true });
 await mkdir('dist/renderer/sales', { recursive: true });
 await mkdir('dist/renderer/appearance', { recursive: true });
 await mkdir('dist/renderer/dashboard', { recursive: true });
+await mkdir('dist/renderer/trade-market', { recursive: true });
+await mkdir('dist/renderer/pob', { recursive: true });
 
 await Promise.all([
   build({
@@ -24,6 +26,15 @@ await Promise.all([
     format: 'cjs',
     // Native / Electron modules must stay as runtime requires.
     external: ['electron', 'uiohook-napi', 'electron-updater'],
+  }),
+  // Path of Building's engine host: runs in a utility process and loads PoB's LuaJIT through koffi.
+  build({
+    ...common,
+    entryPoints: ['src/main/pob-engine/host.ts'],
+    outfile: 'dist/main/pob-host.js',
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron', 'koffi'],
   }),
   build({
     ...common,
@@ -170,6 +181,38 @@ await Promise.all([
   }),
   build({
     ...common,
+    entryPoints: ['src/preload/trade-market.ts'],
+    outfile: 'dist/preload/trade-market.js',
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron'],
+  }),
+  // The trade site's own preload, inside the Trade market's <webview> (sandboxed).
+  build({
+    ...common,
+    entryPoints: ['src/preload/trade-guest.ts'],
+    outfile: 'dist/preload/trade-guest.js',
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron'],
+  }),
+  build({
+    ...common,
+    entryPoints: ['src/renderer/trade-market/market.ts'],
+    outfile: 'dist/renderer/trade-market/market.js',
+    platform: 'browser',
+    format: 'iife',
+  }),
+  // The Path of Building page: the Trade market's build and Compare, laid out like PoB (same preload).
+  build({
+    ...common,
+    entryPoints: ['src/renderer/pob/pob.ts'],
+    outfile: 'dist/renderer/pob/pob.js',
+    platform: 'browser',
+    format: 'iife',
+  }),
+  build({
+    ...common,
     entryPoints: ['src/renderer/overlay.ts'],
     outfile: 'dist/renderer/overlay.js',
     platform: 'browser',
@@ -201,3 +244,9 @@ await cp('src/renderer/appearance/index.html', 'dist/renderer/appearance/index.h
 await cp('src/renderer/appearance/appearance.css', 'dist/renderer/appearance/appearance.css');
 await cp('src/renderer/dashboard/index.html', 'dist/renderer/dashboard/index.html');
 await cp('src/renderer/dashboard/dashboard.css', 'dist/renderer/dashboard/dashboard.css');
+await cp('src/renderer/trade-market/index.html', 'dist/renderer/trade-market/index.html');
+await cp('src/renderer/trade-market/market.css', 'dist/renderer/trade-market/market.css');
+await cp('src/renderer/pob/index.html', 'dist/renderer/pob/index.html');
+await cp('src/renderer/pob/pob.css', 'dist/renderer/pob/pob.css');
+// What the PoB engine host runs inside Path of Building (Lua).
+await cp('src/pob-engine', 'dist/pob', { recursive: true });

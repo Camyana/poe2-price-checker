@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { atlasArt, dashboardArtIds, featureTiles, waystoneArt, type FeatureId } from '../src/core/dashboard';
+import { dashboardArtIds, featureTiles, initials, waystoneArt, type FeatureId } from '../src/core/dashboard';
 import { CLASS_ART_BASE, classArt, classArtCss } from '../src/core/class-art';
 import { DEFAULT_CONFIG } from '../src/core/config';
 import {
@@ -313,6 +313,8 @@ describe('dashboard feature tiles', () => {
     const launchable = new Set<FeatureId>(['filterDesigner', 'moneyGuides', 'sales', 'appearance']);
     const tiles = featureTiles(DEFAULT_CONFIG.hotkeys, { launchable });
     expect(tiles.map((t) => [t.group, t.name, t.key])).toEqual([
+      ['app', 'Trade market', ''],
+      ['app', 'Path of Building', ''],
       ['app', 'Currency exchange', 'F9'],
       ['app', 'Loot filter designer', 'Ctrl+F'],
       ['app', 'Money making guides', 'Ctrl+O'],
@@ -323,6 +325,8 @@ describe('dashboard feature tiles', () => {
       ['settings', 'General', ''],
     ]);
     expect(tiles.find((t) => t.id === 'currencyExchange')?.unavailable).toBe(true);
+    // The Trade market and the Path of Building page are still being built, and say so (only they).
+    expect(tiles.filter((t) => t.wip).map((t) => t.id)).toEqual(['tradeMarket', 'pathOfBuilding']);
     // The Map history and the settings pages are drawn by the dashboard itself: never greyed.
     expect(tiles.find((t) => t.id === 'maps')?.unavailable).toBeUndefined();
     expect(tiles.find((t) => t.id === 'keybinds')?.unavailable).toBeUndefined();
@@ -330,29 +334,27 @@ describe('dashboard feature tiles', () => {
     expect(featureTiles({ ...DEFAULT_CONFIG.hotkeys, currencyExchange: '' }, { launchable }).find((t) => t.id === 'currencyExchange')?.key).toBe('');
   });
 
-  it('draws each app with game art, the settings with line icons, and each map with its waystone', () => {
+  it('names each tile in text, with initials for the narrow rail', () => {
     const tiles = featureTiles(DEFAULT_CONFIG.hotkeys, { launchable: new Set() });
-    expect(tiles.find((t) => t.id === 'currencyExchange')?.art).toBe('divine');
-    expect(tiles.find((t) => t.id === 'moneyGuides')?.art).toBe('atlas:BossMapDrops');
-    const apps = tiles.filter((t) => t.group === 'app');
-    expect(new Set(apps.map((t) => t.art)).size).toBe(apps.length);
-    expect(tiles.filter((t) => t.group === 'settings').map((t) => t.art)).toEqual(['', '', '']);
-    expect(atlasArt(tiles)['atlas:BossMapDrops']).toBe(
-      'https://cdn.poe2db.tw/image/Art/2DArt/SkillIcons/passives/AtlasTrees/BossMapDrops.webp',
-    );
+    expect(tiles.map((t) => t.short)).toEqual(['TM', 'POB', 'CE', 'LFD', 'MMG', 'MS', 'MH', 'K', 'OA', 'G']);
+    // Every tile can be told apart by its initials, the Dashboard button's too.
+    expect(new Set([...tiles.map((t) => t.short), initials('Dashboard')]).size).toBe(tiles.length + 1);
+    expect(initials('Dashboard')).toBe('D');
+    expect(initials('  my   sales ')).toBe('MS');
+    expect(initials('one two three four')).toBe('OTT');
+    expect(initials('')).toBe('');
+  });
+
+  it('draws each map with its waystone', () => {
     expect(waystoneArt(80)).toBe('waystone-16');
     expect(waystoneArt(65)).toBe('waystone-1');
     expect(waystoneArt(72)).toBe('waystone-8');
     expect(waystoneArt(83)).toBe('waystone-16');
     expect(waystoneArt(40)).toBe('waystone-1');
-    const ids = dashboardArtIds(tiles);
-    expect(ids).toContain('exalted');
-    expect(ids).toContain('waystone-1');
-    expect(ids).toContain('waystone-16');
-    // Atlas paintings come from poe2db, not the trade site.
-    expect(ids.some((id) => id.startsWith('atlas:'))).toBe(false);
-    expect(ids).not.toContain('');
-    expect(ids).toHaveLength(tiles.filter((t) => t.art && !t.art.startsWith('atlas:')).length + 16);
+    const ids = dashboardArtIds();
+    expect(ids).toHaveLength(16);
+    expect(ids[0]).toBe('waystone-1');
+    expect(ids[15]).toBe('waystone-16');
   });
 });
 

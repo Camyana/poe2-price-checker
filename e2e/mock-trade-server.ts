@@ -56,6 +56,43 @@ const RATE_HEADERS = {
 const PRICES = [4, 5, 6, 7, 9];
 
 /**
+ * A stand-in for the trade site's search page (2026-12-21): a `?q=` address
+ * runs its search through the API like the site does, moves to the search's
+ * own address, fetches the first three results and lists them with the
+ * site's markup (`.resultset .row[data-id]`, buttons in `.right .details`).
+ */
+const TRADE_PAGE = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Trade - Path of Exile (mock)</title>
+<style>body{background:#0c0c0c;color:#ddd;font:14px sans-serif;margin:0;padding:16px}.row{display:flex;gap:12px;border:1px solid #333;margin:6px 0;padding:8px}.middle{flex:1}</style>
+</head><body><h1>Mock trade</h1><div class="resultset"></div>
+<script>
+(async () => {
+  const [, , kind, realm, league] = location.pathname.split('/');
+  const q = new URLSearchParams(location.search).get('q');
+  if (!q) return;
+  const body = JSON.parse(q);
+  const post = (path, data) => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }).then((r) => r.json());
+  if (kind === 'exchange') {
+    const res = await post('/api/trade2/exchange/' + realm + '/' + league, { query: body.exchange, sort: { have: 'asc' }, engine: 'new' });
+    history.replaceState(null, '', '/trade2/exchange/' + realm + '/' + league + '/' + res.id);
+    return;
+  }
+  const res = await post('/api/trade2/search/' + realm + '/' + league, { query: body.query, sort: body.sort });
+  history.replaceState(null, '', '/trade2/search/' + realm + '/' + league + '/' + res.id);
+  const fetched = await fetch('/api/trade2/fetch/' + res.result.slice(0, 3).join(',') + '?query=' + res.id + '&realm=poe2').then((r) => r.json());
+  const set = document.querySelector('.resultset');
+  for (const l of fetched.result) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.dataset.id = l.id;
+    row.innerHTML = '<div class="left"></div><div class="middle"></div><div class="right"><div class="details"><button class="btn btn-xs btn-default direct-btn">Travel to Hideout</button></div></div>';
+    row.querySelector('.middle').textContent = (l.item.name || '') + ' ' + l.item.typeLine + ' - ' + l.listing.price.amount + ' ' + l.listing.price.currency;
+    set.append(row);
+  }
+})();
+</script></body></html>`;
+
+/**
  * Items for weighing stats (stat-weights.spec.ts): a made-up unique ring,
  * searched by name, and rare Broadswords, searched by type. Their listings
  * ask PRICES times a factor that depends on the one filter on: maximum Life
@@ -240,6 +277,16 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
               { id: 'annul', text: 'Orb of Annulment' },
             ],
           },
+          {
+            // A filter knows these as "Uncut Skill Gem" + GemLevel (gem-levels.ts).
+            id: 'UncutGems',
+            label: 'Uncut Gems',
+            entries: [
+              { id: 'uncut-skill-gem-17', text: 'Uncut Skill Gem (Level 17)' },
+              { id: 'uncut-skill-gem-18', text: 'Uncut Skill Gem (Level 18)' },
+              { id: 'uncut-spirit-gem-18', text: 'Uncut Spirit Gem (Level 18)' },
+            ],
+          },
         ],
       });
     }
@@ -259,6 +306,12 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
           },
         ],
       });
+    }
+    // The trade site's own pages, for the Trade market's <webview>.
+    if (req.method === 'GET' && /^\/trade2\/(search|exchange)\/poe2\//.test(path)) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(TRADE_PAGE);
+      return;
     }
     if (req.method === 'POST' && path.startsWith('/api/trade2/search/poe2/')) {
       const body = (await readBody(req)) as { query?: { name?: string; type?: string; status?: { option?: string } } };

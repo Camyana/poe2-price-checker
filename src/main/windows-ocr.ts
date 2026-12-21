@@ -4,9 +4,17 @@ import { constants, setPriority } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { OcrLine, OcrWord } from '../core/mods/reveal';
+import { gridFromBgrx, type CellGrid } from '../core/panel-watch';
 import { log } from './logger';
 
-type Pending = { resolve: (lines: OcrLine[]) => void; reject: (err: Error) => void };
+/** One answer from the helper: lines read, or a screen sample's cells. */
+interface Reply {
+  lines?: OcrLine[];
+  cols?: number;
+  rows?: number;
+  bgrx?: string;
+}
+type Pending = { resolve: (reply: Reply) => void; reject: (err: Error) => void };
 
 /**
  * Windows' built-in OCR (Windows.Media.Ocr) through a long-lived PowerShell
@@ -51,7 +59,7 @@ export class WindowsOcr {
       let started = false;
       const lines = createInterface({ input: proc.stdout });
       lines.on('line', (line) => {
-        let msg: { ready?: boolean; maxDimension?: number; lines?: OcrLine[]; error?: string };
+        let msg: Reply & { ready?: boolean; maxDimension?: number; error?: string };
         try {
           msg = JSON.parse(line);
         } catch {
@@ -69,7 +77,7 @@ export class WindowsOcr {
         const next = this.queue.shift();
         if (!next) return;
         if (msg.error) next.reject(new Error(`Windows OCR: ${msg.error}`));
-        else next.resolve((msg.lines ?? []).map(cleanLine));
+        else next.resolve(msg);
       });
       proc.stderr.on('data', (d) => log.warn(`OCR helper: ${String(d).trim()}`));
       proc.on('exit', (code) => {
@@ -83,8 +91,8 @@ export class WindowsOcr {
   }
 
   /** Reads text from a PNG file. Line boxes are in the image's pixels. */
-  read(pngPath: string): Promise<OcrLine[]> {
-    return this.ask(pngPath);
+  async read(pngPath: string): Promise<OcrLine[]> {
+    return linesOf(await this.ask(pngPath));
   }
 
   /**
@@ -93,14 +101,26 @@ export class WindowsOcr {
    * pixels. Fails with "blank" when the screenshot comes back black (a game in
    * exclusive full screen, which GDI can't see).
    */
-  readScreen(rect: { x: number; y: number; width: number; height: number }, size?: { width: number; height: number }): Promise<OcrLine[]> {
+  async readScreen(rect: { x: number; y: number; width: number; height: number }, size?: { width: number; height: number }): Promise<OcrLine[]> {
     const nums = [rect.x, rect.y, rect.width, rect.height, size?.width ?? rect.width, size?.height ?? rect.height].map((n) => Math.round(n));
-    return this.ask(`screen:${nums.join(',')}`);
+    return linesOf(await this.ask(`screen:${nums.join(',')}`));
   }
 
-  private async ask(request: string): Promise<OcrLine[]> {
+  /**
+   * The mean colour of each cell of a `grid` over part of the screen
+   * (physical pixels), taken in the helper like readScreen but with no OCR:
+   * a few milliseconds, for watching a panel (core/panel-watch.ts).
+   */
+  async sampleScreen(rect: { x: number; y: number; width: number; height: number }, grid: { cols: number; rows: number }): Promise<CellGrid> {
+    const nums = [rect.x, rect.y, Math.max(1, rect.width), Math.max(1, rect.height), grid.cols, grid.rows].map((n) => Math.round(n));
+    const reply = await this.ask(`sample:${nums.join(',')}`);
+    if (!reply.bgrx || !reply.cols || !reply.rows) throw new Error('Windows OCR helper sent no screen sample');
+    return gridFromBgrx(new Uint8Array(Buffer.from(reply.bgrx, 'base64')), reply.cols, reply.rows);
+  }
+
+  private async ask(request: string): Promise<Reply> {
     await this.start();
-    return new Promise<OcrLine[]>((resolve, reject) => {
+    return new Promise<Reply>((resolve, reject) => {
       this.queue.push({ resolve, reject });
       this.proc!.stdin.write(`${request}\n`);
     });
@@ -111,6 +131,10 @@ export class WindowsOcr {
     this.proc = null;
     this.ready = null;
   }
+}
+
+function linesOf(reply: Reply): OcrLine[] {
+  return (reply.lines ?? []).map(cleanLine);
 }
 
 /** Text as a string, and the words as a list even if PowerShell sent a lone one as an object. */

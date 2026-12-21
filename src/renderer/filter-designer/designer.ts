@@ -93,6 +93,11 @@ import {
   type TtsStatus,
   type Visibility,
   migrateRenamedBases,
+  repairGemLevelNames,
+  levelledGem,
+  setGemLook,
+  itemShownBy,
+  type GemNameRepair,
   type BaseRename,
   placeUnlistedUniques,
   baseTypes,
@@ -240,6 +245,8 @@ function loadDocument(file: LoadedFilter): void {
   state.savedText = serializeFilter(state.doc);
   // Items the game renamed stop the whole filter loading; swap them now and leave the file unsaved.
   const renamed = migrateRenamedBases(state.doc);
+  // Uncut gem level looks an older designer saved where they caught nothing become overrides.
+  const gemFixes = repairGemLevelNames(state.doc);
   // New uniques NeverSink has no tier for yet show his magenta "unknown item" warning: give them one.
   const newUniques = placeUnlistedUniques(state.doc, state.uniques.bases, state.uniques.prices);
   state.version++;
@@ -265,8 +272,9 @@ function loadDocument(file: LoadedFilter): void {
   rebuildCatalog();
   const count = blocks(state.doc).length;
   status(state.mode === 'simple' ? `Opened ${file.name}.` : `Opened ${file.name}: ${count} rules in ${cats.length} tier lists.${ttsLoadNote()}`);
-  const notes = [renamed.length ? renameNote(renamed) : '', newUniques.length ? uniquesNote(newUniques) : ''].filter(Boolean);
+  const notes = [renamed.length ? renameNote(renamed) : '', gemFixes.length ? gemFixNote(gemFixes) : '', newUniques.length ? uniquesNote(newUniques) : ''].filter(Boolean);
   if (renamed.length) status(`${notes.join(' ')} Save so the game can load ${file.name}.`, true);
+  else if (gemFixes.length) status(`${notes.join(' ')} Save so the game uses it.`, true);
   else if (notes.length) status(`${notes.join(' ')} Save to keep it.`);
   renderAll();
 }
@@ -345,6 +353,14 @@ function uniquesNote(placed: UniquePlacement[]): string {
   const shown = names.length ? `${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''} ` : '';
   const how = placed.some((p) => p.top) ? 'got a tier from their poe.ninja price' : 'now look like regular uniques';
   return `New uniques ${how}, not NeverSink's magenta warning: ${shown}(${placed.length} bases).`;
+}
+
+/** "Fixed Uncut Skill Gem (Level 18) (hidden): it is now one of your overrides, at the top of the filter." */
+function gemFixNote(fixes: GemNameRepair[]): string {
+  const kept = [...new Map(fixes.filter((f) => f.became !== 'dropped').map((f) => [f.name, f.became])).entries()];
+  const names = [...new Set(fixes.map((f) => f.name))];
+  if (!kept.length) return `Took ${names.join(', ')} out of rules that never caught ${names.length === 1 ? 'it' : 'them'}.`;
+  return `Fixed ${kept.map(([name, became]) => `${name}${became === 'hidden' ? ' (hidden)' : ''}`).join(', ')}: ${kept.length === 1 ? 'it is now one of your overrides' : 'each is now one of your overrides'}, at the top of the filter.`;
 }
 
 /** "Updated renamed items: Crimson Silver is now Sanguar Oil, …." */
@@ -1458,8 +1474,7 @@ function renderSearch(): void {
     return;
   }
   for (const item of results) {
-    const placement = state.doc ? placeItem(state.doc, item.name) : undefined;
-    const block = placement?.block;
+    const block = state.doc ? itemShownBy(state.doc, item.name) : undefined;
     const style = block ? readStyle(block) : {};
     box.append(
       h(
@@ -1999,6 +2014,8 @@ function openRuleBuilder(options: BuilderOptions): void {
       itemLevel: n(itemLevel),
       areaLevel: n(areaLevel),
       stackSize: n(stack),
+      // No box for it: a gem level rule (gem-levels.ts) keeps its level.
+      gemLevel: spec.gemLevel,
       corrupted: corrupted.value === '' ? undefined : corrupted.value === 'yes',
     };
   };
@@ -2494,7 +2511,7 @@ function uniqueNames(block: FilterBlock, group: UniqueRuleGroup): HTMLElement {
 }
 
 function chip(name: string, block: FilterBlock): HTMLElement {
-  const placed = state.doc ? placeItem(state.doc, name).block : undefined;
+  const placed = state.doc ? itemShownBy(state.doc, name) : undefined;
   const shadowed = !!placed && shadows(placed, block);
   const tts = ttsOn() ? ttsPlan().byItem.get(name) : undefined;
   const speaks = tts?.status === 'spoken' && tts.rules.includes(block);
@@ -2643,12 +2660,12 @@ const simpleHost: SimpleHost = {
 
 function selectItem(name: string): void {
   state.item = name;
-  const placement = state.doc ? placeItem(state.doc, name) : undefined;
-  if (placement?.block) {
-    state.blockId = placement.block.id;
-    state.categoryKey = categoryKey(placement.block);
+  const shownBy = state.doc ? itemShownBy(state.doc, name) : undefined;
+  if (shownBy) {
+    state.blockId = shownBy.id;
+    state.categoryKey = categoryKey(shownBy);
     // The spoken-names list stays put; otherwise show the item in the simple tier view when it has a parent tier.
-    const tier = parentTierOf(placement.block);
+    const tier = parentTierOf(shownBy);
     if (state.view !== 'tts' && state.view !== 'item' && state.view !== 'currency') {
       if (tier && (state.view === 'parent' || !state.showLists)) {
         state.view = 'parent';
@@ -2667,6 +2684,19 @@ function selectedBlock(): FilterBlock | undefined {
 }
 
 function move(name: string, target: FilterBlock): void {
+  const gem = levelledGem(name);
+  if (gem) {
+    // A gem level isn't tiered by name: it gets an override with the tier's look.
+    edit((doc) => {
+      const live = blocks(doc).find((b) => b.id === target.id)!;
+      setGemLook(doc, gem, { block: live, hide: live.visibility === 'Hide' });
+    });
+    state.item = name;
+    state.blockId = itemShownBy(state.doc!, name)?.id;
+    renderAll();
+    status(target.visibility === 'Hide' ? `${name} is hidden.` : `${name} now looks like ${tierShort(target)}.`);
+    return;
+  }
   try {
     let result: ReturnType<typeof moveItem> | undefined;
     edit((doc) => {
@@ -2704,6 +2734,8 @@ function renderInspector(): void {
 function itemSection(name: string): HTMLElement {
   const doc = state.doc!;
   const placement = placeItem(doc, name);
+  // An uncut gem level: no rule names it, the rule for its level (or the filter's, in maps) decides.
+  if (levelledGem(name)) placement.block = itemShownBy(doc, name);
   const catalogItem = state.catalog.find((i) => i.name === name);
   const section = h(
     'section',

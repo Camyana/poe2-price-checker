@@ -21,6 +21,18 @@ export interface Toggle<T> {
   value: T;
 }
 
+/**
+ * The overlay's Base Type line (see base-type.ts). On: the search's `type`
+ * only, as always. Off: no type, every base of the kind (`category`).
+ */
+export interface BaseTypeToggle {
+  enabled: boolean;
+  /** The trade site's category id for the item's kind, like "armour.chest". */
+  category: string;
+  /** The category as the site names it, like "Body Armour". */
+  categoryLabel: string;
+}
+
 export interface StatFilterDraft {
   /** Trade stat id. */
   id: string;
@@ -135,6 +147,8 @@ export interface SearchDraft {
    * its tier as a filter, so the tier can be widened.
    */
   category?: string;
+  /** Gear's base type as a filter: off leaves `type` out and searches its kind instead. */
+  base?: BaseTypeToggle;
   /**
    * The trade site's Item Rarity option. A check searches unique or nonunique
    * (any rarity but unique); the overlay's rarity picker narrows a non-unique

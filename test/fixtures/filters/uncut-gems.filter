@@ -1,0 +1,285 @@
+#===============================================================================================================
+# Uncut gems: a cut of a NeverSink 1.0 filter, for gem-levels tests.
+#===============================================================================================================
+
+# Level20
+
+Show # $type->gems->uncut $tier->spirit20 !apex_stier
+	GemLevel >= 20
+	BaseType "Uncut Spirit Gem"
+	SetFontSize 45
+	SetTextColor 255 0 0 255
+	SetBorderColor 255 0 0 255
+	SetBackgroundColor 255 255 255 255
+	PlayAlertSound 6 300
+	PlayEffect Red
+	MinimapIcon 0 Red Star
+
+Show # $type->gems->uncut $tier->skill20 !apex_stier
+	GemLevel >= 20
+	BaseType "Uncut Skill Gem"
+	SetFontSize 45
+	SetTextColor 255 0 0 255
+	SetBorderColor 255 0 0 255
+	SetBackgroundColor 255 255 255 255
+	PlayAlertSound 6 300
+	PlayEffect Red
+	MinimapIcon 0 Red Star
+
+# Level19
+
+Show # %H6 $type->gems->uncut $tier->spirit19 !typebased_gems1
+	GemLevel 19
+	BaseType "Uncut Spirit Gem"
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	SetBackgroundColor 6 0 60
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+Show # %H6 $type->gems->uncut $tier->skill19 !typebased_gems1
+	GemLevel 19
+	BaseType "Uncut Skill Gem"
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	SetBackgroundColor 6 0 60
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+# Spirit Gem Progression
+
+Show # %H6 $type->gems->uncut $tier->spiritgemprogression18 !typebased_gems2
+	GemLevel 18
+	BaseType "Uncut Spirit Gem"
+	AreaLevel <= 79
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+Show # %H6 $type->gems->uncut $tier->spiritgemprogression17 !typebased_gems2
+	GemLevel 17
+	BaseType "Uncut Spirit Gem"
+	AreaLevel <= 77
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+Show # %H6 $type->gems->uncut $tier->spiritgemprogression16 !typebased_gems2
+	GemLevel 16
+	BaseType "Uncut Spirit Gem"
+	AreaLevel <= 73
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+Show # %H6 $type->gems->uncut $tier->spiritgemprogression15 !typebased_gems2
+	GemLevel 15
+	BaseType "Uncut Spirit Gem"
+	AreaLevel <= 69
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+Show # %H6 $type->gems->uncut $tier->spiritgemprogression14 !typebased_gems2
+	GemLevel 14
+	BaseType "Uncut Spirit Gem"
+	AreaLevel <= 65
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+# Skill Gem Progression
+
+Show # %H5 $type->gems->uncut $tier->skillgemprogression18 !typebased_gems2
+	GemLevel 18
+	BaseType "Uncut Skill Gem"
+	AreaLevel <= 79
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+Show # %H5 $type->gems->uncut $tier->skillgemprogression17 !typebased_gems2
+	GemLevel 17
+	BaseType "Uncut Skill Gem"
+	AreaLevel <= 77
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+Show # %H5 $type->gems->uncut $tier->skillgemprogression16 !typebased_gems2
+	GemLevel 16
+	BaseType "Uncut Skill Gem"
+	AreaLevel <= 73
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+Show # %H5 $type->gems->uncut $tier->skillgemprogression15 !typebased_gems2
+	GemLevel 15
+	BaseType "Uncut Skill Gem"
+	AreaLevel <= 69
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+Show # %H5 $type->gems->uncut $tier->skillgemprogression14 !typebased_gems2
+	GemLevel 14
+	BaseType "Uncut Skill Gem"
+	AreaLevel <= 65
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+# All gems during campaign with sounds
+
+Show # %H5 $type->gems->uncut $tier->spiritcampaign !typebased_gems2
+	BaseType "Uncut Spirit Gem"
+	AreaLevel <= 64
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+Show # %H5 $type->gems->uncut $tier->skillcampaign !typebased_gems2
+	BaseType "Uncut Skill Gem"
+	AreaLevel <= 64
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+Show # %H5 $type->gems->uncut $tier->supportcampaign !typebased_gems2
+	BaseType "Uncut Support Gem"
+	AreaLevel <= 64
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+Show # %H6 $type->gems->uncut $tier->supportearlymaps !typebased_gems2
+	BaseType "Uncut Support Gem"
+	AreaLevel <= 78
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+# Lower highlight for lower level gems in maps
+
+Show # %H5 $type->gems->uncut $tier->otherspiriteg !typebased_gems2
+	BaseType "Uncut Spirit Gem"
+	AreaLevel >= 65
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+Show # %H5 $type->gems->uncut $tier->othersupporteg !typebased_gems2
+	BaseType "Uncut Support Gem"
+	AreaLevel >= 65
+	SetFontSize 42
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayAlertSound 2 300
+	PlayEffect Cyan
+	MinimapIcon 1 Cyan Triangle
+
+Show # %H5 $type->gems->uncut $tier->otherskilleg !typebased_gems3
+	BaseType "Uncut Skill Gem"
+	AreaLevel >= 65
+	SetFontSize 35
+	SetTextColor 20 240 240
+	SetBorderColor 20 240 240
+	PlayEffect Cyan Temp
+
+# Hider for filterblade
+
+Hide # $type->gems->uncut $tier->exhide !utility_minimize
+	BaseType "Uncut Skill Gem" "Uncut Spirit Gem" "Uncut Support Gem"
+	SetFontSize 18
+	SetBackgroundColor 20 20 0 0
+
+#===============================================================================================================
+# Currency
+#===============================================================================================================
+
+Show # $type->currency $tier->s !apex_stier
+	Class == "Incubators" "Stackable Currency"
+	BaseType == "Divine Orb" "Mirror of Kalandra"
+	SetFontSize 45
+	SetTextColor 255 0 0 255
+	SetBorderColor 255 0 0 255
+	SetBackgroundColor 255 255 255 255
+	PlayAlertSound 6 300
+	PlayEffect Red
+	MinimapIcon 0 Red Star
+
+Show # %H6 $type->currency $tier->b !currency_b
+	Class == "Incubators" "Stackable Currency"
+	BaseType == "Chaos Orb" "Vaal Orb"
+	SetFontSize 45
+	SetTextColor 0 0 0 255
+	SetBorderColor 0 0 0 255
+	SetBackgroundColor 249 150 25 255
+	PlayAlertSound 2 300
+	PlayEffect White
+	MinimapIcon 1 White Circle
+
+Show # %H3 $type->currency $tier->e !currency_e
+	Class == "Incubators" "Stackable Currency"
+	BaseType == "Orb of Augmentation" "Scroll of Wisdom"
+	SetFontSize 40
+	SetTextColor 240 207 132
+	SetBorderColor 240 207 132
+	PlayEffect White Temp
+	MinimapIcon 2 Grey Circle
+
+Hide # $type->currency $tier->exhide !utility_minimize
+	Class == "Incubators" "Stackable Currency"
+	BaseType == "Chance Shard" "Transmutation Shard"
+	SetFontSize 18
+	SetBackgroundColor 20 20 0 0

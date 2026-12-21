@@ -2,6 +2,9 @@ import { blocks, findLine, type FilterBlock, type FilterDocument } from './docum
 import { isCustomRule } from './custom-rules';
 import { isParentTier, PARENT_TIERS, type ParentTier } from './parent-tiers';
 import { addBaseType, baseTypes, blocksListing, canReceive, categoryKey, classItem, moveItem, otherConditions, placeItem } from './tiers';
+import { setGemLook } from './gem-levels';
+import { levelledGem, type LevelledGem } from './gem-names';
+import { isOverride, overrideFor } from './overrides';
 
 /**
  * The designer's Currency tab: every item sold on the Currency Exchange, the
@@ -255,6 +258,8 @@ export interface CurrencyStatus {
   shownBy?: FilterBlock;
   /** Named only in its list's Hide rule: hidden at every strictness, and auto-tier can bring it back. */
   hidden?: boolean;
+  /** The player's override from the Items page, which wins over its tier. */
+  override?: FilterBlock;
   fixed?: FixedReason;
 }
 
@@ -278,9 +283,12 @@ export function currencyStatus(
   const shownBy = placeItem(doc, name).block;
   // A rule by the item's own class (NeverSink's logbook rule) isn't a tier list: the item can
   // still go into its value list, where moving it adds its class to the tier's Class line.
-  const listed = blocksListing(doc, name).filter((b) => !isLevelingOnly(b) && classItem(b) !== name);
+  // The player's override (overrides.ts) decides the look, but the item keeps its tier in the list.
+  const listed = blocksListing(doc, name).filter((b) => !isLevelingOnly(b) && classItem(b) !== name && !isOverride(b));
   const status: CurrencyStatus = { named: listed.length > 0 };
   if (shownBy) status.shownBy = shownBy;
+  const override = overrideFor(doc, name);
+  if (override) status.override = override;
 
   const inValue = listed.filter((b) => lists.has(categoryKey(b)));
   if (!inValue.length) {
@@ -462,9 +470,17 @@ export function moveToTiers(doc: FilterDocument, moves: { name: string; target: 
   const lists = valueLists(doc);
   const hideAfter: [string, FilterBlock][] = [];
   const refilled = new Set<FilterBlock>();
+  // An uncut gem level can't be named in a tier: it gets a rule of its own with the tier's look, last
+  // (adding a rule renumbers the rest).
+  const gems: [LevelledGem, FilterBlock][] = [];
   for (const { name, target } of moves) {
     const live = all.find((b) => b.id === target.id);
     if (!live) throw new Error(`The rule for ${name} is no longer in the filter.`);
+    const gem = levelledGem(name);
+    if (gem) {
+      gems.push([gem, live]);
+      continue;
+    }
     const list = lists.get(categoryKey(live));
     const letter = letterOf(live);
     if (list?.hideFallback && letter && isHiddenTier(list, letter)) hideAfter.push([name, list.hideFallback]);
@@ -477,6 +493,7 @@ export function moveToTiers(doc: FilterDocument, moves: { name: string; target: 
     if (baseTypes(block).length && !refilled.has(block)) block.enabled = wasOn.get(block.id) ?? block.enabled;
   }
   for (const [name, hide] of hideAfter) addBaseType(hide, name);
+  for (const [gem, look] of gems) setGemLook(doc, gem, { block: look, hide: look.visibility === 'Hide' });
 }
 
 export function moveToTier(doc: FilterDocument, name: string, target: FilterBlock): void {

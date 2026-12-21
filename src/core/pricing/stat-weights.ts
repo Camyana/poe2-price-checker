@@ -119,7 +119,9 @@ export function weighKey(draft: SearchDraft): string {
   const rarity = comparedRarity(draft) ?? '';
   // A waystone has no type: its tier is part of what it is.
   const tier = isWaystoneDraft(draft) ? `${draft.category}:${draft.misc.waystoneTier?.value.min ?? ''}` : '';
-  return [draft.name ?? '', draft.type ?? '', tier, rarity, String(draft.misc.corrupted?.value ?? ''), ...props, ...lines].join('|');
+  // With the Base Type line off, any base of the kind: weighed apart from the base's own.
+  const type = draft.base && !draft.base.enabled ? `any ${draft.base.category}` : (draft.type ?? '');
+  return [draft.name ?? '', type, tier, rarity, String(draft.misc.corrupted?.value ?? ''), ...props, ...lines].join('|');
 }
 
 /** "Any copy" for a unique, "Any rare" for a rare...: what the lines are compared with. */

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://web.poecdn.com https://www.pathofexile.com https://assets.poe.ninja https://cdn.poe2db.tw; frame-src https://www.pathofexile.com http://127.0.0.1:*"
+    />
+    <title>Trade market</title>
+    <link rel="stylesheet" href="market.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">Trade market</span>
+        <span class="wip-badge" title="Work in progress: this section is still being built. Things may change or break.">WIP</span>
+      </div>
+
+      <div class="nav" role="group" aria-label="Trade site">
+        <button id="back" class="icon-btn" title="Back" aria-label="Back" disabled>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
+        </button>
+        <button id="forward" class="icon-btn" title="Forward" aria-label="Forward" disabled>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+        </button>
+        <button id="reload" class="icon-btn" title="Reload" aria-label="Reload">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6" /><path d="M13 2.5v3h-3" /></svg>
+        </button>
+        <button id="home" class="icon-btn" title="New search" aria-label="New search">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5 8 3l5.5 4.5" /><path d="M4 6.5V13h8V6.5" /></svg>
+        </button>
+      </div>
+
+      <div id="current" class="current" aria-live="polite">
+        <span class="current-empty">Run a search on the trade site: it lands in your history.</span>
+      </div>
+
+      <div class="actions">
+        <button id="toggle-side" class="btn ghost" aria-pressed="true" title="History, saved searches and pins">History <span id="side-badge" class="side-badge" hidden></span></button>
+        <button id="open-pob" class="btn ghost" title="Your build on the Path of Building page: paste an item there to compare it">Path of Building</button>
+        <button id="open-build" class="btn build-btn" title="Your Path of Building build">
+          <span class="build-btn-mark" aria-hidden="true"></span>
+          <span id="build-btn-text">Load build</span>
+        </button>
+        <button id="open-browser" class="icon-btn" title="Open this page in your browser" aria-label="Open in browser">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 3h4v4" /><path d="M13 3 7.5 8.5" /><path d="M11 9.5V13H3V5h3.5" /></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="warning" class="warning" hidden></div>
+
+    <div class="layout">
+      <aside id="side" class="side">
+        <div class="side-tabs" role="tablist">
+          <button id="tab-history" class="side-tab active" role="tab" aria-selected="true">History</button>
+          <button id="tab-saved" class="side-tab" role="tab" aria-selected="false">Saved <span id="saved-count" class="count"></span></button>
+          <button id="tab-pins" class="side-tab" role="tab" aria-selected="false">Pinned <span id="pins-count" class="count"></span></button>
+        </div>
+        <div id="side-list" class="side-list"></div>
+        <div id="side-foot" class="side-foot"></div>
+      </aside>
+
+      <main id="stage" class="stage">
+        <div id="loading-bar" class="loading-bar" hidden></div>
+      </main>
+    </div>
+
+    <!-- The build: a wizard to load one, then its equipment screen. -->
+    <section id="build-drawer" class="drawer" aria-label="Your build" hidden>
+      <div class="drawer-head">
+        <div class="drawer-title">
+          <h2 id="build-title">Your build</h2>
+          <div id="build-sub" class="drawer-sub"></div>
+        </div>
+        <div class="drawer-actions">
+          <button id="build-refresh" class="btn ghost small" hidden title="Load the build again from where it came from">Refresh</button>
+          <button id="build-change" class="btn ghost small" hidden>Change build</button>
+          <button id="build-close" class="icon-btn" title="Close" aria-label="Close">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
+          </button>
+        </div>
+      </div>
+      <div id="build-body" class="drawer-body"></div>
+    </section>
+
+    <!-- Compare: the item, what it replaces, and what changes. -->
+    <section id="compare" class="compare" aria-label="Compare with your build" hidden></section>
+
+    <div id="tooltip" class="tooltip" hidden></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="market.js"></script>
+  </body>
+</html>

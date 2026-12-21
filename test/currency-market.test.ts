@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { OVERVIEW_TTL_MS, PoeNinjaMarket } from '../src/core/pricing/currency-market';
+import { catalogValue, OVERVIEW_TTL_MS, PoeNinjaMarket } from '../src/core/pricing/currency-market';
+import { tierForValue } from '../src/core/filter';
 
 const CURRENCY = {
   core: { primary: 'divine', secondary: 'exalted', rates: { exalted: 65.37, chaos: 16.33 }, items: [] },
@@ -123,6 +124,30 @@ describe('PoeNinjaMarket', () => {
     await expect(source.price('Other', 'chaos', 'Currency')).rejects.toThrow('503');
     await expect(source.price('Other', 'chaos', 'Currency')).rejects.toThrow('unavailable');
     expect(requests).toHaveLength(3);
+  });
+});
+
+describe('catalogValue', () => {
+  // poe.ninja quotes everything in divines; an exalt's own price times the exalted rate misses 1 ex.
+  const market = { primary: 'divine', rates: { exalted: 298, chaos: 26.1 } };
+
+  it('prices the unit currencies at the exact rate', () => {
+    expect(0.003344 * 298).toBeLessThan(1);
+    expect(catalogValue({ name: 'Exalted Orb', value: 0.003344 }, 'exalted', market)).toBe(1);
+    expect(catalogValue({ name: 'Divine Orb', value: 1.02 }, 'exalted', market)).toBe(298);
+    expect(catalogValue({ name: 'Chaos Orb', value: 0.0371 }, 'exalted', market)).toBeCloseTo(298 / 26.1, 9);
+    expect(catalogValue({ name: 'Exalted Orb', value: 0.003344 }, 'divine', market)).toBeCloseTo(1 / 298, 12);
+  });
+
+  it('prices everything else from its own market price', () => {
+    expect(catalogValue({ name: 'Orb of Annulment', value: 0.2 }, 'exalted', market)).toBeCloseTo(59.6, 9);
+    expect(catalogValue({ name: 'Orb of Annulment', value: 0.2 }, 'exalted', { primary: 'divine', rates: {} })).toBeUndefined();
+  });
+
+  it('an Exalted Orb lands in a tier that starts at 1 ex', () => {
+    const thresholds = { s: 298, a: 150, b: 50, c: 10, d: 1, e: 0.25 };
+    expect(tierForValue(0.003344 * 298, thresholds)).toBe('e');
+    expect(tierForValue(catalogValue({ name: 'Exalted Orb', value: 0.003344 }, 'exalted', market)!, thresholds)).toBe('d');
   });
 });
 

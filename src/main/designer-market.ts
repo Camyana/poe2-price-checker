@@ -1,4 +1,4 @@
-import { convert } from '../core/pricing/currency-market';
+import { catalogValue, convert } from '../core/pricing/currency-market';
 import type { PricingContext } from '../core/pricing/types';
 import type { MarketData, UniqueData } from '../shared/filter-designer-ipc';
 import { log } from './logger';
@@ -29,7 +29,8 @@ export function designerMarket(context: () => Promise<PricingContext>): (refresh
       const catalog = await market.catalog(ctx.league);
       const items: MarketData['items'] = [];
       for (const entry of catalog.items) {
-        const exalted = convert(entry.value, catalog.primary, 'exalted', catalog);
+        // Exalted, Divine and Chaos Orbs at the exact rate, so 1 ex is 1 ex.
+        const exalted = catalogValue(entry, 'exalted', catalog);
         if (exalted === undefined) continue;
         const item: MarketData['items'][number] = { name: entry.name, type: entry.type, exalted };
         if (entry.image) item.icon = entry.image;

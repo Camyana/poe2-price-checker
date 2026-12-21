@@ -843,6 +843,31 @@ function rarityLine(draft: SearchDraft, item?: ItemSummary): HTMLElement | null 
   });
 }
 
+/**
+ * Base Type, on normal, magic and rare gear: on searches the item's own base,
+ * as always; off searches every base of its kind (the trade site's category),
+ * for when another base with the same stats sells as well. The value says
+ * which: "Wyrmscale Coat" or "Any Body Armour".
+ */
+function baseTypeLine(draft: SearchDraft): HTMLElement | null {
+  const base = draft.base;
+  const type = draft.type;
+  if (!base || !type) return null;
+  const value = (on: boolean) => (on ? type : `Any ${base.categoryLabel}`);
+  const text = kv('Base Type', value(base.enabled));
+  const shown = text[1]!;
+  return ttLine({
+    text,
+    tone: 'prop',
+    on: base.enabled,
+    onToggle: (on) => {
+      base.enabled = on;
+      shown.textContent = value(on);
+    },
+    title: `On: only ${type}. Off: any ${base.categoryLabel.toLowerCase()} base, so the same stats on another base count too.`,
+  });
+}
+
 /** Item level, gem level, waystone tier, quality: a line that is also a filter. */
 function miscLine(label: string, t: Toggle<Range> | undefined, yours?: number, suffix = '', title?: string): HTMLElement | null {
   if (!t) return null;
@@ -938,6 +963,7 @@ function renderTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement {
       : undefined;
   add([
     rarity,
+    baseTypeLine(draft),
     ilvl,
     miscLine('Gem Level', misc.gemLevel),
     miscLine('Waystone Tier', misc.waystoneTier, item?.waystoneTier, '', tierTitle),

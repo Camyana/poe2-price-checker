@@ -13,6 +13,13 @@
 # at 1440p; this one takes about 40 ms in this process (Dec 19 2026). A black
 # screenshot (a game in exclusive full screen, which GDI can't see) answers
 # {"error":"blank"}.
+#
+# "sample:<x>,<y>,<width>,<height>,<cols>,<rows>" takes a screenshot of that
+# part of the screen the same way and answers with no OCR, only its mean
+# colour in a grid of cols x rows cells:
+#   {"cols":c,"rows":r,"bgrx":"<base64: 4 bytes a cell, blue, green, red, unused; row by row>"}
+# The screen check looks at a reward list this way, a few times a second
+# while its price tags are up, to see when the list has closed.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -83,8 +90,48 @@ function Read-Screen([int[]]$n) {
   }
 }
 
+# The mean colour of each cell of a cols x rows grid over part of the screen, as JSON (see the top).
+function Read-Grid([int[]]$n) {
+  $shot = New-Object Drawing.Bitmap $n[2], $n[3], ([Drawing.Imaging.PixelFormat]::Format32bppRgb)
+  $grid = New-Object Drawing.Bitmap $n[4], $n[5], ([Drawing.Imaging.PixelFormat]::Format32bppRgb)
+  $attrs = New-Object Drawing.Imaging.ImageAttributes
+  try {
+    $g = [Drawing.Graphics]::FromImage($shot)
+    try { $g.CopyFromScreen($n[0], $n[1], 0, 0, (New-Object Drawing.Size $n[2], $n[3])) } finally { $g.Dispose() }
+    # GDI+'s high quality modes average every pixel when shrinking; the
+    # mirrored edges keep the border cells from fading into nothing.
+    $attrs.SetWrapMode([Drawing.Drawing2D.WrapMode]::TileFlipXY)
+    $g = [Drawing.Graphics]::FromImage($grid)
+    try {
+      $g.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBilinear
+      $g.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+      $g.DrawImage($shot, (New-Object Drawing.Rectangle 0, 0, $n[4], $n[5]), 0, 0, $n[2], $n[3], [Drawing.GraphicsUnit]::Pixel, $attrs)
+    } finally { $g.Dispose() }
+    $data = $grid.LockBits((New-Object Drawing.Rectangle 0, 0, $n[4], $n[5]), [Drawing.Imaging.ImageLockMode]::ReadOnly, [Drawing.Imaging.PixelFormat]::Format32bppRgb)
+    try {
+      # 4 bytes a pixel, so a row's stride is exactly cols * 4.
+      $bytes = New-Object byte[] ($data.Stride * $n[5])
+      [Runtime.InteropServices.Marshal]::Copy($data.Scan0, $bytes, 0, $bytes.Length)
+    } finally { $grid.UnlockBits($data) }
+    '{"cols":' + $n[4] + ',"rows":' + $n[5] + ',"bgrx":"' + [Convert]::ToBase64String($bytes) + '"}'
+  } finally {
+    $attrs.Dispose()
+    $shot.Dispose()
+    $grid.Dispose()
+  }
+}
+
 while ($null -ne ($path = [Console]::In.ReadLine())) {
   if (-not $path) { continue }
+  if ($path.StartsWith('sample:')) {
+    try {
+      [Console]::Out.WriteLine((Read-Grid ([int[]]($path.Substring(7).Split(',')))))
+    } catch {
+      [Console]::Out.WriteLine((ConvertTo-Json -Compress @{ error = $_.Exception.Message }))
+    }
+    [Console]::Out.Flush()
+    continue
+  }
   $stream = $null
   $bitmap = $null
   try {

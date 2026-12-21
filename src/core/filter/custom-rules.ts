@@ -2,6 +2,7 @@ import { blocks, findLine, type BlockLine, type FilterBlock, type FilterDocument
 import type { Visibility } from './constants';
 import { applyStyle, readStyle, type FilterStyle } from './style';
 import type { ParentTier } from './parent-tiers';
+import { levelledGem, refuseGemLevelName, UNCUT_GEM_BASES } from './gem-names';
 
 /**
  * Rules made in the designer's rule builder. They are ordinary filter rules,
@@ -31,6 +32,8 @@ export interface RuleSpec {
   itemLevel?: number;
   areaLevel?: number;
   stackSize?: number;
+  /** Exactly this gem level ("GemLevel 18"): an uncut gem's level, see gem-levels.ts. */
+  gemLevel?: number;
   /** true: only corrupted, false: only uncorrupted, undefined: either. */
   corrupted?: boolean;
 }
@@ -55,7 +58,7 @@ export function hasConditions(spec: RuleSpec): boolean {
     spec.items.length > 0 ||
     spec.classes.length > 0 ||
     (spec.rarity.length > 0 && spec.rarity.length < RARITIES.length) ||
-    [spec.quality, spec.sockets, spec.itemLevel, spec.areaLevel, spec.stackSize].some((n) => n !== undefined) ||
+    [spec.quality, spec.sockets, spec.itemLevel, spec.areaLevel, spec.stackSize, spec.gemLevel].some((n) => n !== undefined) ||
     spec.corrupted !== undefined
   );
 }
@@ -65,16 +68,32 @@ function line(keyword: string, values: (string | number)[], operator?: string, q
   return { keyword, operator, values: vals, quoted: vals.map(() => !!quoted), indent: '\t' };
 }
 
+/**
+ * A rule for one uncut gem level ("Uncut Skill Gem (Level 18)") names the
+ * part every level shares and the level, as NeverSink does (gem-names.ts).
+ */
+function withGemLevel(spec: RuleSpec): RuleSpec {
+  const gem = spec.items.length === 1 && spec.gemLevel === undefined ? levelledGem(spec.items[0]!) : undefined;
+  if (gem) return { ...spec, items: [gem.base], gemLevel: gem.level };
+  spec.items.forEach(refuseGemLevelName);
+  return spec;
+}
+
 function conditionLines(spec: RuleSpec): BlockLine[] {
+  spec = withGemLevel(spec);
   const lines: BlockLine[] = [];
   if (spec.classes.length) lines.push(line('Class', spec.classes, '==', true));
-  if (spec.items.length) lines.push(line('BaseType', spec.items, '==', true));
+  // Uncut gems by level: "Uncut Skill Gem" is part of every level's name, so no "==".
+  const partial = spec.gemLevel !== undefined && spec.items.length > 0 && spec.items.every((i) => UNCUT_GEM_BASES.includes(i));
+  if (spec.items.length) lines.push(line('BaseType', spec.items, partial ? undefined : '==', true));
   if (spec.rarity.length && spec.rarity.length < RARITIES.length) lines.push(line('Rarity', spec.rarity));
   if (spec.quality !== undefined) lines.push(line('Quality', [spec.quality], '>='));
   if (spec.sockets !== undefined) lines.push(line('Sockets', [spec.sockets], '>='));
   if (spec.itemLevel !== undefined) lines.push(line('ItemLevel', [spec.itemLevel], '>='));
   if (spec.areaLevel !== undefined) lines.push(line('AreaLevel', [spec.areaLevel], '>='));
   if (spec.stackSize !== undefined) lines.push(line('StackSize', [spec.stackSize], '>='));
+  // NeverSink's own form, no operator: "GemLevel 18".
+  if (spec.gemLevel !== undefined) lines.push(line('GemLevel', [spec.gemLevel]));
   if (spec.corrupted !== undefined) lines.push(line('Corrupted', [spec.corrupted ? 'True' : 'False']));
   return lines;
 }
@@ -148,6 +167,7 @@ export function readRuleSpec(block: FilterBlock): RuleSpec {
     itemLevel: num('ItemLevel'),
     areaLevel: num('AreaLevel'),
     stackSize: num('StackSize'),
+    gemLevel: num('GemLevel'),
     corrupted: corrupted === undefined ? undefined : /^true$/i.test(corrupted),
   };
 }
@@ -156,7 +176,7 @@ export function readRuleSpec(block: FilterBlock): RuleSpec {
 export function updateCustomRule(block: FilterBlock, spec: RuleSpec): void {
   if (!isCustomRule(block)) throw new Error('Only rules made in the rule builder can be edited here.');
   if (!hasConditions(spec)) throw new Error('Pick at least one condition, or the rule would catch every item.');
-  const conditions = new Set(['Class', 'BaseType', 'Rarity', 'Quality', 'Sockets', 'ItemLevel', 'AreaLevel', 'StackSize', 'Corrupted']);
+  const conditions = new Set(['Class', 'BaseType', 'Rarity', 'Quality', 'Sockets', 'ItemLevel', 'AreaLevel', 'StackSize', 'GemLevel', 'Corrupted']);
   const style = block.lines.filter((l) => !conditions.has(l.keyword));
   block.lines = [...conditionLines(spec), ...style];
   block.visibility = spec.visibility;

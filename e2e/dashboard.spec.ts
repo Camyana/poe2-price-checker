@@ -81,9 +81,9 @@ async function dashboardPage(): Promise<Page> {
   return page;
 }
 
-/** Stand-in item art: a coloured orb per id, as a data URL (the real art comes from the trade site). */
+/** Stand-in waystone art: a coloured orb per id, as a data URL (the real art comes from the trade site). */
 function fakeArt(): Record<string, string> {
-  const ids = ['divine', 'atlas:StrongboxNotable1', 'atlas:BossMapDrops', 'exalted'];
+  const ids: string[] = [];
   for (let tier = 1; tier <= 16; tier++) ids.push(`waystone-${tier}`);
   const art: Record<string, string> = {};
   ids.forEach((id, i) => {
@@ -118,8 +118,11 @@ test('shows the play session from Client.txt and opens the features', async () =
 
   // The apps with their keys, then the settings pages. One line per tile.
   await expect(page.locator('.tile-group h2')).toHaveText(['Apps', 'Settings']);
-  await expect(page.locator('[data-group="app"] .tile-name')).toHaveText(['Currency exchange', 'Loot filter designer', 'Money making guides', 'My sales', 'Map history']);
+  await expect(page.locator('[data-group="app"] .tile-name')).toHaveText(['Trade market', 'Path of Building', 'Currency exchange', 'Loot filter designer', 'Money making guides', 'My sales', 'Map history']);
   await expect(page.locator('[data-group="settings"] .tile-name')).toHaveText(['Keybinds', 'Overlay appearance', 'General']);
+  // The Trade market and the Path of Building page are works in progress, and the rail says so (only for them).
+  await expect(page.locator('.wip-tag')).toHaveText(['WIP', 'WIP']);
+  await expect(page.locator('[data-feature="tradeMarket"]')).toHaveAttribute('aria-label', 'Trade market, work in progress');
   await expect(page.locator('.tile.unavailable')).toHaveCount(0);
   await expect(page.locator('.tile-blurb')).toHaveCount(0);
   await expect(page.locator('[data-feature="currencyExchange"] .keycap')).toHaveText('F9');
@@ -145,10 +148,11 @@ test('shows the play session from Client.txt and opens the features', async () =
   await expect(page.locator('.char-stats .stat').last().locator('.stat-value')).toHaveText('50m');
   await expect(page.locator('.progress-meta')).toContainText('to level 88');
 
-  // Game art: item pictures on the app tiles, waystones by the maps, the Infiltrator's painting.
-  await expect(page.locator('.tile .tile-art')).toHaveCount(4);
-  await expect(page.locator('[data-group="settings"] .tile-icon svg')).toHaveCount(3);
-  await expect(page.locator('[data-feature="currencyExchange"] .tile-art')).toHaveAttribute('src', art.divine!);
+  // The rail is text only: names, no icons or art (initials wait for the narrow rail).
+  await expect(page.locator('.tile img, .tile svg')).toHaveCount(0);
+  await expect(page.locator('[data-feature="home"] .tile-name')).toHaveText('Dashboard');
+  await expect(page.locator('.tile-short').first()).toBeHidden();
+  // Game art: waystones by the maps, the Infiltrator's painting.
   await expect(page.locator('.maps-table .waystone')).toHaveCount(2);
   await expect(page.locator('.maps-table tr.current .waystone')).toHaveAttribute('src', art['waystone-16']!);
   await expect(page.locator('#zone .waystone')).toHaveCount(1);
@@ -163,15 +167,10 @@ test('shows the play session from Client.txt and opens the features', async () =
   await expect(page.locator('.char-level')).toHaveText('Level 88', { timeout: 10_000 });
   await expect(page.locator('.gain')).toHaveText('+3 this session');
 
-  // Art that doesn't load gives way to the drawn icon.
-  await setArt({ ...art, 'atlas:StrongboxNotable1': 'data:image/png;base64,AAAA' });
-  await expect(page.locator('[data-feature="filterDesigner"] .tile-icon svg')).toBeVisible();
-  await expect(page.locator('[data-feature="filterDesigner"] .tile-art')).toHaveCount(0);
-
   await page.locator('[data-feature="moneyGuides"]').click();
   await expect.poll(() => app.windows().some((w) => w.url().includes('/money-guides/'))).toBe(true);
 
-  // Apps open inside this window: the rail narrows to icons and the app fills the rest.
+  // Apps open inside this window: the rail narrows to initials and the app fills the rest.
   const mainWindow = () =>
     app.evaluate(({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((b) => b.webContents.getURL().includes('/dashboard/'))!;
@@ -182,6 +181,10 @@ test('shows the play session from Client.txt and opens the features', async () =
   await expect(page.locator('body')).toHaveClass(/narrow/);
   await expect(page.locator('#page-name')).toHaveText('Money making guides');
   await expect(page.locator('[data-feature="moneyGuides"]')).toHaveClass(/active/);
+  await expect(page.locator('.tile-short:visible')).toHaveText(['D', 'TM', 'POB', 'CE', 'LFD', 'MMG', 'MS', 'MH', 'K', 'OA', 'G']);
+  await expect(page.locator('.tile-name:visible')).toHaveCount(0);
+  await expect(page.locator('[data-feature="moneyGuides"]')).toHaveAttribute('aria-label', 'Money making guides (Ctrl+O)');
+  await page.screenshot({ path: join(root, 'e2e/screenshots', 'dashboard-narrow.png') });
   const area = await page.locator('#page-area').boundingBox();
   await expect.poll(async () => (await mainWindow()).views[0]).toMatchObject({ x: Math.round(area!.x), y: Math.round(area!.y), visible: true });
   expect((await mainWindow()).windows).toBe(1);
@@ -309,4 +312,59 @@ test('changes hotkeys on the Keybinds page and shows the general settings', asyn
   await expect(page.locator('#settings-view')).toBeHidden();
   await expect(page.locator('#session-card')).toBeVisible();
   await expect.poll(title).toBe('PoE2 Price Checker');
+});
+
+test('shows a banner at the bottom while an update downloads and once it is ready', async () => {
+  const page = await dashboardPage();
+  type Hooks = { __poe2pc: { setUpdate(state: unknown): void; updateRestarts(): number } };
+  const setUpdate = (state: unknown) =>
+    app.evaluate((_e, value) => (globalThis as unknown as Hooks).__poe2pc.setUpdate(value), state);
+  const restarts = () => app.evaluate(() => (globalThis as unknown as Hooks).__poe2pc.updateRestarts());
+  const banner = page.locator('#update-banner');
+
+  // Nothing to say while no update is on its way.
+  await expect(banner).toBeHidden();
+  await setUpdate({ kind: 'current', checkedAt: Date.now() });
+  await expect(banner).toBeHidden();
+
+  // A download shows its progress, with nothing to press.
+  await setUpdate({ kind: 'downloading', version: '9.9.9', percent: 42.7 });
+  await expect(banner).toBeVisible();
+  await expect(banner.locator('.update-title')).toHaveText('Downloading update v9.9.9... 42%');
+  await expect(banner.locator('button')).toHaveCount(0);
+
+  // Ready: it offers the restart, at the bottom of the window.
+  await setUpdate({ kind: 'ready', version: '9.9.9' });
+  await expect(banner).toHaveClass(/ready/);
+  await expect(banner.locator('.update-title')).toHaveText('Update ready: v9.9.9');
+  const box = (await banner.boundingBox())!;
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  expect(Math.round(box.y + box.height)).toBe(viewport.height);
+  expect(Math.round(box.width)).toBe(viewport.width);
+  await page.screenshot({ path: join(root, 'e2e/screenshots', 'dashboard-update.png') });
+
+  // An app's page ends above the banner, so it never covers it.
+  await page.locator('[data-feature="moneyGuides"]').click();
+  await expect(page.locator('body')).toHaveClass(/narrow/);
+  await expect(banner).toBeVisible();
+  const pageBottom = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((b) => b.webContents.getURL().includes('/dashboard/'))!;
+      const views = w.contentView.children as unknown as { getBounds(): Electron.Rectangle; getVisible(): boolean }[];
+      const shown = views.find((v) => v.getVisible());
+      return shown ? shown.getBounds().y + shown.getBounds().height : null;
+    });
+  const top = Math.round((await banner.boundingBox())!.y);
+  await expect.poll(pageBottom).toBeLessThanOrEqual(top);
+
+  // Restart asks the updater to install.
+  await banner.getByRole('button', { name: 'Restart and update' }).click();
+  await expect.poll(restarts).toBe(1);
+
+  // Later hides it for this version, but a newer one shows again.
+  await banner.getByRole('button', { name: 'Later' }).click();
+  await expect(banner).toBeHidden();
+  await expect.poll(pageBottom).toBeGreaterThan(top);
+  await setUpdate({ kind: 'ready', version: '9.9.10' });
+  await expect(banner.locator('.update-title')).toHaveText('Update ready: v9.9.10');
 });

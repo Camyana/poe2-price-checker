@@ -20,7 +20,7 @@ trade listings.
 
 No UI framework: renderers are plain TypeScript and CSS, bundled with esbuild.
 The only runtime dependencies are `electron-updater` and `uiohook-napi` (sends
-Ctrl+C to the game).
+Ctrl+C to the game, and hears the mouse while screen check tags are up).
 
 ## Commands
 
@@ -122,15 +122,18 @@ one shared `RateLimiter` (`core/trade/rate-limiter.ts`), created once in
 | --- | --- | --- | --- | --- |
 | Price check overlay (Ctrl+E) | `price-check-service.ts`, `overlay-window.ts`, `overlay-bounds.ts`, `item-capture.ts`, `check-log.ts` | `item/`, `pricing/`, `trade/` | `renderer/index.html`, `overlay.ts`, `styles.css` | `test/parser`, `query-builder`, `mod-value`, `pseudo`, ... `e2e/overlay.spec.ts`, `unique-picker.spec.ts` |
 | Closest listings when a check matches nothing (Broad mins, then one filter fewer) | `price-check-service.ts` (`check(item, { findClosest: true })`) | `pricing/closest.ts`, `search-provider.ts` (`run`) | `overlay.ts` (warnings, profile radio, Match box) | `test/closest.test.ts`, `e2e/closest.spec.ts` |
+| Base Type line: search the item's own base, or switched off every base of its kind (trade category) | `price-check-service.ts` | `pricing/base-type.ts` (item class to category), `search-provider.ts` (`createDraft`), `query-builder.ts` | `overlay.ts` (`baseTypeLine`) | `test/base-type.test.ts`, `e2e/overlay.spec.ts` |
 | Weigh stats: which lines raise an item's price (overlay button) | `price-check-service.ts` (`weigh`) | `pricing/stat-weights.ts` | `overlay.ts` (`weighing`, `paintWeights`) | `test/stat-weights.test.ts`, `e2e/stat-weights.spec.ts` |
 | Waystones: searched by tier, pack size, rarity and the other totals (map_filters), mods off | `price-check-service.ts` (`summarizeItem`) | `pricing/waystone.ts`, `search-provider.ts` (`createDraft`), `query-builder.ts` | `overlay.ts` (`propertyLine`, `miscLine`) | `test/waystone.test.ts` |
 | A unique's last check, greyed out while it is checked again (or under the error card) | `price-check-service.ts`, `last-prices-file.ts` | `pricing/last-prices.ts` | `overlay.ts` (`staleSection`) | `test/last-prices.test.ts`, `e2e/overlay.spec.ts` |
 | Mod tier checker (F6) | `tier-checker.ts` | `mods/tier-check.ts`, `mods/mod-db.ts`, `mods/mod-data.json` | `renderer/tiers/` | `test/tiers.test.ts`, `e2e/tiers.spec.ts` |
-| Screen check: reveal tiers, reward prices and Island Rumours (Ctrl+Q, F7) | `reveal-overlay.ts`, `windows-ocr.ts` (+ `assets/ocr.ps1`) | `mods/reveal.ts`, `pricing/reward-rows.ts` (rows, exchange prices), `pricing/reward-trade.ts` (gem rows via trade search), `expedition/rumours.ts` (the rumour list and matching) | `renderer/reveal/` | `test/reveal`, `reward-rows`, `reward-trade`, `rumours`, `e2e/reveal.spec.ts`, `rewards.spec.ts`, `rumours.spec.ts` |
+| Screen check: reveal tiers, reward prices and Island Rumours (Ctrl+Q, F7) | `reveal-overlay.ts`, `windows-ocr.ts` (+ `assets/ocr.ps1`), `global-mouse.ts` (wheel over a list) | `mods/reveal.ts`, `pricing/reward-rows.ts` (rows, exchange prices), `pricing/reward-trade.ts` (gem rows via trade search), `expedition/rumours.ts` (the rumour list and matching), `panel-watch.ts` (hides reward prices when the list closes), `scroll-watch.ts` (reads it again when scrolled) | `renderer/reveal/` | `test/reveal`, `reward-rows`, `reward-trade`, `rumours`, `panel-watch`, `scroll-watch`, `e2e/reveal.spec.ts`, `rewards.spec.ts`, `rumours.spec.ts` |
 | Loot filter designer (Ctrl+F) | `filter-designer.ts`, `game-sounds.ts`, `designer-market.ts` | `filter/` (parse, tiers, styles, strictness, build, chase bases, voices) | `renderer/filter-designer/` | `test/filter`, `parent-tiers`, `build-strictness`, `chase-bases`, `currency-tiers`, `unique-search`..., `e2e/filter-designer.spec.ts`, `simple-mode.spec.ts`... |
 | Reload in game (designer button: types `/reloaditemfilter` in chat) | `game-chat.ts` (+ `assets/focus-game.ps1`), `game-keys.ts` | `game-chat.ts`, `game-keys.ts` (chat key, picked filter) | `renderer/filter-designer/` | `test/game-chat.test.ts`, `game-keys.test.ts` |
 | Campaign guide (Ctrl+Shift+G) | `campaign-guide.ts`, `client-log.ts`, `log-tailer.ts` | `guide/campaign.ts` (route), `guide/engine.ts`, `guide/log-parser.ts` | `renderer/guide/` | `test/guide.test.ts`, `e2e/guide.spec.ts` |
 | Money making guides (Ctrl+O) | `money-guides.ts` | `farming/` (`guides.ts` is the content) | `renderer/money-guides/` | `test/farming.test.ts` |
+| Trade market (WIP): the trade site in a `<webview>` signed in with the app's session, search history, saved searches (Check for new listings), pins, a PoB build's equipment screen, Compare a listing with the item it replaces; searches and pins other programs drop in the inbox folder (docs/inbox.md) | `trade-market.ts` (page, store, IPC), `trade-capture.ts` (the view's own API calls over the DevTools protocol, read only), `pob-sources.ts` (poe.ninja, pobb.in, codes, PoB's Builds folder), `inbox-folder.ts` (watches `inbox`, writes each drop's result) | `trade-market/` (`records.ts` history and `?q=` addresses, `describe.ts` search names, `listing-text.ts` listing to game text, `pins.ts`, `inbox.ts` reads a drop), `pob/` (`xml.ts`, `item.ts` PoB item text to game text, `build.ts`, `compare.ts` slots, diff, build totals) | `renderer/trade-market/` (`doll.ts` equipment screen and item tooltips, `compare-view.ts`), `preload/trade-guest.ts` (the Compare and Pin buttons on the site) | `test/trade-market.test.ts`, `test/trade-inbox.test.ts`, `test/pob.test.ts`, `e2e/trade-market.spec.ts` |
+| Path of Building (WIP, `--pob`): the loaded build laid out like PoB, as pictures: side panel of PoB's saved totals, Items (equipment screen, find one like it), Skills (gem panels, which ones Compare shows), Passive tree (PoB's tree on a canvas, the build's passives lit, weapon set ones in their colour, PoB's own icons, the ascendancy in the middle; editable: click to take or drop with PoB's own path and weapon set rules, Undo, what changes in PoB's offence/defence/other numbers; a jewel stash to try jewels in any socket, and a jewel maker for rare, magic, Time-Lost and unique jewels with PoB's data), Compare an item (illustrated steps, paste box, Ctrl+V anywhere, pins), Import build. Shares the build, PoB engine and Compare with the Trade market | `trade-market.ts` (`openPob`, both pages get the same state; tree edits, jewel stash, jewel maker data), `pob-engine/tree-data.ts` (tree.json from PoB's folder or its GitHub, icon sheets packed into one PNG), `src/pob-engine/bridge.lua` (`passives`: edits and hints worked out by PoB's PassiveSpec; `jewelData`, `jewelCheck`) | `pob/stats.ts` (side panel groups), `pob/tree.ts` (tree layout as PoB's PassiveTree.lua, the build's passives, edit helpers; read by `build.ts` `readPassives`), `pob/jewel-maker.ts` (unique variants/versions/groups/alt variants as PoB's Item.lua, PoB's generated uniques too, rolls, item text), `core/pob/jewel-art.ts` (the game's jewel art hotlinked from poe2db, by base and unique), `core/pob/tree-search.ts` (the tree's search: words in name, stats, options, kind, ascendancy; same-reading passives grouped) | `renderer/pob/` (`pob.ts`, `tree-view.ts`, `jewel-maker.ts`, `jewel-art.ts` jewel pictures, drawn gems when the art can't load, `pob.css`; uses `market.css`), `renderer/trade-market/` (`compare-host.ts` Compare panel for either page, `build-wizard.ts`, `ui.ts`) | `test/pob-stats.test.ts`, `test/pob-tree.test.ts`, `test/jewel-maker.test.ts`, `e2e/trade-market.spec.ts` ("the Path of Building page", its passive tree and its edits) |
 | Currency exchange lookup (F9) | `currency-exchange.ts` | `pricing/exchange-lookup.ts` (search, units, converter), `pricing/currency-market.ts` (`catalog`, `history`) | `renderer/currency-exchange/` (`chart.ts` draws the chart) | `test/exchange-lookup.test.ts`, `e2e/currency-exchange.spec.ts` |
 | Dashboard: the main window, feature tiles and play session stats (F10, tray icon click); the apps open as pages in it, and its own Keybinds and General settings pages | `dashboard.ts` (`SettingsHooks`, key capture), `hosted-page.ts`, `session-tracker.ts` (reads `Client.txt` via `log-tailer.ts`) | `dashboard.ts` (tiles, `ViewId`), `keybinds.ts` (rows, key press to accelerator, which keys are allowed), `session/` (log lines, sessions, experience table) | `renderer/dashboard/` | `test/session.test.ts`, `test/keybinds.test.ts`, `e2e/dashboard.spec.ts` |
 | My sales (tray menu) | `sales-tracker.ts` | `sales/` | `renderer/sales/` | `test/sales.test.ts` |
@@ -139,7 +142,7 @@ one shared `RateLimiter` (`core/trade/rate-limiter.ts`), created once in
 | Tray menu, hotkey wiring, sign-in | `index.ts`, `hotkeys.ts`, `poe-account.ts` | `copy-keys.ts` | | `test/copy-keys.test.ts` |
 | Overlays hide when the game is not in front | `overlay-gate.ts`, `foreground-watcher.ts` (+ `assets/foreground.ps1`) | `game-focus.ts` | | `test/game-focus.test.ts`, `e2e/overlay-focus.spec.ts` |
 | Game key bindings (Alt pins tooltips?) | `game-keys.ts` | `game-keys.ts` | | `test/game-keys.test.ts` |
-| Auto-update | `updater.ts` | `update-status.ts` | | `test/update-status.test.ts` |
+| Auto-update, and the dashboard's banner while one downloads or waits to install | `updater.ts`, `dashboard.ts` (`appUpdate`) | `update-status.ts` (`updateBanner`) | `renderer/dashboard/` (`renderUpdate`) | `test/update-status.test.ts`, `e2e/dashboard.spec.ts` |
 | Overlay appearance: theme, font, text size, opacity (tray menu) | `appearance.ts` (`OverlayAppearance` styles the overlays, `AppearanceWindow`) | `appearance.ts` (themes, fonts, CSS variables), `hotkey-menu.ts` (tray Hotkeys list) | `renderer/appearance/` | `test/appearance.test.ts`, `e2e/appearance.spec.ts` |
 
 Main-process paths are under `src/main/`, core paths under `src/core/`.
@@ -168,7 +171,25 @@ that Windows kept behind the game). `priceRewardRows` prices the exchange rows
 at once and marks gem rows pending; `RewardTradePrices.priceGems` then runs
 one trade search per gem (cached 30 minutes), waiting for rate limit room
 so price checks never queue behind it, and `reveal-overlay.ts` redraws the
-tags as each answer comes in.
+tags as each answer comes in. Reward prices hide by themselves once the list
+closes in game (`watchList`): the OCR helper's `sample:` command
+(`assets/ocr.ps1`, a GDI screenshot shrunk to a grid of mean colours, a few
+ms, no OCR) looks at the list's rows up to the tag column, so the tags are
+never in the picture, every 0.4 s, and `watchPanel` (`core/panel-watch.ts`)
+compares each look with the first. When 65% of the cells have changed on two
+looks running, the list is gone; a tooltip or a scroll changes far less
+(`test/panel-watch.test.ts` checks this on real pixels). Looks are skipped
+while another app is in front or one of the app's own windows is over the
+list. e2e runs have no helper: `fakeListScreen` stands in for the screen.
+A scrolled list is read again (`watchScroll`, `reread`): `GlobalMouse`
+(`main/global-mouse.ts`) runs uiohook's mouse hook only while something
+listens, and `ScrollWatch` (`core/scroll-watch.ts`) takes a wheel turn over
+the list (`scrollZone`: the rows, the runes left of them, the scrollbar) or a
+drag of a row or more that starts on it, then waits until it has been still
+for 450 ms. The tags are hidden first so they aren't in the screenshot; a
+re-read only looks for a reward list and shows nothing (no message) when
+there isn't one. A scroll during a re-read reads it once more after. e2e
+scrolls with `scrollWheel`.
 
 Before the reward list, the full read is checked for an Uncharted Waters
 panel (`findRumourPanel` in `core/expedition/rumours.ts`): the lines under
@@ -383,6 +404,9 @@ edit them by hand, re-run the script:
   build, use `isInstalledBuild` in `src/main/voices-dir.ts` (the app sits in
   its resources folder); the voice packs folder comes from `resolveVoicesDir`
   there and is logged at startup ("Voice packs: ...").
+- The main process log is `logs/app.log` in the settings folder too
+  (`app.1.log` before it, 2 MB each; `src/main/logger.ts`), so a run can be
+  read after the fact.
 - When a price check finds nothing, `check-log.json` in the settings folder
   holds the copied item text and every trade request and answer of the last
   40 checks (`src/main/check-log.ts`). Read it before guessing.

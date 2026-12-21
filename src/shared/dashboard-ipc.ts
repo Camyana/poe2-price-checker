@@ -8,6 +8,7 @@ import type { HotkeyId, KeybindRow, KeyPress } from '../core/keybinds';
 import type { ClipQuality, MapRunRecord, MapTotals, ValueUnit, VideoCodec } from '../core/maps';
 import type { MarketRates } from '../core/pricing/currency-market';
 import type { SessionSnapshot } from '../core/session';
+import type { UpdateBanner } from '../core/update-status';
 
 export const DASHBOARD_IPC = {
   /** invoke: the whole dashboard state. */
@@ -60,6 +61,8 @@ export const DASHBOARD_IPC = {
   mapsDeleteVideo: 'dashboard:maps-delete-video',
   /** invoke(runId): ends the map being run now (its video stops and is joined). */
   mapsEnd: 'dashboard:maps-end',
+  /** invoke('restart' | 'later'): restarts into the downloaded update, or closes the update banner for that version. */
+  appUpdate: 'dashboard:app-update',
   /** main -> renderer: fresh state (new log lines, every few seconds while open). */
   update: 'dashboard:update',
 } as const;
@@ -75,9 +78,9 @@ export interface DashboardState {
   /** True while the log's history is still being read. */
   loading: boolean;
   /**
-   * Item art from the trade site by Currency Exchange id ("divine",
-   * "waystone-16"): absolute image URLs. Empty until it has loaded, or when
-   * the trade site can't be reached (the page then draws its own icons).
+   * Waystone art from the trade site by Currency Exchange id
+   * ("waystone-16"): absolute image URLs. Empty until it has loaded, or when
+   * the trade site can't be reached (the maps then show no waystone).
    */
   art: Record<string, string>;
   /** What the window shows: the dashboard ('home'), an app's page, or a settings page. */
@@ -94,6 +97,8 @@ export interface DashboardState {
   settingsPath: string;
   /** The Map history page's state; only filled while that page shows. */
   maps: MapsState | null;
+  /** The strip along the bottom while an app update downloads or waits to install; null hides it. */
+  update: UpdateBanner | null;
 }
 
 /** What the Map history's setup asks. */
@@ -230,6 +235,7 @@ export interface DashboardBridge {
   mapsClipAt(runId: string, pick: ClipPick): Promise<DashboardState>;
   mapsDeleteVideo(runId: string): Promise<DashboardState>;
   mapsEnd(runId: string): Promise<DashboardState>;
+  appUpdate(action: 'restart' | 'later'): Promise<DashboardState>;
   setArea(area: PageArea): void;
   onUpdate(listener: (state: DashboardState) => void): void;
 }

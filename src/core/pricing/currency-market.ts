@@ -111,6 +111,22 @@ export function convert(amount: number, from: string, to: string, market: Market
   return a && b ? (amount / a) * b : undefined;
 }
 
+/** Exchange items that are price units themselves, by the rate keys poe.ninja uses. */
+const UNIT_ITEMS: Readonly<Record<string, string>> = { 'Exalted Orb': 'exalted', 'Divine Orb': 'divine', 'Chaos Orb': 'chaos' };
+
+/**
+ * What one exchange item is worth in `to`. A price unit is worth exactly
+ * its rate: poe.ninja quotes an Exalted Orb's own market price in divines
+ * (0.003344 div), and that times the exalted rate can come out at 0.996 ex,
+ * which would put it under a "1 ex" tier.
+ */
+export function catalogValue(entry: { name: string; value: number }, to: string, market: MarketRates): number | undefined {
+  const unit = UNIT_ITEMS[entry.name];
+  if (unit === to) return 1;
+  const exact = unit ? convert(1, unit, to, market) : undefined;
+  return exact ?? convert(entry.value, market.primary, to, market);
+}
+
 /** Every Currency Exchange category poe.ninja has (overview types). */
 export const NINJA_TYPES = [
   'Currency',

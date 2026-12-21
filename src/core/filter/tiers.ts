@@ -9,6 +9,7 @@ import {
 } from './document';
 import { customRuleName, isCustomRule } from './custom-rules';
 import { tierName, typeName } from './labels';
+import { refuseGemLevelName } from './gem-names';
 
 /**
  * Tier lists: groups of blocks that share an item type. NeverSink-style
@@ -149,8 +150,8 @@ export interface ItemPlacement {
 
 const IGNORED_FOR_PLACEMENT = new Set(['Class', 'BaseType']);
 
-export function placeItem(doc: FilterDocument, name: string): ItemPlacement {
-  const listedIn = blocksListing(doc, name);
+export function placeItem(doc: FilterDocument, name: string, skip?: (block: FilterBlock) => boolean): ItemPlacement {
+  const listedIn = blocksListing(doc, name).filter((b) => !skip?.(b));
   const decorators: FilterBlock[] = [];
   let decided: FilterBlock | undefined;
   for (const block of listedIn) {
@@ -246,6 +247,7 @@ export interface MoveResult {
  * (logbooks) leaves every list, and its class rule is switched off.
  */
 export function moveItem(doc: FilterDocument, name: string, target: FilterBlock): MoveResult {
+  refuseGemLevelName(name);
   if (!canReceive(target, name)) {
     const own = classItem(target);
     throw new Error(`"${tierLabel(target)}" ${own ? `only catches ${own}` : 'matches by class, not by item name'}.`);
@@ -300,6 +302,7 @@ export function removeBaseType(block: FilterBlock, name: string): void {
 }
 
 export function addBaseType(block: FilterBlock, name: string): void {
+  refuseGemLevelName(name);
   widenClass(block, name);
   const line = block.lines.find((l) => l.keyword === 'BaseType' && l.operator !== '!' && l.operator !== '!=');
   if (!line) {

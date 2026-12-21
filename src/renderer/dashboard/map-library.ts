@@ -97,6 +97,7 @@ export class MapLibrary {
   /** Playing the pick: pause here. */
   private previewEnd: number | null = null;
   private clipBtn: HTMLButtonElement | null = null;
+  private readonly fitter: ResizeObserver;
 
   private readonly tiles = el('div', 'lib-tiles');
   private readonly filters = el('div', 'lib-filters');
@@ -151,6 +152,8 @@ export class MapLibrary {
     this.video.playsInline = true;
     this.video.addEventListener('click', () => this.toggle());
     this.video.addEventListener('dblclick', () => this.setFocus(!this.root.classList.contains('focus')));
+    // The focus view fits the page to the window: refit as it, the page's head or the clip bar change size.
+    this.fitter = new ResizeObserver(() => this.fitFocus());
     for (const e of ['play', 'pause', 'ended']) this.video.addEventListener(e, () => this.paintPlaying());
     this.video.addEventListener('pause', () => (this.previewEnd = null));
     this.video.addEventListener('timeupdate', () => {
@@ -506,8 +509,11 @@ export class MapLibrary {
       actions.append(star, end, folder);
     } else actions.append(star, clip, folder, del);
 
+    // In the focus view the lists are hidden: this brings them back (Dec 20 2026, Cam couldn't find the way).
+    const back = makeButton('\u2039 Map list', () => this.setFocus(false), 'btn small lib-back');
+    back.title = 'Shows the map list and highlights again (F or Esc)';
     const top = el('div', 'lib-head-top');
-    top.append(title, actions);
+    top.append(back, title, actions);
     this.head.replaceChildren(top, chips);
   }
 
@@ -792,10 +798,36 @@ export class MapLibrary {
     this.muteBtn.setAttribute('aria-label', quiet ? 'Sound on' : 'Mute');
   }
 
-  /** The focus view: just the player, scrolled to the top so the video and its controls fit the window. */
+  /**
+   * The focus view: just the player, sized so the whole page (its head, the
+   * player's title, timeline, clip bar and controls) fits the window, so the
+   * controls and the way back never end up below the fold.
+   */
   private setFocus(on: boolean): void {
     this.root.classList.toggle('focus', on);
-    if (on) this.root.scrollIntoView({ block: 'start' });
+    const page = this.root.parentElement;
+    const scroller = this.root.closest<HTMLElement>('.main');
+    if (on && page && scroller) {
+      this.fitter.observe(page);
+      this.fitter.observe(scroller);
+      this.fitFocus();
+      scroller.scrollTop = 0;
+    } else {
+      this.fitter.disconnect();
+      this.root.style.removeProperty('--focus-stage');
+    }
+  }
+
+  /** The video's height in the focus view: what the window has left after everything else on the page. */
+  private fitFocus(): void {
+    const page = this.root.parentElement;
+    const scroller = this.root.closest<HTMLElement>('.main');
+    if (!page || !scroller || !this.root.classList.contains('focus')) return;
+    const style = getComputedStyle(scroller);
+    const room = scroller.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    const rest = page.offsetHeight - this.stage.offsetHeight;
+    const height = `${Math.max(200, Math.floor(room - rest - 2))}px`;
+    if (this.root.style.getPropertyValue('--focus-stage') !== height) this.root.style.setProperty('--focus-stage', height);
   }
 
   /** Space plays or pauses, the arrows skip 5 s, F is the focus view, I and O set a clip's ends, Esc leaves either. */

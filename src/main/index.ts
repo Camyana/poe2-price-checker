@@ -9,7 +9,7 @@
  *
  * How the codebase fits together, and how to build and test it: AGENTS.md.
  */
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, shell, Tray, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, shell, Tray, type MenuItemConstructorOptions } from 'electron';
 import { join } from 'node:path';
 import { PoeNinjaMarket } from '../core/pricing/currency-market';
 import { ExchangeHistory } from '../core/pricing/exchange-history';
@@ -17,6 +17,7 @@ import { PriceChecker } from '../core/pricing/price-checker';
 import { LastPrices } from '../core/pricing/last-prices';
 import { UniqueArt } from '../core/pricing/unique-art';
 import type { ExchangeDraft, HistoryRange, QueryDraft } from '../core/pricing/types';
+import type { UpdateState } from '../core/update-status';
 import { RateLimiter } from '../core/trade/rate-limiter';
 import { TradeApi } from '../core/trade/trade-api';
 import { IPC } from '../shared/ipc';
@@ -33,7 +34,7 @@ import { reloadFilterInGame } from './game-chat';
 import type { ReloadInGameResult } from '../shared/filter-designer-ipc';
 import { overlayGate } from './overlay-gate';
 import { HotkeyManager } from './hotkeys';
-import { log } from './logger';
+import { log, startFileLog } from './logger';
 import { MoneyGuides } from './money-guides';
 import { DashboardWindow, type Launchers, type SettingsHooks } from './dashboard';
 import { SessionTracker } from './session-tracker';
@@ -44,6 +45,8 @@ import { MapTracker } from './map-tracker';
 import { featureTiles } from '../core/dashboard';
 import { checkKeybind, KEYBINDS, keybindRows, type HotkeyId } from '../core/keybinds';
 import { CurrencyExchangeWindow } from './currency-exchange';
+import { PobEngine } from './pob-engine/engine';
+import { TradeMarketWindow } from './trade-market';
 import { OverlayWindow } from './overlay-window';
 import { PriceCheckService } from './price-check-service';
 import { isSignedIn, openSignIn, poeFetch, signOut } from './poe-account';
@@ -75,6 +78,8 @@ registerMapMediaScheme();
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  // The log goes to logs/app.log in the settings folder as well as the terminal.
+  startFileLog(join(app.getPath('userData'), 'logs'));
   app.whenReady().then(start).catch((err) => {
     log.error('Startup failed', err);
     app.quit();
@@ -182,6 +187,52 @@ async function start(): Promise<void> {
     () => service.context(),
     e2e ? async (url: string) => void tradeLinks.push(url) : undefined,
   );
+  // The trade site inside the app (work in progress, 2026-12-21), with search
+  // history, saved searches and Path of Building compare. It shares the
+  // overlay's league, trade client and rate limiter. e2e runs note the pages
+  // it would open in the browser and read PoB builds from a test folder.
+  // Path of Building's own calculations for the Trade market's Compare: the
+  // PoB (PoE2) installed on this PC, run without its window in a utility
+  // process. e2e runs use it only when pointed at a PoB checkout and a stock
+  // LuaJIT (POE2PC_POB_DIR, POE2PC_POB_LUA).
+  const pobLua = process.env.POE2PC_POB_LUA;
+  const pob =
+    !e2e || pobLua
+      ? new PobEngine({
+          hostScript: join(__dirname, 'pob-host.js'),
+          // LuaJIT reads bridge.lua itself, and it can't read inside app.asar (electron-builder unpacks dist/pob).
+          appDir: join(__dirname, '../pob').replace('app.asar', 'app.asar.unpacked'),
+          userDir: join(app.getPath('userData'), 'pob-engine'),
+          ...(pobLua
+            ? {
+                lua: {
+                  lib: pobLua,
+                  ...(process.env.POE2PC_POB_CPATH ? { cpath: process.env.POE2PC_POB_CPATH } : {}),
+                  luaPath: '../runtime/lua/?.lua;../runtime/lua/?/init.lua',
+                },
+              }
+            : {}),
+        })
+      : undefined;
+  const tradeMarket = new TradeMarketWindow({
+    context: () => service.context(),
+    checker: () => service.currentChecker(),
+    observe: (bucket, status, headers) => tradeLimiter.observe(bucket, status, headers),
+    ...(e2e ? { openExternal: async (url: string) => void tradeLinks.push(url) } : {}),
+    ...(e2e && process.env.POE2PC_POB_BUILDS ? { buildsFolder: async () => process.env.POE2PC_POB_BUILDS! } : {}),
+    ...(pob ? { pob } : {}),
+    // Searches and pins Claude (or another program) drops in the inbox folder: a quiet Windows notification when the page isn't in front.
+    ...(e2e
+      ? {}
+      : {
+          notify: (title: string, body: string, onClick: () => void) => {
+            if (!Notification.isSupported()) return;
+            const note = new Notification({ title, body, silent: true });
+            note.on('click', onClick);
+            note.show();
+          },
+        }),
+  });
   // Prices the player's own listings through the overlay's checker, so both share one rate limiter.
   const sales = new SalesTracker(store, () => service.currentChecker(), !e2e);
   // Theme, font, text size and opacity for every overlay; open overlays follow each change.
@@ -224,13 +275,18 @@ async function start(): Promise<void> {
   serveMapMedia((kind, runId, item) => mapTracker.mediaFile(kind, runId, item));
   // What the dashboard's tiles open. A tile without a launcher here is greyed out.
   const launchers: Launchers = {
+    tradeMarket: () => tradeMarket.open(),
+    pathOfBuilding: () => tradeMarket.openPob(),
     currencyExchange: () => currencyExchange.open(),
     filterDesigner: () => void designer.open(),
     moneyGuides: () => moneyGuides.open(),
     sales: () => sales.open(),
     appearance: () => appearanceWindow.open(),
   };
-  // What the Keybinds and General pages read and change.
+  const updater = new Updater();
+  /** e2e runs count the restarts the update banner asks for instead of quitting. */
+  let updateRestarts = 0;
+  // What the Keybinds and General pages, and the update banner, read and change.
   const settings: SettingsHooks = {
     keybinds: () =>
       keybindRows(
@@ -266,6 +322,8 @@ async function start(): Promise<void> {
     settingsPath: () => store.path,
     openSettingsFile: () => void shell.openPath(store.path),
     reloadSettings: () => reloadSettings(),
+    updateState: () => updater.state,
+    installUpdate: () => (e2e ? void updateRestarts++ : updater.install()),
   };
   const dashboard: DashboardWindow = new DashboardWindow(
     sessionTracker,
@@ -290,7 +348,7 @@ async function start(): Promise<void> {
     mapTracker,
   );
   // The apps open as pages inside the dashboard's window, not as windows of their own.
-  for (const appPage of [currencyExchange, designer, moneyGuides, sales, appearanceWindow]) appPage.host = dashboard;
+  for (const appPage of [tradeMarket, currencyExchange, designer, moneyGuides, sales, appearanceWindow]) appPage.host = dashboard;
 
   // Overlays stay on top only while PoE2 or this app is in front; with another
   // app focused they hide and come back with the game (overlay-gate.ts). Off in
@@ -468,7 +526,6 @@ async function start(): Promise<void> {
     store.save();
   });
 
-  const updater = new Updater();
   const updateMenuItem = () => {
     const item = updater.menuItem();
     return {
@@ -554,6 +611,8 @@ async function start(): Promise<void> {
       { label: `PoE2 Price Checker v${app.getVersion()}${updater.enabled ? '' : ' (dev copy)'}`, enabled: false },
       { type: 'separator' },
       { label: withKey('Dashboard', keys.dashboard, dashboardKeyOk), click: () => dashboard.open() },
+      { label: 'Trade market (WIP)', click: () => tradeMarket.open() },
+      { label: 'Path of Building (WIP)', click: () => tradeMarket.openPob() },
       { label: withKey('Loot filter designer', keys.filterDesigner, designerKeyOk), click: () => void designer.open() },
       { label: withKey('Money making guides', keys.moneyGuides, moneyKeyOk), click: () => moneyGuides.open() },
       { label: withKey('Currency exchange', keys.currencyExchange, currencyKeyOk), click: () => currencyExchange.open() },
@@ -592,6 +651,9 @@ async function start(): Promise<void> {
                 { label: 'Campaign guide', click: () => guide.openDevTools() },
                 { label: 'Money making guides', click: () => moneyGuides.openDevTools() },
                 { label: 'Currency exchange', click: () => currencyExchange.openDevTools() },
+                { label: 'Trade market', click: () => tradeMarket.openDevTools() },
+                { label: 'Trade market (trade site)', click: () => tradeMarket.openGuestDevTools() },
+                { label: 'Path of Building', click: () => tradeMarket.openPobDevTools() },
                 { label: 'My sales', click: () => sales.openDevTools() },
               ],
             },
@@ -619,7 +681,10 @@ async function start(): Promise<void> {
   // The guide shows itself in the zones it covers. In e2e runs only the guide
   // spec (which sets POE2PC_CLIENT_LOG) wants it on screen.
   if (!e2e || process.env.POE2PC_CLIENT_LOG) guide.startAutoShow();
-  updater.onChange = () => rebuildTrayMenu();
+  updater.onChange = () => {
+    rebuildTrayMenu();
+    dashboard.refresh();
+  };
   updater.start();
   rebuildTrayMenu();
   log.info(`Ready. Press ${store.get().hotkeys.priceCheck} over an item. Settings: ${store.path}`);
@@ -633,6 +698,8 @@ async function start(): Promise<void> {
   if (process.argv.includes('--filter-designer')) designer.open();
   if (process.argv.includes('--money-guides')) moneyGuides.open();
   if (process.argv.includes('--currency-exchange')) currencyExchange.open();
+  if (process.argv.includes('--trade-market')) tradeMarket.open();
+  if (process.argv.includes('--pob')) tradeMarket.openPob();
   if (process.argv.includes('--sales')) sales.open();
 
   if (e2e) {
@@ -654,8 +721,14 @@ async function start(): Promise<void> {
       },
       /** Opens the currency exchange window, with an item shown if named. */
       openCurrencyExchange: (name?: string) => void currencyExchange.open(name),
-      /** Trade pages the currency exchange window opened, in order. */
+      /** Trade pages the currency exchange window (and the Trade market) opened in the browser, in order. */
       tradeLinks: () => [...tradeLinks],
+      /** Opens the Trade market, on a trade page if given. */
+      openTradeMarket: (url?: string) => void tradeMarket.open(url),
+      /** Opens the Path of Building page, on a tab if given. */
+      openPob: (tab?: 'items' | 'skills' | 'compare' | 'import') => void tradeMarket.openPob(tab),
+      /** The Trade market's history, saved searches and the trade view's address. */
+      tradeMarket: () => tradeMarket.snapshot,
       openSales: () => sales.open(),
       openAppearance: () => appearanceWindow.open(),
       /** The style sheet every overlay has now (theme, font, text size, opacity). */
@@ -673,6 +746,19 @@ async function start(): Promise<void> {
       rumourLines: (lines: OcrLine[]) => reveal!.showRumours(lines),
       revealBusy: (cursor?: { x: number; y: number }) => reveal!.showBusy(undefined, cursor),
       revealState: () => reveal!.state,
+      /**
+       * Stands in for the screen while reward prices watch their list: every
+       * look sees this one colour, until it's called again.
+       */
+      /** A mouse wheel turn at a screen point, as the mouse hook would hear it (physical pixels). */
+      scrollWheel: (x: number, y: number) => reveal!.mouse.emit('wheel', x, y),
+      fakeListScreen: (rgb: [number, number, number]) => {
+        reveal!.sampleScreen = async (_rect, { cols, rows }) => {
+          const cells = new Uint8Array(cols * rows * 3);
+          for (let i = 0; i < cols * rows; i++) cells.set(rgb, i * 3);
+          return { cols, rows, rgb: cells };
+        };
+      },
       guide,
       /** Pretends this window is in front, to test the overlays stepping aside. */
       setForeground: (fg: ForegroundWindow) => {
@@ -682,10 +768,18 @@ async function start(): Promise<void> {
       /** Lines "read off the screen" for the Map history's drop matcher (judged at once). */
       mapLines: (lines: string[]) => mapTracker.feed(lines),
       mapsState: () => mapTracker.state(),
+      /** Pretends the updater got this far (e2e runs never check for updates). */
+      setUpdate: (state: UpdateState) => {
+        updater.state = state;
+        updater.onChange();
+      },
+      /** How many times the update banner's Restart was pressed. */
+      updateRestarts: () => updateRestarts,
     };
   }
 
   app.on('will-quit', () => {
+    pob?.stop();
     appearanceWindow.flush();
     hotkeys.clearAll();
     foreground.stop();

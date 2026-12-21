@@ -21,6 +21,7 @@ import { isWaystone, modifierCount, WAYSTONE_CATEGORY, WAYSTONE_MOD_WHY, wayston
 import { usefulItemLevel } from './item-level';
 import { isTrialItem, trialAreaLevels } from './trials';
 import { socketFilter } from './sockets';
+import { baseTypeFilter } from './base-type';
 import type {
   Listing,
   PriceProvider,
@@ -75,6 +76,10 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
       const bases = await ctx.data.baseTypes();
       draft.type = bases.resolve(item.baseType) ?? item.baseType;
     }
+    // Non-unique gear: the base as a line the player can switch off, to
+    // compare with every base of the kind (2026-12-20, base-type.ts).
+    const base = draft.type && !waystone ? baseTypeFilter(item) : undefined;
+    if (base) draft.base = base;
     if (isUnique && item.identified && item.name) draft.name = item.name;
     if (isUnique && !item.identified) await addUniqueChoices(draft, item.baseType, ctx);
     // Normal and magic items are compared with their own rarity; rares with any non-unique.

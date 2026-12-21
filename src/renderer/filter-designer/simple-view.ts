@@ -26,32 +26,40 @@ import {
   CLASSES,
   currentBuild,
   currentStrictness,
+  currentGemLook,
   DEFAULT_TIER_PRICES,
+  filterShownBy,
   exaltedPer,
   GEAR_KINDS,
+  gemLooks,
   hasStrictness,
   hasUniqueTiers,
   isBuildRule,
   isCurrencyLike,
   isHiddenTier,
   isUniqueTierRise,
+  itemShownBy,
+  levelledGem,
   mainValueList,
   listedItems,
-  moveToTier,
   moveUniqueBase,
   OFFHANDS,
+  overriddenItems,
+  overrideFor,
   PARENT_TIERS,
   parentTierOf,
-  placeItem,
   placeUnlistedUniques,
   planUniqueTiers,
   PRICE_UNITS,
   readBuild,
   readChase,
   readStyle,
+  removeOverride,
   ruleState,
   searchCatalog,
   searchUniques,
+  setGemLook,
+  setOverride,
   STRICTNESS_LEVELS,
   tierForValue,
   tierLabel,
@@ -74,6 +82,8 @@ import {
   type FilterDocument,
   type FilterStyle,
   type GearKind,
+  type GemLook,
+  type LevelledGem,
   type ParentTier,
   type ParentTierGroup,
   typeName,
@@ -955,21 +965,46 @@ function itemsPage(host: SimpleHost, doc: FilterDocument): HTMLElement {
   return h('div', { class: 's-items' }, left, right);
 }
 
+function resultRow(host: SimpleHost, doc: FilterDocument, name: string): HTMLElement {
+  const block = itemShownBy(doc, name);
+  return h(
+    'button',
+    { class: `s-result${ui.item === name ? ' active' : ''}`, 'data-item': name, onclick: () => showItem(name, host) },
+    host.itemIcon(name),
+    h('span', { class: 's-result-name' }, name),
+    block ? itemLabel(readStyle(block), parentLetter(block) ?? '•', block.visibility, 0.3) : h('span', { class: 's-result-none' }, '—'),
+  );
+}
+
+/** "Your overrides": every item given its own look here, with a reset each. */
+function overrideRows(host: SimpleHost, doc: FilterDocument): HTMLElement[] {
+  const mine = overriddenItems(doc);
+  if (!mine.length) return [];
+  return [
+    h('div', { class: 's-results-head s-overrides-head', id: 's-overrides' }, 'Your overrides'),
+    ...mine.map((name) =>
+      h(
+        'div',
+        { class: 's-override-row', 'data-override': name },
+        resultRow(host, doc, name),
+        h('button', { class: 'btn ghost icon s-override-reset', title: `Reset ${name} to the filter's look`, onclick: () => resetOverride(host, name) }, icon('close', 14)),
+      ),
+    ),
+    h('div', { class: 's-results-head' }, 'Common items'),
+  ];
+}
+
+function resetOverride(host: SimpleHost, name: string): void {
+  host.edit((d) => removeOverride(d, name));
+  host.status(`${name} is back to the filter's look.`);
+}
+
 function resultRows(host: SimpleHost, doc: FilterDocument): HTMLElement[] {
   const q = ui.query.trim();
   const names = q
     ? searchCatalog(host.catalog(), q, 30).map((i) => i.name)
     : suggestions(host, doc);
-  const rows: HTMLElement[] = names.map((name) => {
-    const block = placeItem(doc, name).block;
-    return h(
-      'button',
-      { class: `s-result${ui.item === name ? ' active' : ''}`, 'data-item': name, onclick: () => showItem(name, host) },
-      host.itemIcon(name),
-      h('span', { class: 's-result-name' }, name),
-      block ? itemLabel(readStyle(block), parentLetter(block) ?? '•', block.visibility, 0.3) : h('span', { class: 's-result-none' }, '—'),
-    );
-  });
+  const rows: HTMLElement[] = [...(q ? [] : overrideRows(host, doc)), ...names.map((name) => resultRow(host, doc, name))];
   if (q) {
     const data = host.uniques();
     const uniques = data ? searchUniques(data.bases, q, 30) : [];
@@ -1047,17 +1082,23 @@ function lookOptions(doc: FilterDocument, listKey: string, name: string): LookOp
 }
 
 function itemDetail(host: SimpleHost, doc: FilterDocument, name: string): HTMLElement {
-  const placement = placeItem(doc, name);
-  const shown = placement.block;
+  const gem = levelledGem(name);
+  if (gem) return gemDetail(host, doc, gem);
+  const over = overrideFor(doc, name);
+  // The filter's own look for it, overrides left out: the tiers to pick from come from there.
+  const shown = filterShownBy(doc, name);
   // Shown by its own class rule (logbooks): offer the tiers of the list it would be priced in.
   const byOwnClass = !!shown && classItem(shown) === name;
   const listKey = shown && !byOwnClass ? categoryKey(shown) : (host.guessList(name) ?? (shown && categoryKey(shown)));
   const options = listKey ? lookOptions(doc, listKey, name) : [];
   const listed = new Set(blocksListing(doc, name));
-  // The tier it sits in: a letter tier naming it (even one the loot level switched off), else its rule.
-  const current = options.find((o) => !o.hide && listed.has(o.block)) ?? options.find((o) => o.block === shown) ?? options.find((o) => o.hide && listed.has(o.block));
-  const style = shown ? readStyle(shown) : {};
-  const vis = !shown ? 'Show' : shown.enabled ? shown.visibility : 'Off';
+  // The filter's tier for it: a letter tier naming it (even one the loot level switched off), else its rule.
+  const natural = options.find((o) => !o.hide && listed.has(o.block)) ?? options.find((o) => o.block === shown) ?? options.find((o) => o.hide && listed.has(o.block));
+  // With an override, the look it copies: by its tier letter, else by style.
+  const current = over ? overriddenOption(options, over) : natural;
+  const decider = over ?? shown;
+  const style = decider ? readStyle(decider) : {};
+  const vis = !decider ? 'Show' : decider.enabled ? decider.visibility : 'Off';
   const category = host.catalog().find((i) => i.name === name)?.category ?? (listKey ? categoryLabel(listKey) : '');
 
   const head = h(
@@ -1078,17 +1119,18 @@ function itemDetail(host: SimpleHost, doc: FilterDocument, name: string): HTMLEl
         role: 'radio',
         'aria-checked': active ? 'true' : 'false',
         'data-look': o.key,
-        title: o.hide ? 'Hidden' : o.visible ? tierLabel(o.block) : 'Hidden at this loot level',
+        title: o.hide ? 'Hidden' : o === natural && !o.visible ? 'The filter\'s tier for it, hidden at this loot level' : tierLabel(o.block),
         onclick: () => {
           if (active) return;
-          host.edit((d) => moveToTier(d, name, blocks(d).find((b) => b.id === o.block.id)!));
-          host.status(o.hide ? `${name} is hidden.` : `${name} now looks like ${o.label}.`);
+          // The filter's own tier takes the override away; any other look becomes the override.
+          host.edit((d) => (o === natural ? removeOverride(d, name) : setOverride(d, name, { block: blocks(d).find((b) => b.id === o.block.id)!, hide: o.hide })));
+          host.status(o === natural ? `${name} is back to the filter's look (${o.label}).` : o.hide ? `${name} is hidden.` : `${name} now looks like ${o.label}.`);
         },
       },
       o.hide
         ? h('span', { class: 's-look-ground hide' }, icon('eyeOff', 22))
-        : h('span', { class: 's-look-ground' }, itemLabel(readStyle(o.block), name, o.visible ? 'Show' : 'Hide', 0.34)),
-      h('span', { class: 's-look-name' }, o.letter ? h('span', { class: 'tier-letter' }, o.label) : o.label, !o.hide && !o.visible ? icon('eyeOff', 14) : null),
+        : h('span', { class: 's-look-ground' }, itemLabel(readStyle(o.block), name, o === natural && !o.visible ? 'Hide' : 'Show', 0.34)),
+      h('span', { class: 's-look-name' }, o.letter ? h('span', { class: 'tier-letter' }, o.label) : o.label, o === natural && !o.hide && !o.visible ? icon('eyeOff', 14) : null),
       active ? h('span', { class: 's-check' }, icon('check', 14)) : null,
     );
     looks.append(tile);
@@ -1099,6 +1141,7 @@ function itemDetail(host: SimpleHost, doc: FilterDocument, name: string): HTMLEl
     ground(style, name, vis, 0.62, true),
     options.length ? h('div', { class: 's-sub' }, 'Look') : null,
     options.length ? looks : note('This item has no tiers to pick from.'),
+    options.length ? overrideNote(host, name, over, natural?.label) : null,
   ];
 
   const clip = host.tts.available() ? host.tts.item(name) : undefined;
@@ -1115,6 +1158,83 @@ function itemDetail(host: SimpleHost, doc: FilterDocument, name: string): HTMLEl
     );
   }
   return h('section', { class: 's-detail s-card', id: 's-detail', 'data-item': name }, ...parts);
+}
+
+/**
+ * An uncut gem level ("Uncut Skill Gem (Level 18)"): a filter tiers uncut gems
+ * by gem level, so a look picked here goes into a rule for that level alone.
+ */
+function gemDetail(host: SimpleHost, doc: FilterDocument, gem: LevelledGem): HTMLElement {
+  const name = gem.name;
+  const looks = gemLooks(doc, gem);
+  const current = currentGemLook(doc, gem, looks);
+  const shown = itemShownBy(doc, name);
+  const over = overrideFor(doc, name);
+  const natural = filterShownBy(doc, name);
+  const naturalLabel = natural ? (natural.visibility === 'Hide' ? 'Hide' : looks.find((l) => !l.hide && JSON.stringify(readStyle(l.block)) === JSON.stringify(readStyle(natural)))?.label ?? tierLabel(natural)) : undefined;
+  const head = h(
+    'div',
+    { class: 's-detail-head' },
+    host.itemIcon(name),
+    h('div', {}, h('h2', { id: 's-item-name' }, name), h('div', { class: 's-kicker' }, host.catalog().find((i) => i.name === name)?.category ?? 'Uncut gems')),
+    h('button', { class: 'btn ghost icon', title: 'Close', onclick: () => { ui.item = undefined; host.rerender(); } }, icon('close', 18)),
+  );
+  const looksRow = h('div', { class: 's-looks', id: 's-looks', role: 'radiogroup', 'aria-label': 'Look' });
+  for (const look of looks) looksRow.append(gemLookTile(host, gem, look, look === current));
+  return h(
+    'section',
+    { class: 's-detail s-card', id: 's-detail', 'data-item': name },
+    head,
+    ground(shown ? readStyle(shown) : {}, name, shown?.visibility ?? 'Show', 0.62, true),
+    looks.length ? h('div', { class: 's-sub' }, 'Look') : null,
+    looks.length ? looksRow : note('This item has no tiers to pick from.'),
+    looks.length ? h('div', { class: 's-note', id: 's-gem-note' }, `Only level ${gem.level} changes.`) : null,
+    looks.length ? overrideNote(host, name, over, naturalLabel) : null,
+  );
+}
+
+/** The look option an override copies: its tier letter's, Hide, else the one styled the same. */
+function overriddenOption(options: LookOption[], over: FilterBlock): LookOption | undefined {
+  if (over.visibility === 'Hide') return options.find((o) => o.hide);
+  const letter = parentTierOf(over);
+  if (letter) return options.find((o) => o.letter === letter);
+  const key = JSON.stringify(readStyle(over));
+  return options.find((o) => !o.hide && JSON.stringify(readStyle(o.block)) === key);
+}
+
+/** Under the looks: whether the item has an override, and a way back to the filter's look. */
+function overrideNote(host: SimpleHost, name: string, over: FilterBlock | undefined, natural: string | undefined): HTMLElement {
+  if (!over) return h('div', { class: 's-note s-override-note', id: 's-override-note' }, 'A look you pick here wins over every other rule in the filter.');
+  return h(
+    'div',
+    { class: 's-note s-override-note on', id: 's-override-note' },
+    h('span', {}, `Your override: it wins over every other rule. The filter alone would give it ${natural ?? 'no look of its own'}.`),
+    h('button', { class: 'btn ghost', id: 's-override-reset', onclick: () => resetOverride(host, name) }, 'Reset'),
+  );
+}
+
+function gemLookTile(host: SimpleHost, gem: LevelledGem, look: GemLook, active: boolean): HTMLElement {
+  const id = look.block.id;
+  return h(
+    'button',
+    {
+      class: `s-look${active ? ' active' : ''}${look.hide ? ' hide' : ''}${look.letter ? ` tier-${look.letter.toLowerCase()}` : ''}`,
+      role: 'radio',
+      'aria-checked': active ? 'true' : 'false',
+      'data-look': look.hide ? 'hide' : look.letter?.toLowerCase() ?? `rule-${look.block.tier ?? id}`,
+      title: look.hide ? 'Hidden' : tierLabel(look.block),
+      onclick: () => {
+        if (active) return;
+        host.edit((d) => setGemLook(d, gem, { block: blocks(d).find((b) => b.id === id)!, hide: look.hide }));
+        host.status(look.hide ? `${gem.name} is hidden.` : `${gem.name} now looks like ${look.label}.`);
+      },
+    },
+    look.hide
+      ? h('span', { class: 's-look-ground hide' }, icon('eyeOff', 22))
+      : h('span', { class: 's-look-ground' }, itemLabel(readStyle(look.block), gem.name, 'Show', 0.34)),
+    h('span', { class: 's-look-name' }, look.letter ? h('span', { class: 'tier-letter' }, look.label) : look.label),
+    active ? h('span', { class: 's-check' }, icon('check', 14)) : null,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1406,7 +1526,7 @@ function pricesPage(host: SimpleHost, doc: FilterDocument): HTMLElement {
   const top = [...p.data.items].sort((a, b) => b.exalted - a.exalted).slice(0, 12);
   const list = h('div', { class: 's-price-list', id: 's-price-list' });
   for (const item of top) {
-    const block = placeItem(doc, item.name).block;
+    const block = itemShownBy(doc, item.name);
     const div = divinesText(item.exalted, p.data.exaltedPerDivine);
     list.append(
       h(

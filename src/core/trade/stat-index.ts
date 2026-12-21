@@ -146,6 +146,11 @@ export class StatIndex {
     return this.byTemplate.size;
   }
 
+  /** A stat id's wording on the trade site ("+# to maximum Life"), for showing a search's filters. */
+  text(id: string): string | undefined {
+    return this.byId.get(id)?.text;
+  }
+
   /**
    * Finds a stat of a given type by any of several wordings, e.g. a pseudo
    * stat ("+#% total Elemental Resistance"). Returns the first that exists.

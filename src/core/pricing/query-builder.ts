@@ -12,7 +12,9 @@ import { MODIFIER_COUNT_STAT } from './waystone';
 export function buildSearchQuery(draft: SearchDraft): SearchQuery {
   const query: SearchQuery['query'] = { status: { option: draft.status } };
   if (draft.name) query.name = draft.name;
-  if (draft.type) query.type = draft.type;
+  // The Base Type line off: every base of the kind, by its category instead.
+  const anyBase = !!draft.base && !draft.base.enabled;
+  if (draft.type && !anyBase) query.type = draft.type;
 
   // A filter whose words the site lists under several ids (StatFilterDraft.anyOf)
   // asks for any of them: one count group of its own, Min 1.
@@ -70,7 +72,8 @@ export function buildSearchQuery(draft: SearchDraft): SearchQuery {
     addRange(p.group === 'map' ? mapFilters : equipmentFilters, p.id, { enabled: p.enabled, value: { min: p.min, max: p.max } });
   }
 
-  if (draft.category) typeFilters.category = { option: draft.category };
+  const category = draft.category ?? (anyBase ? draft.base!.category : undefined);
+  if (category) typeFilters.category = { option: category };
   if (draft.rarity) typeFilters.rarity = { option: draft.rarity };
   addRange(typeFilters, 'ilvl', draft.misc.itemLevel);
   addRange(typeFilters, 'quality', draft.misc.quality);

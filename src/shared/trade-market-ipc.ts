@@ -1,0 +1,571 @@
+/**
+ * IPC contract of the Trade market page: channel names and payload types shared by
+ * src/main/trade-market.ts, src/preload/trade-market.ts and src/renderer/trade-market/market.ts.
+ * A new call touches all four files ("Add an IPC call" in AGENTS.md).
+ *
+ * The trade site itself runs in a <webview> on the page; its own guest
+ * preload (src/preload/trade-guest.ts) only adds a Compare button to each
+ * listing and tells the page which one was pressed (COMPARE_MESSAGE).
+ */
+import type { BuildChange, ItemDiff } from '../core/pob/compare';
+import type { StatGroup } from '../core/pob/stats';
+import type { JewelData } from '../core/pob/jewel-maker';
+import type { PobPassives, TreeLayout, TreePoints } from '../core/pob/tree';
+import type { SavedCheck, TradeKind } from '../core/trade-market/records';
+
+export const TM_IPC = {
+  /** invoke: the whole page state (TradeMarketState). */
+  load: 'trade-market:load',
+  /** main -> renderer: the state changed (TradeMarketState). */
+  update: 'trade-market:update',
+  /** main -> renderer: load this address in the trade view (a search opened from elsewhere in the app). */
+  navigate: 'trade-market:navigate',
+  /** invoke(key, league): the address that runs a history search again. */
+  openRecord: 'trade-market:open-record',
+  /** invoke(key, league): takes a search off the history. */
+  forget: 'trade-market:forget',
+  /** invoke: empties the history. */
+  clearHistory: 'trade-market:clear-history',
+  /** invoke(name?): saves the search on show. */
+  save: 'trade-market:save',
+  /** invoke(id): the address that runs a saved search, in the league on show. */
+  openSaved: 'trade-market:open-saved',
+  /** invoke(id, name): renames a saved search. */
+  rename: 'trade-market:rename',
+  /** invoke(id): deletes a saved search. */
+  remove: 'trade-market:remove',
+  /** invoke(id): runs a saved search in the background: listings, cheapest, new since last time. */
+  check: 'trade-market:check',
+  /** send(url): opens an address in the browser (the trade site, poe.ninja, pobb.in and Path of Building's page only). */
+  openExternal: 'trade-market:open-external',
+  /** invoke: the builds in Path of Building's folder (LocalBuild[]). */
+  localBuilds: 'trade-market:local-builds',
+  /** invoke(source): loads a build (BuildSource) and shows it. */
+  loadBuild: 'trade-market:load-build',
+  /** invoke: forgets the build. */
+  clearBuild: 'trade-market:clear-build',
+  /** invoke(slot, strictness): the address of a search for items like the one in a build slot. */
+  similar: 'trade-market:similar',
+  /** invoke(input): compares an item with the build (CompareInput). */
+  compare: 'trade-market:compare',
+  /** invoke(slot): compares the last item against another slot. */
+  compareSlot: 'trade-market:compare-slot',
+  /** invoke(ids): the skills Compare shows sheet DPS for (SkillOption ids); answers the compare on show again (CompareResult). */
+  pickSkills: 'trade-market:pick-skills',
+  /** invoke: looks for Path of Building again and starts it (after installing or updating it). */
+  retryPob: 'trade-market:retry-pob',
+  /** main -> renderer: the compare on show got Path of Building's numbers (CompareView). */
+  compareUpdate: 'trade-market:compare-update',
+  /** invoke(PinInput): pins a listing or the item in Compare (PinResult). */
+  pin: 'trade-market:pin',
+  /** invoke(id): takes a pin off. */
+  unpin: 'trade-market:unpin',
+  /** invoke(id): the address that finds a pinned listing on the trade site (its search, narrowed to the seller). */
+  openPin: 'trade-market:open-pin',
+  /** invoke: everything pinned has been looked at (no more "new" marks). */
+  seenPins: 'trade-market:seen-pins',
+  /** send(text): copies a pin's whisper. */
+  copy: 'trade-market:copy',
+  /** main -> renderer: something came in through the inbox (InboxNews). */
+  inbox: 'trade-market:inbox',
+  /** send(url): shows a trade site address in the Trade market (from the Path of Building page); '' just opens it. */
+  openMarket: 'trade-market:open-market',
+  /** send(tab?): opens the Path of Building page (on a tab: PobTab). */
+  openPob: 'trade-market:open-pob',
+  /** main -> renderer: the Path of Building page should show this tab (PobTab). */
+  pobTab: 'trade-market:pob-tab',
+  /** invoke(version): the passive tree of that TreeData version, with its icons when PoB is on this PC (TreeResult). */
+  tree: 'trade-market:tree',
+  /** The Path of Building page's passive tree: take or drop a passive, undo, put a jewel in a socket (TreeEditInput). */
+  treeEdit: 'trade-market:tree-edit',
+  /** main -> page: the tree's edits worked out (Path of Building's numbers arrive a moment after the edit). */
+  treeUpdate: 'trade-market:tree-update',
+  /** Keep a jewel in the jewel stash (StashInput). */
+  stashJewel: 'trade-market:stash-jewel',
+  /** Take a jewel out of the stash. */
+  unstashJewel: 'trade-market:unstash-jewel',
+  /** invoke: what the jewel maker offers, from Path of Building (JewelDataResult). */
+  jewelData: 'trade-market:jewel-data',
+  /** invoke(text): a made jewel as Path of Building reads it, and its card (JewelCheckResult). */
+  jewelCheck: 'trade-market:jewel-check',
+} as const;
+
+/** What the trade site's listings send the page (ipcRenderer.sendToHost) when Compare is pressed: the listing's id. */
+export const COMPARE_MESSAGE = 'poe2pc:compare';
+/** ... and when Pin is pressed: the listing's id. */
+export const PIN_MESSAGE = 'poe2pc:pin';
+
+export interface TradeRecordView {
+  key: string;
+  kind: TradeKind;
+  league: string;
+  title: string;
+  details: string[];
+  total?: number;
+  at: number;
+  runs: number;
+  /** A saved search is the same search (its id). */
+  savedId?: string;
+  /** Who sent it, when it came in through the inbox ("Claude"), and what they said about it. */
+  from?: string;
+  note?: string;
+  /** Sent in and not opened yet. */
+  unseen?: boolean;
+}
+
+/** A pinned listing or item. */
+export interface PinView {
+  id: string;
+  card: ItemCard;
+  name?: string;
+  base: string;
+  /** "12 exalted". */
+  price?: string;
+  /** The seller's account and last character. */
+  seller?: string;
+  character?: string;
+  /** Whisper text, for a listing traded in person. */
+  whisper?: string;
+  /** Instant buyout (Travel to Hideout). */
+  instant?: boolean;
+  /** When the listing went up (ISO). */
+  listedAt?: string;
+  league?: string;
+  pinnedAt: number;
+  /** It's a trade listing (Open finds it by its seller). */
+  listing: boolean;
+  /** Open has something to search for. */
+  canOpen: boolean;
+  from?: string;
+  note?: string;
+  unseen?: boolean;
+}
+
+/** What to pin: a listing in the trade view (its id), or the item on show in Compare. */
+export type PinInput = { source: 'listing'; id: string } | { source: 'compared' };
+
+export type PinResult = { ok: true; state: TradeMarketState; pinned: string } | { ok: false; message: string };
+
+/** What came in through the inbox, for a toast. */
+export interface InboxNews {
+  from: string;
+  searches: number;
+  pins: number;
+}
+
+export interface SavedSearchView {
+  id: string;
+  name: string;
+  kind: TradeKind;
+  league: string;
+  title: string;
+  details: string[];
+  savedAt: number;
+  check?: Omit<SavedCheck, 'seen'>;
+  /** A check is running. */
+  checking?: boolean;
+  /** The last check failed, and why. */
+  error?: string;
+}
+
+/** The search on show in the trade view, once the site ran it. */
+export interface CurrentSearch {
+  key: string;
+  kind: TradeKind;
+  league: string;
+  title: string;
+  details: string[];
+  total?: number;
+  /** It is saved, under this id. */
+  savedId?: string;
+}
+
+export interface TradeMarketState {
+  /**
+   * Counts up each time main reads the state. An update and a call's answer can reach a page out of order (they
+   * travel apart), so a page keeps the newest and drops one older than what it shows.
+   */
+  stamp: number;
+  /** The trade site's address ("https://www.pathofexile.com"). */
+  baseUrl: string;
+  realm: string;
+  /** The app's trade league (the trade view opens in it). */
+  league: string;
+  /** The trade view's first page. */
+  homeUrl: string;
+  history: TradeRecordView[];
+  saved: SavedSearchView[];
+  pins: PinView[];
+  current?: CurrentSearch;
+  build: BuildState;
+  /** Jewels kept to try in the passive tree's sockets, newest first. */
+  jewels: StashJewelView[];
+  /** Why the trade league couldn't be found, when it couldn't. */
+  warning?: string;
+}
+
+/** A build in Path of Building's own folder. */
+export interface LocalBuild {
+  /** Its path, as the app found it (sent back to load it). */
+  file: string;
+  /** The file name without .xml, with its sub folder ("Mercenary/Duskwalker"). */
+  name: string;
+  modified: number;
+}
+
+/** Where a build comes from: a file in PoB's folder, or pasted text (a link, a code or XML). */
+export type BuildSource = { kind: 'file'; file: string } | { kind: 'text'; text: string };
+
+/** An item drawn on the page: a build's, or one to compare. */
+export interface ItemCard {
+  rarity: string;
+  name?: string;
+  base: string;
+  itemClass?: string;
+  /** Item art URL (poe.ninja and trade listings have it). */
+  icon?: string;
+  /** "Energy Shield: 178", "Quality: +20%". */
+  properties: string[];
+  requirements?: string;
+  itemLevel?: number;
+  mods: { text: string; source: string }[];
+  flags: string[];
+}
+
+export interface BuildSlotView {
+  slot: string;
+  /** "Main hand", "Ring 1", "Jewel 3". */
+  label: string;
+  group: 'gear' | 'weapon' | 'swap' | 'flask' | 'charm' | 'jewel';
+  item: ItemCard;
+}
+
+export interface BuildView {
+  /** Where it came from, for the header: "poe.ninja: Trapwright", "PoB: Mercenary.xml". */
+  label: string;
+  /** "Infiltrator (Shadow), level 96, Gas Arrow". */
+  summary: string;
+  className: string;
+  ascendancy?: string;
+  level: number;
+  /** The weapon set in use (1 or 2): its slots draw in the hands, the other set as the swap. */
+  weaponSet: 1 | 2;
+  slots: BuildSlotView[];
+  /** A few of PoB's totals for the header: life, ES, resistances. */
+  stats: { label: string; value: string }[];
+  /** The build's numbers in groups, as PoB's side panel lists them (the Path of Building page). */
+  sheet: StatGroup[];
+  /** What it was loaded from, to load it again (a poe.ninja character changes as it's played). */
+  source?: BuildSource;
+  /** The passives taken on its tree (the Path of Building page's Passive tree tab). */
+  passives?: PobPassives;
+}
+
+export interface BuildState {
+  view?: BuildView;
+  loading?: boolean;
+  error?: string;
+  /** Path of Building's own calculations: found, starting, ready. */
+  engine: PobEngineView;
+  /** The build's skills, once Path of Building read the build. */
+  skills?: SkillOption[];
+  /** The skills Compare shows sheet DPS for (SkillOption ids). */
+  picked: string[];
+}
+
+/** Whether the app can run the Path of Building (PoE2) installed on this PC. */
+export interface PobEngineView {
+  /** missing: not installed; idle: found, not started yet; starting: loading its data or the build. */
+  state: 'missing' | 'idle' | 'starting' | 'ready' | 'failed';
+  /** PoB's version ("0.27.0"). */
+  version?: string;
+  message?: string;
+}
+
+/** A skill of the build that Compare can show sheet DPS for. */
+export interface SkillOption {
+  /** "group:skill". */
+  id: string;
+  name: string;
+  /** The build's main skill in Path of Building. */
+  main: boolean;
+  /** The skill's level, as PoB works it out (gem level plus bonuses). */
+  level?: number;
+  /** The skill's gem and the rest of its group, as the game's skill panel shows them. */
+  gems?: GemView[];
+  /**
+   * The skill's parts when it has more than one, each with its own numbers
+   * (Gas Arrow: Arrow, Gas Cloud, Explosion); PoB calls them stat sets.
+   */
+  parts?: SkillPart[];
+  /** The skill the group is built around, when this one comes with it ("Projected Mirage" for its Gas Arrow). */
+  via?: string;
+  /** The weapon sets the skill can be used with, when not all of them (a weapon's own skill). */
+  weaponSets?: number[];
+}
+
+/** One part of a skill (a PoB stat set). */
+export interface SkillPart {
+  /** "group:skill:statSet". */
+  id: string;
+  name: string;
+  /** The part the build has chosen in Path of Building. */
+  selected: boolean;
+}
+
+/** One gem in a skill's group. */
+export interface GemView {
+  name: string;
+  /** Image URL: the game's skill icon (from PoB) or the gem's art (from poe.ninja); a coloured gem when neither. */
+  icon?: string;
+  /** The attribute the gem's colour follows. */
+  colour?: 'str' | 'dex' | 'int';
+  level?: number;
+  support: boolean;
+  /** The skill's own gem. */
+  active?: boolean;
+}
+
+/** One line of Path of Building's sheet, before and after the swap (raw values; fmt is PoB's own format). */
+export interface SheetRow {
+  stat: string;
+  label: string;
+  before: number;
+  after: number;
+  /** PoB's printf format: "d", ".1f", "d%%", "+.1f%%", ".2fs". */
+  fmt: string;
+  /** Shown value = value * scale + offset. */
+  scale: number;
+  offset: number;
+  lowerIsBetter: boolean;
+  /** PoB shows the change as a percentage too. */
+  percent: boolean;
+  overCapBefore?: number;
+  overCapAfter?: number;
+}
+
+/** A picked skill's sheet: one entry per part (just one for most skills). */
+export interface SheetSkill {
+  /** The SkillOption id ("group:skill"). */
+  id: string;
+  name: string;
+  parts: SheetPart[];
+  /** The weapon set it was worked out with, when the build uses both sets. */
+  weaponSet?: number;
+  /** The new weapon goes in another set than the one this skill is used with, so it can't change it. */
+  otherSet?: boolean;
+}
+
+export interface SheetPart {
+  /** "group:skill:statSet". */
+  id: string;
+  /** The part's name, for a skill with more than one ("Explosion"). */
+  name?: string;
+  rows: SheetRow[];
+  error?: string;
+}
+
+/** Path of Building's sheet before and after the swap, in the page's three tabs. */
+export interface SheetCompare {
+  /** The weapon set the new item goes in (a weapon); everything is worked out with that set in hand. */
+  itemSet?: number;
+  offence: SheetSkill[];
+  defence: SheetRow[];
+  other: SheetRow[];
+}
+
+export type SheetState =
+  | { state: 'working' }
+  | { state: 'done'; sheet: SheetCompare }
+  | { state: 'failed'; message: string }
+  /** No Path of Building to ask (missing), or nothing to ask it (no slot). */
+  | { state: 'unavailable'; message: string };
+
+/** What to compare: a listing in the trade view (its id), or item text pasted in (from the game or PoB). */
+export type CompareInput = { source: 'listing'; id: string } | { source: 'text'; text: string } | { source: 'pin'; id: string };
+
+export interface CompareView {
+  /** Which compare this is (updates for an older one are dropped). */
+  key: string;
+  item: ItemCard;
+  /** Where it came from: "Listed for 12 exalted", "Pasted item". */
+  origin: string;
+  /** The slots it can go in, best guess first. */
+  slots: string[];
+  /** The slot it is compared against now. */
+  slot?: string;
+  /** What's in that slot (nothing when it's empty). */
+  replaces?: ItemCard;
+  diff?: ItemDiff;
+  effect?: BuildChange[];
+  /** Path of Building's own numbers, which arrive a moment after the rest (compareUpdate). */
+  sheet?: SheetState;
+  /** The item's pin, when it is pinned. */
+  pinId?: string;
+}
+
+/** needsBuild: no build is loaded yet (the page asks for one, then compares). */
+export type CompareResult = { ok: true; view: CompareView } | { ok: false; message: string; needsBuild?: boolean };
+
+/** How close "items like this" are: 80% of its values, its values or better, or 10% better. */
+export type Strictness = 'close' | 'same' | 'better';
+
+export type UrlResult = { ok: true; url: string } | { ok: false; message: string };
+
+export interface TradeMarketBridge {
+  load(): Promise<TradeMarketState>;
+  onUpdate(callback: (state: TradeMarketState) => void): void;
+  onNavigate(callback: (url: string) => void): void;
+  openRecord(key: string, league: string): Promise<UrlResult>;
+  forget(key: string, league: string): Promise<TradeMarketState>;
+  clearHistory(): Promise<TradeMarketState>;
+  save(name?: string): Promise<TradeMarketState>;
+  openSaved(id: string): Promise<UrlResult>;
+  rename(id: string, name: string): Promise<TradeMarketState>;
+  remove(id: string): Promise<TradeMarketState>;
+  check(id: string): Promise<TradeMarketState>;
+  openExternal(url: string): void;
+  localBuilds(): Promise<{ folder: string; builds: LocalBuild[] }>;
+  loadBuild(source: BuildSource): Promise<TradeMarketState>;
+  clearBuild(): Promise<TradeMarketState>;
+  similar(slot: string, strictness: Strictness): Promise<UrlResult>;
+  compare(input: CompareInput): Promise<CompareResult>;
+  compareSlot(slot: string): Promise<CompareResult>;
+  pickSkills(ids: string[]): Promise<CompareResult | undefined>;
+  retryPob(): Promise<TradeMarketState>;
+  onCompareUpdate(callback: (view: CompareView) => void): void;
+  pin(input: PinInput): Promise<PinResult>;
+  unpin(id: string): Promise<TradeMarketState>;
+  openPin(id: string): Promise<UrlResult>;
+  seenPins(): Promise<TradeMarketState>;
+  copy(text: string): void;
+  onInbox(callback: (news: InboxNews) => void): void;
+  openMarket(url: string): void;
+  openPob(tab?: PobTab): void;
+  onPobTab(callback: (tab: PobTab) => void): void;
+  tree(version: string): Promise<TreeResult>;
+  treeEdit(input: TreeEditInput): Promise<TreeEditResult>;
+  onTreeUpdate(callback: (view: TreeEditView) => void): void;
+  stashJewel(input: StashInput): Promise<StashResult>;
+  unstashJewel(id: string): Promise<TradeMarketState>;
+  jewelData(): Promise<JewelDataResult>;
+  jewelCheck(text: string): Promise<JewelCheckResult>;
+}
+
+// ---------------------------------------------------------------- editing the passive tree
+
+/**
+ * What the passive tree's click does: take a passive (with the path to it,
+ * its new points to the tree or one weapon set, attribute passives on the
+ * way given the attribute picked), drop one (and what hangs off it), switch
+ * an attribute passive, put a jewel in a socket (a stash jewel's id, or
+ * "build:N" to move the build's jewel from socket N there; '' empties it,
+ * null gives it back the build's own), undo, start again. 'open' asks for the
+ * tree as edited so far.
+ */
+export type TreeEditInput =
+  | { op: 'open' }
+  | { op: 'alloc'; node: number; mode: 0 | 1 | 2; attribute: 'str' | 'dex' | 'int' }
+  | { op: 'dealloc'; node: number }
+  | { op: 'attribute'; node: number; attribute: 'str' | 'dex' | 'int' }
+  | { op: 'jewel'; socket: number; jewel: string | null }
+  | { op: 'undo' }
+  | { op: 'reset' };
+
+/** The build's jewel from socket N, as a socket edit names it ("build:N"). */
+export function buildJewelRef(socket: number): string {
+  return `build:${socket}`;
+}
+
+/** The socket a "build:N" socket edit takes its jewel from (undefined for a stash jewel or ''). */
+export function buildJewelSocket(ref: string): number | undefined {
+  const m = /^build:(\d+)$/.exec(ref);
+  return m ? Number(m[1]) : undefined;
+}
+
+export type TreeEditResult = { ok: true; view: TreeEditView } | { ok: false; message: string };
+
+/** The passive tree as edited, and what the edits do to the build. */
+export interface TreeEditView {
+  /** Counts edits, so an older answer doesn't replace a newer one. */
+  seq: number;
+  /** The build's own passives (what "before" is). */
+  base: PobPassives;
+  /** The passives as edited (the build's own when nothing changed). */
+  passives: PobPassives;
+  /** Something differs from the build: a passive or a jewel. */
+  edited: boolean;
+  /**
+   * Sockets given another jewel: socket id -> a stash jewel's id, "build:N" (the build's jewel from socket N,
+   * moved there), or '' for empty. Sockets not here keep the build's own.
+   */
+  jewels: Record<string, string>;
+  /** Points as Path of Building counts them, for the build and as edited. */
+  basePoints?: TreePoints;
+  points?: TreePoints;
+  /** For the path preview, as edited: a passive not taken -> the next one on its way to the taken ones (0: it's taken on its own). */
+  next?: Record<string, number>;
+  /** A taken passive -> the others that drop with it. */
+  depends?: Record<string, number[]>;
+  /** A weapon set passive a path starts from -> the weapon set passives a tree point taken that way moves onto the tree (as PoB does). */
+  promotes?: Record<string, number[]>;
+  /** Steps Undo can take back. */
+  undo: number;
+  /** Path of Building's numbers for the edits (state 'working' until they arrive). */
+  sheet?: SheetState;
+  /** Why the last edit didn't happen ("no way to that passive"). */
+  message?: string;
+}
+
+/** A jewel kept in the stash, to try in the tree's sockets. */
+export interface StashJewelView {
+  id: string;
+  card: ItemCard;
+  /** Where it came from: a socket of the build, pasted, the Trade market, the jewel maker. */
+  from: 'build' | 'paste' | 'trade' | 'made';
+  added: number;
+}
+
+/** Keep a jewel: the one in a socket of the build, pasted text, the item in Compare, or one from the jewel maker. */
+export type StashInput = { source: 'socket'; socket: number } | { source: 'text'; text: string } | { source: 'compared' } | { source: 'made'; text: string };
+
+/** The jewel maker's offer (jewel bases, modifiers, unique jewels), from the Path of Building on this PC. */
+export type JewelDataResult = { ok: true; data: JewelData } | { ok: false; message: string };
+
+/** A jewel line as Path of Building reads it: one it doesn't understand changes none of its numbers. */
+export interface JewelCheckLine {
+  text: string;
+  place: 'implicit' | 'explicit';
+  ok: boolean;
+}
+
+export interface JewelCheck {
+  name?: string;
+  base?: string;
+  rarity?: string;
+  corrupted?: boolean;
+  /** "Small", "Very Large", "Variable" (a ring). */
+  radius?: string;
+  limit?: number;
+  lines: JewelCheckLine[];
+}
+
+/** A made jewel checked: PoB's reading (when PoB is on this PC) and the card the stash will show. */
+export type JewelCheckResult = { ok: true; card: ItemCard; check?: JewelCheck; message?: string } | { ok: false; message: string };
+
+export type StashResult = { ok: true; state: TradeMarketState; id: string } | { ok: false; message: string };
+
+/** The Path of Building page's tabs. */
+export type PobTab = 'items' | 'skills' | 'tree' | 'compare' | 'import';
+export const POB_TABS: readonly PobTab[] = ['items', 'skills', 'tree', 'compare', 'import'];
+
+/** The passive tree laid out for drawing, and its icons in one picture (only with Path of Building on this PC). */
+export type TreeResult = { ok: true; layout: TreeLayout; atlas?: TreeAtlasView } | { ok: false; message: string };
+
+/** The passives' icons in one PNG: `cell` px squares, `cols` to a row, by art path. */
+export interface TreeAtlasView {
+  png: Uint8Array;
+  cell: number;
+  cols: number;
+  index: Record<string, number>;
+}

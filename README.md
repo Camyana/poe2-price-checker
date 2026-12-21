@@ -25,7 +25,10 @@ first time (**More info** > **Run anyway**).
 after it starts and every few hours, downloads it in the background, and
 installs it the next time you quit. When one is ready, a notification says
 so: click it (or **Restart to update** in the tray menu) to update straight
-away. The tray menu's **Check for updates** checks on demand.
+away. The main window also shows a banner along its bottom while an update
+downloads, and once it's ready, with **Restart and update** (**Later** hides
+it until the next update). The tray menu's **Check for updates** checks on
+demand.
 
 ## Run it from source
 
@@ -57,6 +60,14 @@ leave that slot empty or pick another key.
   items, so a plain base is compared with plain bases rather than cheap
   magic or rare copies of it, and off for rares. A unique's rarity line is
   just text: it is searched by its name.
+- **Base Type** (normal, magic and rare gear): on, only your item's base is
+  searched; switch it off and it reads "Any Body Armour" (or Any Ring, Any
+  Bow...) and searches every base of that kind, by the trade site's item
+  category, with the rest of your filters. The same stats can sell for very
+  different prices on different bases (2026-12-20: a rare Wyrmscale Coat's
+  look-alikes asked 2-4 div, Slipstrike Vests with the same evasion and
+  resistances 1-2 div), so try it both ways. It starts on. Uniques have no
+  such line: their name pins them (`src/core/pricing/base-type.ts`).
 - The tooltip uses the game's own font, Fontin SmallCaps, when it's installed
   on your PC (free for personal use from
   [exljbris](https://www.exljbris.com/fontin.html); install
@@ -209,17 +220,15 @@ up (currency exchange, loot filter designer, money making guides, My
 sales and Map history), and **Settings**: **Keybinds**, **Overlay appearance** and
 **General** (see [Settings](#settings)). The price check, screen check and
 campaign guide work over the game with their keys, all listed on the
-Keybinds page. Hover a tile for what it does. While a page is open the list
-on the left shrinks to its icons; **Dashboard** at the top goes back to your
-session. The apps' hotkeys and tray items open them there too, and each keeps
-its place when you switch between them. Each app
-tile shows game art that fits it (a Divine Orb for the currency exchange, a
-treasure chest for the loot filter designer), maps
-show their waystone, and the character card shows your class or ascendancy's
-painting from the passive tree. The app ships none of this art: item pictures
-come from the trade site's item list, Atlas paintings from poe2db and class
-paintings from Path of Building's tree data on GitHub, and the drawn icons
-stand in while offline.
+Keybinds page. Hover a tile for what it does. The list is text only, and
+while a page is open it shrinks to each tile's initials (CE for the currency
+exchange, LFD for the loot filter designer and so on); **Dashboard** (D) at
+the top goes back to your session. The apps' hotkeys and tray items open them
+there too, and each keeps its place when you switch between them. Maps show
+their waystone, and the character card shows your class or ascendancy's
+painting from the passive tree. The app ships none of this art: waystone
+pictures come from the trade site's item list and class paintings from Path
+of Building's tree data on GitHub.
 
 On the right is your play session, read from the game's `Client.txt` (the
 same log the campaign guide follows):
@@ -481,6 +490,12 @@ item sits in a tier whose price it doesn't reach). Uncut gems
 (tiered by level), splinters and Verisium (by stack size) and supplies stay
 as they are. The lock keeps an item where it is.
 
+**Your overrides.** A look picked for one item on Simple mode's Items page is
+kept as a rule of its own at the very top of the filter, so no tier or
+strictness below can beat it; taking it away gives the item back its tier's
+look. Uncut gems are listed there by level (Uncut Skill Gem, Level 18), so
+each level can be shown, hidden or styled by itself.
+
 ### Money making guides
 
 Press **Ctrl+O** or pick **Money making guides** from the tray menu (`npm run
@@ -512,6 +527,52 @@ them lit, with each node's text on hover. The trees come from the game files
 via the RePoE export (`node scripts/build-atlas-data.mjs` rebuilds
 `src/core/farming/atlas-tree.json` after a patch); node art loads from
 poe2db's CDN.
+
+### Trade market (work in progress)
+
+Pick **Trade market** on the dashboard (it says **WIP**: still being built,
+so expect changes) or from the tray menu (`npm run market` starts the app with
+it open). It is pathofexile.com's trade site inside the app, signed in with
+the app's own pathofexile.com sign-in, in the price checker's league, with
+these on top:
+
+- **History**: every search you run there, newest first, named by its base
+  and main filters. Click one to run it again, even after the site's own
+  search link has expired.
+- **Saved searches**: **Save search** keeps the search on show under a name
+  you can change. **Open** runs it in the league on show; **Check** runs it in
+  the background and says how many are listed, the cheapest, and how many are
+  new since the last check.
+- **Your build**: load a Path of Building (PoE2) build from a poe.ninja
+  character link, a pobb.in link, a PoB code, or a build file in PoB's own
+  folder. Its gear shows on an equipment screen like the game's (with item
+  pictures when it came from poe.ninja). Click an item to search the trade
+  site for one like it: close to it, as good or better, or an upgrade.
+- **Compare**: each listing gets a **Compare with build** button, and **Paste
+  item** takes an item copied in game or in Path of Building. The equipment
+  screen lights the slot it would go in (click another glowing slot if the
+  guess is wrong), the two items show side by side, and the build's totals
+  before and after: life, energy shield, mana, armour, evasion, resistances
+  against their cap, attributes against what your gear needs, spirit and
+  movement speed. With Path of Building (PoE2) installed on this PC, its own
+  calculations run in the background and the change shows under
+  **Offensive**, **Defensive** and **Other**, with the damage of the skills
+  you pick; without it, the totals are worked out from the build's saved
+  numbers and damage isn't shown.
+- **Inbox**: another program can hand the app searches and listings through a
+  folder ([docs/inbox.md](docs/inbox.md)).
+
+### Path of Building (work in progress)
+
+Pick **Path of Building** on the dashboard (**WIP** too). It shows the build
+loaded in the Trade market laid out like PoB, as pictures: the totals down
+the side, then **Items**, **Skills**, **Passive tree**, **Compare an item**
+(paste an item to see what it would change) and **Import build**. On the
+passive tree you can search for a passive by name, effect or type (Ctrl+F),
+click passives to take or drop them, and try jewels in any socket, from a
+stash of jewels you keep or make yourself. Your build stays as it is: changes
+are only tried here. The tree's edits, and the numbers they change, are worked
+out by Path of Building itself, so they need PoB (PoE2) installed.
 
 ### Currency exchange
 
@@ -613,8 +674,9 @@ the middle, the picked map's video plays in the app. Its timeline marks each
 drop, death, level-up, return from town and clip; hover a mark for what it
 was, click it to jump there. On the right, **Highlights** lists the same
 moments: click one to watch from 3 seconds before it. Keys: Space plays or
-pauses, Left and Right skip 5 seconds, F hides the lists (Esc brings them
-back). **Star** marks a map to keep track of it, **Show in folder** opens its
+pauses, Left and Right skip 5 seconds, F (or a double click on the video)
+hides the lists for a bigger video, sized so the controls stay in the window;
+**‹ Map list** above the video, F or Esc brings them back. **Star** marks a map to keep track of it, **Show in folder** opens its
 video in Explorer and **Delete video** moves it to the Recycle Bin and keeps
 the map's notes. The map you are running shows its drops as they come; its
 video is ready once the map ends. **End map** (on the running map, or in the
@@ -762,7 +824,15 @@ windows over the game, such as the price overlay. A list with a single row
 ("1x Olroth's Saga") is priced too: a lone row counts when it sits under the
 list's heading, or gives a count ("1x") or a gem ("Skill Level 20: ...");
 a bare item name on its own never does. The tags line up in one
-column at the list's edge. Each check leaves `screen-check-last.jpg` (the
+column at the list's edge. Reward prices go away by themselves when you
+close the list in game, however you close it: while they're up the app
+glances at the list's area a few times a second (only its colours, nothing
+is read) and hides them once nearly all of it has changed; a tooltip over
+part of the list doesn't count. Scroll the list (the mouse wheel over it, or
+dragging its scrollbar) and the tags go, then come back for the rows now
+showing a moment after the list stops moving: the app hears the
+wheel and clicks only while the tags are up, the way Exiled Exchange 2 hears
+the wheel over the stash, and never blocks them from the game. Each check leaves `screen-check-last.jpg` (the
 screenshot) and `screen-check-last.json` (what was read, which rows were kept
 or left out and why, where the tags went) in the settings folder, replaced by
 the next check. They stay on your PC; if tags land in the wrong place, these

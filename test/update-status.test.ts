@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { progressStep, updateMenuItem } from '../src/core/update-status';
+import { progressStep, updateBanner, updateMenuItem } from '../src/core/update-status';
 
 describe('updateMenuItem', () => {
   it('offers a check when idle, up to date or after an error', () => {
@@ -38,5 +38,35 @@ describe('progressStep', () => {
     expect(progressStep(9.9, 10)).toBe(true);
     expect(progressStep(10, 19)).toBe(false);
     expect(progressStep(95, 100)).toBe(true);
+  });
+});
+
+describe('updateBanner', () => {
+  it('shows nothing until an update is on its way', () => {
+    for (const state of [{ kind: 'off' }, { kind: 'idle' }, { kind: 'checking' }, { kind: 'current', checkedAt: 1 }] as const) {
+      expect(updateBanner(state)).toBeNull();
+    }
+    expect(updateBanner({ kind: 'error', message: 'offline' })).toBeNull();
+  });
+
+  it('shows the download with its whole percent', () => {
+    expect(updateBanner({ kind: 'downloading', version: '0.2.0', percent: 42.7 })).toMatchObject({
+      kind: 'downloading',
+      version: '0.2.0',
+      title: 'Downloading update v0.2.0... 42%',
+      percent: 42,
+    });
+    expect(updateBanner({ kind: 'downloading', version: '0.2.0', percent: 100.4 })?.percent).toBe(100);
+  });
+
+  it('offers the restart once the update is downloaded', () => {
+    const banner = updateBanner({ kind: 'ready', version: '0.2.0' });
+    expect(banner).toMatchObject({ kind: 'ready', version: '0.2.0', title: 'Update ready: v0.2.0' });
+    expect(banner?.percent).toBeUndefined();
+  });
+
+  it('stays closed for the version the player closed it for, not a newer one', () => {
+    expect(updateBanner({ kind: 'ready', version: '0.2.0' }, '0.2.0')).toBeNull();
+    expect(updateBanner({ kind: 'ready', version: '0.2.1' }, '0.2.0')?.version).toBe('0.2.1');
   });
 });

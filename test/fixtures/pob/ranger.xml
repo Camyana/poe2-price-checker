@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A made-up build for the Trade market tests (Path of Building PoE2 layout, 2026-12). -->
+<PathOfBuilding2>
+	<Build level="90" targetVersion="0_1" bandit="None" className="Ranger" ascendClassName="Deadeye" mainSocketGroup="2" viewMode="ITEMS">
+		<PlayerStat stat="Life" value="2400"/>
+		<PlayerStat stat="Spec:LifeInc" value="50"/>
+		<PlayerStat stat="Mana" value="900"/>
+		<PlayerStat stat="Spec:ManaInc" value="20"/>
+		<PlayerStat stat="EnergyShield" value="0"/>
+		<PlayerStat stat="Evasion" value="9000"/>
+		<PlayerStat stat="Spec:EvasionInc" value="100"/>
+		<PlayerStat stat="FireResist" value="75"/>
+		<PlayerStat stat="FireResistOverCap" value="10"/>
+		<PlayerStat stat="ColdResist" value="75"/>
+		<PlayerStat stat="ColdResistOverCap" value="0"/>
+		<PlayerStat stat="LightningResist" value="70"/>
+		<PlayerStat stat="LightningResistOverCap" value="0"/>
+		<PlayerStat stat="ChaosResist" value="5"/>
+		<PlayerStat stat="Str" value="80"/>
+		<PlayerStat stat="ReqStr" value="70"/>
+		<PlayerStat stat="Dex" value="210"/>
+		<PlayerStat stat="ReqDex" value="180"/>
+		<PlayerStat stat="Int" value="60"/>
+		<PlayerStat stat="ReqInt" value="0"/>
+		<PlayerStat stat="Spirit" value="100"/>
+		<PlayerStat stat="SpiritUnreserved" value="10"/>
+	</Build>
+	<Tree activeSpec="1">
+		<Spec treeVersion="0_4" classId="2" ascendClassId="1" nodes="1,2,3">
+			<Sockets>
+				<Socket nodeId="26196" itemId="9"/>
+				<Socket nodeId="61419" itemId="0"/>
+			</Sockets>
+		</Spec>
+	</Tree>
+	<Skills activeSkillSet="1">
+		<SkillSet id="1">
+			<Skill enabled="true" slot="Helmet" mainActiveSkill="1">
+				<Gem nameSpec="Herald of Ice" skillId="HeraldOfIcePlayer" enabled="true" level="20" quality="0"/>
+			</Skill>
+			<Skill enabled="true" mainActiveSkill="1">
+				<Gem nameSpec="Lightning Arrow" skillId="LightningArrowPlayer" enabled="true" level="20" quality="0"/>
+				<Gem nameSpec="Chain I" skillId="SupportChainPlayer" gemId="Metadata/Items/Gems/SkillGemChainSupport" enabled="true" level="1" quality="0"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Items activeItemSet="1">
+		<Item id="1">
+Rarity: RARE
+Gale Song
+Dualstring Bow
+Unique ID: 1111aaaa
+Item Level: 80
+Quality: 20
+Sockets: S S
+LevelReq: 65
+Implicits: 1
+Bow Attacks fire an additional Arrow
+{range:1}Adds (10-15) to (20-25) Physical Damage
+{range:0.5}(100-120)% increased Physical Damage
++3 to Level of all Projectile Skills
+		</Item>
+		<Item id="2">
+Rarity: MAGIC
+Fire Quiver of the Bear
+Unique ID: 2222bbbb
+Item Level: 70
+LevelReq: 50
+Implicits: 1
+Adds 3 to 5 Fire damage to Attacks
++30 to maximum Life
+		</Item>
+		<Item id="3">
+Rarity: RARE
+Gloom Loop
+Lazuli Ring
+Unique ID: 3333cccc
+Item Level: 82
+LevelReq: 40
+Implicits: 1
++25% to Cold Resistance
++60 to maximum Life
++30% to Fire Resistance
++20 to Dexterity
+		</Item>
+		<Item id="4">
+Rarity: RARE
+Dusk Coil
+Iron Ring
+Item Level: 75
+LevelReq: 40
+Implicits: 1
+Adds 1 to 4 Physical Damage to Attacks
++40% to Lightning Resistance
++15% to Chaos Resistance
+		</Item>
+		<Item id="5" variant="2">
+Rarity: UNIQUE
+Splinterheart
+Recurve Bow
+Variant: Pre 0.2
+Variant: Current
+Item Level: 50
+LevelReq: 16
+Implicits: 0
+{variant:1}Projectiles Pierce 2 additional Targets
+{variant:2}Projectiles Pierce all Targets
+{range:0.5}(10-20)% increased Physical Damage
+		</Item>
+		<Item id="6">
+Rarity: RARE
+Ghoul Veil
+Shabby Hood
+Evasion: 210
+Item Level: 81
+Quality: 20
+Sockets: S
+Rune: Iron Rune
+LevelReq: 60
+Implicits: 1
+{rune}12% increased Evasion Rating
++70 to maximum Life
+{crafted}+18% to Lightning Resistance
+{desecrated}+12% to Chaos Resistance
+		</Item>
+		<Item id="7">
+Rarity: RARE
+Mire Stride
+Rawhide Boots
+Evasion: 120
+Item Level: 79
+LevelReq: 55
+Implicits: 0
+30% increased Movement Speed
++50 to maximum Life
+		</Item>
+		<Item id="8">
+Rarity: MAGIC
+Ultimate Life Flask of the Surgeon
+Item Level: 80
+LevelReq: 60
+Implicits: 0
+25% increased Charges gained
+		</Item>
+		<Item id="9">
+Rarity: RARE
+Bright Prism
+Emerald
+Item Level: 81
+Implicits: 0
+14% increased Projectile Damage
++12 to Dexterity
+		</Item>
+		<Item id="10">
+Rarity: NORMAL
+Linen Belt
+Item Level: 2
+Implicits: 1
++8 to maximum Life
+Corrupted
+		</Item>
+		<ItemSet id="1" useSecondWeaponSet="false">
+			<Slot name="Weapon 1" itemId="1"/>
+			<Slot name="Weapon 2" itemId="2"/>
+			<Slot name="Weapon 1 Swap" itemId="5"/>
+			<Slot name="Weapon 2 Swap" itemId="0"/>
+			<Slot name="Ring 1" itemId="3"/>
+			<Slot name="Ring 2" itemId="4"/>
+			<Slot name="Helmet" itemId="6"/>
+			<Slot name="Boots" itemId="7"/>
+			<Slot name="Belt" itemId="10"/>
+			<Slot name="Flask 1" itemId="8"/>
+			<Slot name="Arm 1" itemId="3"/>
+		</ItemSet>
+	</Items>
+</PathOfBuilding2>

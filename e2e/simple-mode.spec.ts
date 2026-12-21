@@ -389,7 +389,7 @@ test('loot and class pages, and the switch to the full editor and back', async (
   expect(saved()).toContain('# TYPE:     0-SOFT');
 });
 
-test('items: search, pick a look, hide it', async () => {
+test('items: search, pick a look, hide it: picks are overrides at the top, listed with a reset', async () => {
   test.skip(!!realFilter, 'Assertions target the bundled fixture.');
   const page = await openSimple(join(fixtures, 'currency-tiers.filter'));
 
@@ -403,20 +403,97 @@ test('items: search, pick a look, hide it', async () => {
   // A tier the filter switches off isn't offered; Hide is.
   await expect(page.locator('.s-look[data-look="a"]')).toHaveCount(0);
   await expect(page.locator('.s-look[data-look="hide"]')).toHaveCount(1);
+  await expect(page.locator('#s-override-note')).not.toHaveClass(/\bon\b/);
   await shot(page, 'simple-items-fixture');
 
   await page.locator('.s-look[data-look="s"]').click();
   await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 's');
   await expect(page.locator('#status')).toContainText('Chaos Orb now looks like S');
+  await expect(page.locator('#s-override-note')).toContainText('The filter alone would give it B');
   await page.locator('.s-look[data-look="hide"]').click();
   await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'hide');
   await page.locator('#save').click();
   await expect(page.locator('#save')).toHaveText('Saved');
-  const text = saved();
-  const tier = (letter: string) => new RegExp(`\\$type->currency \\$tier->${letter} [^\\n]*\\r?\\n(?:[^\\n]*\\r?\\n)*?\\s*BaseType == ([^\\r\\n]*)`).exec(text)?.[1] ?? '';
-  expect(tier('s')).not.toContain('"Chaos Orb"');
-  expect(tier('b')).not.toContain('"Chaos Orb"');
-  expect(tier('exhide')).toContain('"Chaos Orb"');
+  let text = saved().replace(/\r\n/g, '\n');
+  const tier = (letter: string) => new RegExp(`\\$type->currency \\$tier->${letter} [^\\n]*\\n(?:[^\\n]*\\n)*?\\s*BaseType == ([^\\n]*)`).exec(text)?.[1] ?? '';
+  // The tier list keeps it in B; the override at the top hides it.
+  expect(tier('b')).toContain('"Chaos Orb"');
+  expect(tier('exhide')).not.toContain('"Chaos Orb"');
+  const firstRule = /^(?:Show|Hide)[^\n]*\n(?:\t[^\n]*\n)*/m.exec(text)?.[0] ?? '';
+  expect(firstRule).toMatch(/^Hide # \$type->overrides \$tier->custom\d+ Chaos Orb\n\tBaseType == "Chaos Orb"\n/);
+  expect(text).toContain("# Your overrides: looks picked on the loot filter designer's Items page.");
+
+  // The empty search lists it under "Your overrides"; its reset gives the filter's look back.
+  await page.locator('#s-search').fill('');
+  await expect(page.locator('#s-overrides')).toHaveText('Your overrides');
+  await expect(page.locator('.s-override-row')).toHaveCount(1);
+  await expect(page.locator('.s-override-row')).toHaveAttribute('data-override', 'Chaos Orb');
+  await shot(page, 'simple-items-overrides');
+  await page.locator('.s-override-row .s-override-reset').click();
+  await expect(page.locator('#status')).toContainText("Chaos Orb is back to the filter's look");
+  await expect(page.locator('.s-override-row')).toHaveCount(0);
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'b');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  text = saved().replace(/\r\n/g, '\n');
+  expect(text).toBe(readFileSync(join(fixtures, 'currency-tiers.filter'), 'utf8').replace(/\r\n/g, '\n'));
+});
+
+test('items: an uncut gem level gets an override of its own, and hides', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await openSimple(join(fixtures, 'uncut-gems.filter'));
+  const gem = 'Uncut Skill Gem (Level 18)';
+
+  await page.keyboard.press('Control+f');
+  await page.locator('#s-search').fill('skill gem 18');
+  await page.locator(`.s-result[data-item="${gem}"]`).click();
+  await expect(page.locator('#s-item-name')).toHaveText(gem);
+  // Its own list's looks (not the currency tiers), the filter's levelling look picked.
+  await expect(page.locator('.s-look')).toHaveCount(5);
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'rule-skillgemprogression18');
+  await expect(page.locator('#s-gem-note')).toHaveText('Only level 18 changes.');
+
+  await page.locator('.s-look[data-look="hide"]').click();
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'hide');
+  await expect(page.locator('#status')).toContainText(`${gem} is hidden`);
+  await shot(page, 'simple-items-uncut-gem');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  let text = saved().replace(/\r\n/g, '\n');
+  expect(text).toContain('Hide # $type->overrides $tier->custom1 Uncut Skill Gem (Level 18)\n\tBaseType "Uncut Skill Gem"\n\tGemLevel 18\n');
+  expect(text).not.toMatch(/BaseType[^\n]*\(Level 18\)/);
+
+  // Back to the filter's own look: the override goes again.
+  await page.locator('.s-look[data-look="rule-skillgemprogression18"]').click();
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'rule-skillgemprogression18');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  text = saved().replace(/\r\n/g, '\n');
+  expect(text).not.toContain('GemLevel 18\n\tSetFontSize 18');
+  expect(text).toBe(readFileSync(join(fixtures, 'uncut-gems.filter'), 'utf8').replace(/\r\n/g, '\n'));
+});
+
+test('items: a filter that names a gem level in a tier is repaired on open', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const broken = join(mkdtempSync(join(tmpdir(), 'poe2pc-broken-')), 'broken.filter');
+  writeFileSync(
+    broken,
+    readFileSync(join(fixtures, 'uncut-gems.filter'), 'utf8').replace(
+      'BaseType == "Chance Shard" "Transmutation Shard"',
+      'BaseType == "Chance Shard" "Transmutation Shard" "Uncut Skill Gem (Level 18)"',
+    ),
+  );
+  const page = await openSimple(broken);
+  await expect(page.locator('#status')).toContainText('Fixed Uncut Skill Gem (Level 18) (hidden): it is now one of your overrides, at the top of the filter.');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  const text = saved().replace(/\r\n/g, '\n');
+  expect(text).not.toMatch(/BaseType[^\n]*\(Level 18\)/);
+  expect(text).toContain('\tBaseType "Uncut Skill Gem"\n\tGemLevel 18\n');
+  await page.keyboard.press('Control+f');
+  await page.locator('#s-search').fill('skill gem 18');
+  await page.locator('.s-result[data-item="Uncut Skill Gem (Level 18)"]').click();
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'hide');
 });
 
 test('prices: re-tier currency by today\'s prices', async () => {

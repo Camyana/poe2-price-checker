@@ -46,3 +46,40 @@ export function progressStep(previous: number | null, percent: number): boolean 
   if (previous === null) return true;
   return Math.floor(percent / 10) !== Math.floor(previous / 10);
 }
+
+/** The strip along the bottom of the main window while an update is on its way or waiting to install. */
+export interface UpdateBanner {
+  kind: 'downloading' | 'ready';
+  version: string;
+  title: string;
+  detail: string;
+  /** Whole percent downloaded; only while downloading. */
+  percent?: number;
+}
+
+/**
+ * The banner for this update state, or null when there is nothing to say.
+ * `hidden` is a version the player closed the banner for: it stays closed
+ * until a newer one comes. A download says so too, so a player whose app
+ * looks the same knows a new version is on its way.
+ */
+export function updateBanner(state: UpdateState, hidden: string | null = null): UpdateBanner | null {
+  if (state.kind !== 'downloading' && state.kind !== 'ready') return null;
+  if (hidden === state.version) return null;
+  if (state.kind === 'ready') {
+    return {
+      kind: 'ready',
+      version: state.version,
+      title: `Update ready: v${state.version}`,
+      detail: 'It installs by itself when you quit the app, or restart now to update.',
+    };
+  }
+  const percent = Math.max(0, Math.min(100, Math.floor(state.percent)));
+  return {
+    kind: 'downloading',
+    version: state.version,
+    title: `Downloading update v${state.version}... ${percent}%`,
+    detail: 'It installs by itself when you quit the app, once downloaded.',
+    percent,
+  };
+}

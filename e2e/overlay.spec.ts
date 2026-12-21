@@ -94,10 +94,10 @@ test('prices a rare item with stat filters and re-searches after edits', async (
   await expect(page.locator('.est-score')).toHaveText('65');
   await expect(page.locator('.listing')).toHaveCount(5);
   await expect(page.locator('.results-count')).toHaveText('5/42');
-  // Each tooltip line is a filter: rarity, item level, 6 mods, the
+  // Each tooltip line is a filter: rarity, base type, item level, 6 mods, the
   // any-element damage group, 6 pseudo totals and "Not corrupted, mirrored or
-  // sanctified". A rare's rarity starts off.
-  await expect(page.locator('.tt-line.selectable')).toHaveCount(16);
+  // sanctified". A rare's rarity starts off, its base on.
+  await expect(page.locator('.tt-line.selectable')).toHaveCount(17);
   await expect(line(page, /^Item Rarity: Rare/)).toHaveAttribute('aria-checked', 'false');
   // Prefix and suffix tiers in the gutter, like the game's advanced tooltip.
   await expect(page.locator('.tt-gutter:not(:empty)')).toHaveText(['P3', 'P6', 'S3', 'S7']);
@@ -400,6 +400,31 @@ test("offers gear's rune sockets as a line to switch on", async () => {
   await page.keyboard.press('Enter');
   await expect.poll(() => server.searches.length).toBe(2);
   expect((server.searches[1] as any).query.filters.equipment_filters.filters.total_augment_sockets).toEqual({ min: 1 });
+});
+
+test('switches the base type off to search every base of the kind', async () => {
+  // 2026-12-20: a rare Wyrmscale Coat was only compared with Wyrmscale Coats;
+  // the player asked to choose whether the base counts.
+  const page = await priceCheck(item('rare-body-quality.txt'));
+  await expect(page.locator('.listing')).toHaveCount(5);
+  const base = line(page, /^Base Type/);
+  await expect(base).toContainText('Elegant Plate');
+  await expect(base).toHaveAttribute('aria-checked', 'true');
+  expect((server.searches[0] as any).query.type).toBe('Elegant Plate');
+  expect((server.searches[0] as any).query.filters.type_filters.filters.category).toBeUndefined();
+
+  await base.locator('.tt-text').click();
+  await expect(base).toHaveAttribute('aria-checked', 'false');
+  await expect(base).toContainText('Any Body Armour');
+  await snapshot(page, 'base-type-off');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => server.searches.length).toBe(2);
+  const second = server.searches[1] as any;
+  expect(second.query.type).toBeUndefined();
+  expect(second.query.filters.type_filters.filters.category).toEqual({ option: 'armour.chest' });
+  // Searching again keeps the choice.
+  await expect(base).toHaveAttribute('aria-checked', 'false');
+  await expect(base).toContainText('Any Body Armour');
 });
 
 test('says the trade site is having trouble and tries again', async () => {

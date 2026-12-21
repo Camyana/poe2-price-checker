@@ -31,6 +31,7 @@ const bridge: DashboardBridge = {
   mapsClipAt: (runId, pick) => ipcRenderer.invoke(DASHBOARD_IPC.mapsClipAt, runId, pick),
   mapsDeleteVideo: (runId) => ipcRenderer.invoke(DASHBOARD_IPC.mapsDeleteVideo, runId),
   mapsEnd: (runId) => ipcRenderer.invoke(DASHBOARD_IPC.mapsEnd, runId),
+  appUpdate: (action) => ipcRenderer.invoke(DASHBOARD_IPC.appUpdate, action),
   setArea: (area) => ipcRenderer.send(DASHBOARD_IPC.area, area),
   onUpdate: (listener) => {
     ipcRenderer.on(DASHBOARD_IPC.update, (_e, state: DashboardState) => listener(state));
