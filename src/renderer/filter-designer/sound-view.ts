@@ -9,7 +9,8 @@ import {
   ALERT_SOUND_IDS,
   blocks,
   clearRuleSound,
-  hasPickedSound,
+  defaultSound,
+  isSoundChanged,
   itemShownBy,
   itemSoundFor,
   itemSounds,
@@ -49,9 +50,12 @@ export interface SoundHost {
   forRules(file: string): Promise<string>;
   /** Whether the item says its name where it drops now. */
   speaks(item: string): boolean;
-  /** How many items say their name in place of these rules' sound. */
-  speaking(rules: FilterBlock[]): number;
-  setTierSpeaks(tier: ParentTier, on: boolean): Promise<void>;
+  /** The items that say their name in place of these rules' sound. */
+  speaking(rules: FilterBlock[]): string[];
+  /** Whether the tier's spoken names are off because a sound picked for it plays instead. */
+  namesReplaced(tier: ParentTier): boolean;
+  /** Switches a tier's spoken names off for a sound picked for it, or on again. */
+  replaceNames(tier: ParentTier, replace: boolean): Promise<void>;
   itemIcon(name: string): HTMLElement;
 }
 
@@ -70,11 +74,13 @@ interface PickerOptions {
   title: string;
   /** What plays now; undefined while the default does. */
   current?: SoundChoice;
-  /** The way back to what the filter plays by itself, such as "As its tier". Left out when there is none. */
-  fallback?: { label: string; sound?: SoundChoice };
+  /** The way back to what the filter plays by itself, such as "As its tier". */
+  fallback: { label: string; title?: string; sound?: SoundChoice };
   volume: number;
-  /** A switch under the list, for sounds something else can play over. */
-  extra?: HTMLElement | null;
+  /** What the sound is for, when the title alone could be misread, with a way to pick for something narrower. */
+  scope?: HTMLElement;
+  /** Shown under the list while a sound is picked: what plays over it, and what to do about that. */
+  over?: HTMLElement;
   /** Called with the pick, or undefined for the default. */
   use(sound: SoundChoice | undefined): Promise<void> | void;
 }
@@ -122,7 +128,7 @@ function openPicker(host: SoundHost, options: PickerOptions): void {
   paintVolume();
 
   const play = () => {
-    const sound = pick ? { ...pick, volume } : options.fallback?.sound;
+    const sound = pick ? { ...pick, volume } : options.fallback.sound;
     stopClip();
     if (sound?.file || sound?.alert) host.play(sound);
   };
@@ -143,13 +149,13 @@ function openPicker(host: SoundHost, options: PickerOptions): void {
       el.setAttribute('aria-pressed', String(el.dataset.file === pick?.file));
     }
     slider.disabled = !pick?.file && !pick?.alert;
-    use.disabled = !pick && !options.fallback;
+    if (options.over) options.over.hidden = slider.disabled;
   };
 
   const chip = (key: string, label: string, sound: SoundChoice | undefined, title?: string) =>
     h('button', { type: 'button', class: 'sp-chip', 'data-sound': key, title, onclick: () => choose(sound) }, label);
-  if (options.fallback) chips.append(chip('default', options.fallback.label, undefined, options.fallback.sound ? soundName(options.fallback.sound) : undefined));
-  chips.append(chip('none', 'Silent', { volume }));
+  const { label, title, sound: usual } = options.fallback;
+  chips.append(chip('default', label, undefined, title ?? (usual && soundName(usual))), chip('none', 'Silent', { volume }));
   for (const id of ALERT_SOUND_IDS) chips.append(chip(String(id), String(id), { alert: String(id), volume }, `The game's sound ${id}`));
 
   const row = (file: string) =>
@@ -237,6 +243,7 @@ function openPicker(host: SoundHost, options: PickerOptions): void {
 
   dialog.append(
     h('div', { class: 'sp-head' }, h('h2', {}, options.title), previewVolumeControl('sp-preview-volume'), h('button', { type: 'button', class: 'btn ghost icon', title: 'Close', onclick: close }, icon('close', 16))),
+    ...(options.scope ? [options.scope] : []),
     chips,
     h(
       'div',
@@ -247,7 +254,7 @@ function openPicker(host: SoundHost, options: PickerOptions): void {
     ),
     list,
     error,
-    ...(options.extra ? [options.extra] : []),
+    ...(options.over ? [options.over] : []),
     h('div', { class: 'sp-foot' }, loudness, h('span', { class: 'sp-gap' }), h('button', { type: 'button', class: 'btn ghost', id: 'sp-cancel', onclick: close }, 'Cancel'), use),
   );
   fillList();
@@ -260,37 +267,101 @@ function openPicker(host: SoundHost, options: PickerOptions): void {
 // ---------------------------------------------------------------------------
 // A tier's sound, or one rule's
 
-/** Picks a sound for every rule in `ids`. */
-export function pickRuleSound(host: SoundHost, label: string, ids: ReadonlySet<number>, tier?: ParentTier): void {
+const countItems = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
+
+/** "67 items, Divine Orb among them,": `known` first, since that is the one the player has in mind. */
+function whoSpeaks(names: string[], known: string | undefined): string {
+  if (names.length === 1) return names[0]!;
+  return `${countItems(names.length)}${known && names.includes(known) ? `, ${known} among them,` : ''}`;
+}
+
+/** What a status line adds after a tier's sound changed: spoken names that still play over it. */
+export function stillSpeaking(host: SoundHost, rules: FilterBlock[], known?: string): string {
+  const names = host.speaking(rules);
+  return names.length ? ` ${whoSpeaks(names, known)} still say${names.length === 1 ? 's its' : ' their'} name.` : '';
+}
+
+/** "Default (Sound 6)": the option that puts back what the filter plays by itself. */
+export function defaultLabel(rules: FilterBlock[]): string {
+  const { mixed, sound } = sharedSound(rules, defaultSound);
+  return `Default (${mixed ? 'Mixed' : soundName(sound)})`;
+}
+
+/** Whether a tier has a default to go back to: a rule's sound was changed, or a picked sound replaced its spoken names. */
+export function tierSoundChanged(host: SoundHost, rules: FilterBlock[], tier?: ParentTier): boolean {
+  return rules.some(isSoundChanged) || (!!tier && host.namesReplaced(tier));
+}
+
+/** Puts the filter's own sounds back on the rules in `ids`, and the spoken names a picked sound had replaced on `tiers`. */
+export async function useDefaultSounds(host: SoundHost, label: string, ids: ReadonlySet<number>, tiers: ParentTier[] = []): Promise<void> {
+  const changed = (d: FilterDocument) => blocks(d).filter((b) => ids.has(b.id) && isSoundChanged(b));
+  if (changed(host.doc()!).length) host.edit((d) => changed(d).forEach(clearRuleSound));
+  const silenced = tiers.filter((t) => host.namesReplaced(t));
+  for (const tier of silenced) await host.replaceNames(tier, false);
+  host.status(`${label} is back to its default sound${ids.size === 1 ? '' : 's'}${silenced.length ? ', spoken names too' : ''}. Save to hear it in game.`);
+}
+
+/**
+ * Picks a sound for every rule in `ids`. `known` is an item the tier is shown
+ * by: the picker offers a sound for that item alone too, so a sound meant for
+ * the item doesn't end up on its whole tier.
+ */
+export function pickRuleSound(host: SoundHost, label: string, ids: ReadonlySet<number>, tier?: ParentTier, known?: string): void {
   const doc = host.doc();
   if (!doc) return;
   const rules = blocks(doc).filter((b) => ids.has(b.id));
   const now = sharedSound(rules);
-  const speaking = host.speaking(rules);
-  const over = h('input', { type: 'checkbox', id: 'sp-over-names' });
-  const extra =
-    tier && speaking
-      ? h('label', { class: 'check sp-extra' }, over, `Play it for the ${speaking} item${speaking === 1 ? '' : 's'} here that say${speaking === 1 ? 's its' : ' their'} name too`)
-      : null;
+  const own = sharedSound(rules, defaultSound);
+  const names = host.speaking(rules);
+  const says = names.length === 1 ? 'says its name' : 'say their name';
+  // A spoken name plays over the tier's sound, so a sound for the tier goes to those items too unless the player keeps the names.
+  const replace = h('input', { type: 'radio', name: 'sp-names', id: 'sp-names-replace', checked: true });
+  const keep = h('input', { type: 'radio', name: 'sp-names', id: 'sp-names-keep' });
+  const over = !names.length
+    ? undefined
+    : tier
+      ? h(
+          'div',
+          { class: 'sp-over', id: 'sp-over', role: 'radiogroup', 'aria-label': 'Items that say their name' },
+          h('span', {}, `${whoSpeaks(names, known)} ${says} now.`),
+          h('label', { class: 'check' }, replace, 'Play this sound instead'),
+          h('label', { class: 'check' }, keep, `Keep the spoken name${names.length === 1 ? '' : 's'}`),
+        )
+      : h('div', { class: 'sp-over', id: 'sp-over' }, `${whoSpeaks(names, known)} ${says} instead of this sound.`);
   openPicker(host, {
-    title: `Sound for ${label}`,
-    current: now.sound ?? (now.mixed ? now.usual : { volume: 300 }),
-    fallback: rules.some(hasPickedSound) ? { label: 'Filter\'s own' } : undefined,
+    title: `Sound for ${tier ? `all of ${label}` : label}`,
+    scope:
+      tier && known
+        ? h(
+            'div',
+            { class: 'sp-scope' },
+            h('span', {}, `Every item in ${label} gets it.`),
+            h('button', { type: 'button', class: 'btn small', id: 'sp-only', onclick: () => { document.querySelector<HTMLDialogElement>('#sound-picker')?.close(); pickItemSound(host, { item: known }); } }, `Only ${known}…`),
+          )
+        : undefined,
+    current: tierSoundChanged(host, rules, tier) ? (now.sound ?? (now.mixed ? now.usual : { volume: 300 })) : undefined,
+    fallback: { label: 'Default', title: `What the filter plays by itself: ${own.mixed ? 'different sounds' : soundName(own.sound)}`, sound: own.usual },
     volume: startVolume(now.usual),
-    extra,
+    over,
     use: async (sound) => {
-      const pick = sound?.file ? { ...sound, file: await host.forRules(sound.file) } : sound;
-      host.edit((d) => {
-        for (const b of blocks(d)) if (ids.has(b.id)) pick ? setRuleSound(b, pick) : clearRuleSound(b);
-      });
-      if (tier && over.checked) await host.setTierSpeaks(tier, false);
-      host.status(pick ? `${label} plays ${soundName(pick)}. Save to hear it in game.` : `${label} is back to the filter's own sounds.`);
+      if (!sound) return tierSoundChanged(host, rules, tier) ? useDefaultSounds(host, label, ids, tier ? [tier] : []) : undefined;
+      const pick = sound.file ? { ...sound, file: await host.forRules(sound.file) } : sound;
+      host.edit((d) => blocks(d).forEach((b) => ids.has(b.id) && setRuleSound(b, pick)));
+      const heard = !!pick.file || !!pick.alert;
+      const namesGo = heard && !!tier && names.length > 0 && replace.checked;
+      if (namesGo) await host.replaceNames(tier, true);
+      const live = blocks(host.doc()!).filter((b) => ids.has(b.id));
+      host.status(
+        heard
+          ? `${label} plays ${soundName(pick)}${namesGo ? ` instead of spoken names` : ''}.${stillSpeaking(host, live, known)} Save to hear it in game.`
+          : `${label} is silent.`,
+      );
     },
   });
 }
 
 /** Advanced: the sound file on a tier's rules, with buttons to hear, change and clear it. */
-export function ruleSoundRow(host: SoundHost, label: string, rules: FilterBlock[], tier?: ParentTier): HTMLElement[] {
+export function ruleSoundRow(host: SoundHost, label: string, rules: FilterBlock[], tier?: ParentTier, known?: string): HTMLElement[] {
   const ids = new Set(rules.map((b) => b.id));
   const { mixed, sound } = sharedSound(rules);
   const files = new Set(rules.flatMap((b) => ruleSound(b)?.file ?? []));
@@ -298,19 +369,16 @@ export function ruleSoundRow(host: SoundHost, label: string, rules: FilterBlock[
   return [
     h('span', { class: `sound-file${text === 'None' ? ' muted' : ''}`, title: files.size ? [...files].join('\n') : undefined }, text),
     ...(sound?.file ? [playButton(host, sound)] : []),
-    h('button', { type: 'button', class: 'btn small sound-choose', onclick: () => pickRuleSound(host, label, ids, tier) }, 'Choose…'),
-    ...(rules.some(hasPickedSound)
+    h('button', { type: 'button', class: 'btn small sound-choose', onclick: () => pickRuleSound(host, label, ids, tier, known) }, 'Choose…'),
+    ...(files.size && tierSoundChanged(host, rules, tier)
       ? [
           h(
             'button',
             {
               type: 'button',
               class: 'btn ghost icon sound-clear',
-              title: 'Back to the filter\'s own sound',
-              onclick: () => {
-                host.edit((d) => blocks(d).forEach((b) => ids.has(b.id) && clearRuleSound(b)));
-                host.status(`${label} is back to the filter's own sound${rules.length === 1 ? '' : 's'}.`);
-              },
+              title: 'Back to the default sound',
+              onclick: () => void useDefaultSounds(host, label, ids, tier ? [tier] : []),
             },
             icon('close', 14),
           ),
@@ -331,8 +399,8 @@ function warning(host: SoundHost, sound: SoundChoice, plays = true): string | un
 
 /** The warning for a tier's picked file that has gone from the folder. */
 export function missingFile(host: SoundHost, rules: FilterBlock[]): string | undefined {
-  const gone = rules.find((b) => hasPickedSound(b) && !host.has(ruleSound(b)!.file!));
-  return gone && `${ruleSound(gone)!.file} isn't in your PoE folder, so the filter's own sound plays instead.`;
+  const gone = rules.filter(isSoundChanged).map((b) => ruleSound(b)?.file).find((file) => file && !host.has(file));
+  return gone && `${gone} isn't in your PoE folder, so the filter's own sound plays instead.`;
 }
 
 // ---------------------------------------------------------------------------

@@ -31,7 +31,7 @@ Windows 10/11 and Node.js 20 or newer. Run everything from the repo root.
 | `npm install` | Installs dependencies. If Electron then fails to start, `npm rebuild electron uiohook-napi`. |
 | `npm start` | Builds to `dist/` and starts the app (tray icon). Main-process logs print to this terminal. |
 | `npm run dev` | Same, and opens the price overlay's dev tools. |
-| `npm run designer` / `guides` / `sales` / `exchange` | Same, with the loot filter designer, money guides, My sales or currency exchange window open. |
+| `npm run designer` / `guides` / `sales` / `exchange` / `bases` | Same, with the loot filter designer, money guides, My sales, currency exchange or Valuable bases window open. |
 | `npm run typecheck` | `tsc --noEmit` over `src`, `test` and `scripts`. The build does not type check. |
 | `npm test` | Vitest unit tests in `test/` (about 480 tests, under 10 seconds, offline). |
 | `npm run test:e2e` | Builds, then Playwright starts the real Electron app against a mock trade server (`e2e/`). |
@@ -130,6 +130,7 @@ one shared `RateLimiter` (`core/trade/rate-limiter.ts`), created once in
 | Crafting simulator (Ctrl+T): currencies used on a copy of the hovered item, the chance of every mod, undo and cost | `craft-overlay.ts` (window, item copy, prices) | `crafting/` (`import.ts` item text to CraftItem, `actions.ts` every currency and omen, `hand.ts` modifiers set by hand, `roll.ts` what can roll and the odds, `session.ts` undo and spending, `view.ts` the list, `art.ts` the currencies' pictures, `craft-data.json`) | `renderer/crafting/` | `test/crafting.test.ts`, `e2e/crafting.spec.ts` |
 | Screen check: reveal tiers, reward prices and Island Rumours (Ctrl+Q, F7) | `reveal-overlay.ts`, `windows-ocr.ts` (+ `assets/ocr.ps1`), `global-mouse.ts` (wheel over a list) | `mods/reveal.ts`, `pricing/reward-rows.ts` (rows, exchange prices), `pricing/reward-trade.ts` (gem rows via trade search), `expedition/rumours.ts` (the rumour list and matching), `panel-watch.ts` (hides reward prices when the list closes), `scroll-watch.ts` (reads it again when scrolled) | `renderer/reveal/` | `test/reveal`, `reward-rows`, `reward-trade`, `rumours`, `panel-watch`, `scroll-watch`, `e2e/reveal.spec.ts`, `rewards.spec.ts`, `rumours.spec.ts` |
 | Map biomes: Ctrl+Q over a map on the Atlas shows its biomes and what the player's Atlas passives do there, with a picker for those passives | `reveal-overlay.ts` (`showMap`), `biome-panel.ts` | `atlas/map-tooltip.ts` (finds the tooltip in the OCR, places the panel), `atlas/map-biomes.ts` (which passives go with which biome, second biomes, the saved picks) | `renderer/biomes/` | `test/map-biomes.test.ts`, `e2e/biomes.spec.ts` |
+| Temple planner: Ctrl+Q over the Temple Console marks the best squares for the dealt cards and medallions on the game's board, towards the biggest snake; the full plan is a tab away | `reveal-overlay.ts` (`showTemple`), `temple-panel.ts` (window, looks again when a card or medallion is used) | `temple/` (`screen.ts` reads the board, cards and medallions off the screenshot, `rooms.ts` rooms and what opens into what, `board.ts` tiers, power and what a close takes, `snake.ts` the planner, `medallions.ts` what each medallion does and where it goes) | `renderer/temple/` (`plan-worker.ts` runs the planner) | `test/temple.test.ts`, `e2e/temple.spec.ts` |
 | Loot filter designer (Ctrl+F) | `filter-designer.ts`, `game-sounds.ts`, `designer-market.ts` | `filter/` (parse, tiers, styles, strictness, build, chase bases, voices, drop sounds) | `renderer/filter-designer/` | `test/filter`, `parent-tiers`, `build-strictness`, `chase-bases`, `currency-tiers`, `unique-search`, `item-sounds`..., `e2e/filter-designer.spec.ts`, `simple-mode.spec.ts`... |
 | Reload in game (designer button: types `/reloaditemfilter` in chat) | `game-chat.ts` (+ `assets/focus-game.ps1`), `game-keys.ts` | `game-chat.ts`, `game-keys.ts` (chat key, picked filter) | `renderer/filter-designer/` | `test/game-chat.test.ts`, `game-keys.test.ts` |
 | Campaign guide (Ctrl+Shift+G) | `campaign-guide.ts`, `client-log.ts`, `log-tailer.ts` | `guide/campaign.ts` (route), `guide/engine.ts`, `guide/log-parser.ts` | `renderer/guide/` | `test/guide.test.ts`, `e2e/guide.spec.ts` |
@@ -137,6 +138,7 @@ one shared `RateLimiter` (`core/trade/rate-limiter.ts`), created once in
 | Trade market (WIP): the trade site in a `<webview>` signed in with the app's session, search history, saved searches (Check for new listings), pins, a PoB build's equipment screen, Compare a listing with the item it replaces; searches and pins other programs drop in the inbox folder (docs/inbox.md) | `trade-market.ts` (page, store, IPC), `trade-capture.ts` (the view's own API calls over the DevTools protocol, read only), `pob-sources.ts` (poe.ninja, pobb.in, codes, PoB's Builds folder), `inbox-folder.ts` (watches `inbox`, writes each drop's result) | `trade-market/` (`records.ts` history and `?q=` addresses, `describe.ts` search names, `listing-text.ts` listing to game text, `pins.ts`, `inbox.ts` reads a drop), `pob/` (`xml.ts`, `item.ts` PoB item text to game text, `build.ts`, `compare.ts` slots, diff, build totals) | `renderer/trade-market/` (`doll.ts` equipment screen and item tooltips, `compare-view.ts`), `preload/trade-guest.ts` (the Compare and Pin buttons on the site) | `test/trade-market.test.ts`, `test/trade-inbox.test.ts`, `test/pob.test.ts`, `e2e/trade-market.spec.ts` |
 | Path of Building (WIP, `--pob`): the loaded build laid out like PoB, as pictures: side panel of PoB's saved totals, Items (equipment screen, find one like it), Skills (gem panels, which ones Compare shows), Passive tree (PoB's tree on a canvas, the build's passives lit, weapon set ones in their colour, PoB's own icons, the ascendancy in the middle; editable: click to take or drop with PoB's own path and weapon set rules, Undo, what changes in PoB's offence/defence/other numbers; a jewel stash to try jewels in any socket, and a jewel maker for rare, magic, Time-Lost and unique jewels with PoB's data), Compare an item (illustrated steps, paste box, Ctrl+V anywhere, pins), Import build. Shares the build, PoB engine and Compare with the Trade market | `trade-market.ts` (`openPob`, both pages get the same state; tree edits, jewel stash, jewel maker data), `pob-engine/tree-data.ts` (tree.json from PoB's folder or its GitHub, icon sheets packed into one PNG), `src/pob-engine/bridge.lua` (`passives`: edits and hints worked out by PoB's PassiveSpec; `jewelData`, `jewelCheck`) | `pob/stats.ts` (side panel groups), `pob/tree.ts` (tree layout as PoB's PassiveTree.lua, the build's passives, edit helpers; read by `build.ts` `readPassives`), `pob/jewel-maker.ts` (unique variants/versions/groups/alt variants as PoB's Item.lua, PoB's generated uniques too, rolls, item text), `core/pob/jewel-art.ts` (the game's jewel art hotlinked from poe2db, by base and unique), `core/pob/tree-search.ts` (the tree's search: words in name, stats, options, kind, ascendancy; same-reading passives grouped) | `renderer/pob/` (`pob.ts`, `tree-view.ts`, `jewel-maker.ts`, `jewel-art.ts` jewel pictures, drawn gems when the art can't load, `pob.css`; uses `market.css`), `renderer/trade-market/` (`compare-host.ts` Compare panel for either page, `build-wizard.ts`, `ui.ts`) | `test/pob-stats.test.ts`, `test/pob-tree.test.ts`, `test/jewel-maker.test.ts`, `e2e/trade-market.spec.ts` ("the Path of Building page", its passive tree and its edits) |
 | Currency exchange lookup (F9) | `currency-exchange.ts` | `pricing/exchange-lookup.ts` (search, units, converter), `pricing/currency-market.ts` (`catalog`, `history`) | `renderer/currency-exchange/` (`chart.ts` draws the chart) | `test/exchange-lookup.test.ts`, `e2e/currency-exchange.spec.ts` |
+| Valuable bases: what the white bases the loot filter highlights (Exceptional and plain) sell for | `base-values.ts` (`valuable-bases.json`: prices by league), `filter-tier.ts` (`readBases`) | `pricing/base-values.ts` (what is due when), `pricing/base-value-lists.ts` (bases from the filter, or NeverSink's), `pricing/base-value-scan.ts` (searches, the price of a base, the slow background run) | `renderer/base-values/` | `test/base-values.test.ts`, `e2e/base-values.spec.ts` |
 | Dashboard: the main window, feature tiles and play session stats (F10, tray icon click); the apps open as pages in it, and its own Keybinds and General settings pages | `dashboard.ts` (`SettingsHooks`, key capture), `hosted-page.ts`, `session-tracker.ts` (reads `Client.txt` via `log-tailer.ts`) | `dashboard.ts` (tiles, `ViewId`), `keybinds.ts` (rows, key press to accelerator, which keys are allowed), `session/` (log lines, sessions, experience table) | `renderer/dashboard/` | `test/session.test.ts`, `test/keybinds.test.ts`, `e2e/dashboard.spec.ts` |
 | My sales (tray menu) | `sales-tracker.ts` | `sales/` | `renderer/sales/` | `test/sales.test.ts` |
 | Map history: each map's time, deaths and valuable drops (screen OCR while in a map), optional recording of each map, clips of a drop and montages of many drops (Dashboard, tray menu; off until set up) | `map-tracker.ts` (runs, watch list, history file), `filter-tier.ts` (the S tier of the filter picked in game, read again when saved), `drop-reader.ts` (screen OCR; `assets/ocr.ps1` takes the screenshot itself with a `screen:` request, because Electron's `desktopCapturer` holds up the main process for most of a second), `map-recorder.ts` (ffmpeg parts, join, clips, montages, thumbnails), `map-media.ts` (the `poe2pc-media://` scheme the player reads videos and thumbnails from, with byte ranges for seeking), `ffmpeg.ts` (the app's own ffmpeg first, else find one; check it) (+ `assets/game-audio.ps1`: the game's own sound by process loopback, captured on one thread and written on another so a slow reader never loses sound; `scripts/ffmpeg.mjs` fills `build/ffmpeg`, which the installer ships) | `maps/` (`map-runs.ts` runs from `Client.txt`, `drop-matcher.ts` OCR lines to drops, `history.ts` watch list and sums, `filter/parent-tiers.ts` `plainTierItems` the S tier's names, `ritual.ts` items bought in a Ritual's Favours window, from the tribute count and the prices hovered, `footage.ts` ffmpeg arguments (H.264 or AV1), recording presets, clip ranges, retention, `montage.ts` a montage's snaps (one around each drop, near ones joined) and their ffmpeg arguments, `player.ts` the timeline's events, media addresses, byte ranges) | `renderer/dashboard/` (`renderMapsPage`: setup steps and the head of the page; `map-library.ts` the map list, player, timeline and highlights; `montage-panel.ts` the Montage panel; `dom.ts` small DOM helpers both use) | `test/maps.test.ts`, `test/montage.test.ts`, `e2e/maps.spec.ts` |
@@ -222,6 +224,28 @@ text, options and art come from the money guides' `atlas-tree.json` and
 `atlas-choices.ts`. After a patch check that list too
 (`test/map-biomes.test.ts` fails when one is gone from the tree).
 
+The Temple Console is looked for before any OCR: its board is all pictures, so
+`core/temple/screen.ts` matches the game's room icons (`room-icons.json`,
+26 x 26 brightness made from poe2db's copies, the medallions' art too) against
+the middle of each square.
+Every place follows the display's height; a board too empty to be sure
+of is opened when the full read finds the console's title. `rooms.ts` and
+`board.ts` hold the temple's rules, checked against the real temple in
+`test/fixtures/temple/board.png`: every tier and doorway on it comes out as the
+game drew it. After a patch check those two, and the icons when rooms are
+added. `snake.ts` says why a snake and how it is searched for. The cards and
+medallions were measured on a real console with five and four of them
+(`hand.png`); a tray with other numbers of medallions hasn't been seen. The
+planner's window covers the display and is click-through except over its panel
+(the page tells main when the pointer is on it, as the campaign guide does).
+It looks at the cards and medallions a few times a second (`watchChanges` in
+`core/panel-watch.ts`) and reads the console again when one is used, or after
+a click on the board. While the player follows the plan it is kept
+(`followPlan`), so no mark moves to another square. Keep its marks off the
+middle of the cards and medallions: they are read with the plan still up. e2e
+hooks: `templeShot` (a PNG in place of the screen), `templeScreen` (what it
+sees from then on) and `templeState`; `test/temple-shot.ts` makes the pictures.
+
 The crafting simulator runs in its page: main only sends the item's text and
 the prices, and `core/crafting` does the rest. A currency that adds random
 mods describes the ways it can go as `Scenario`s (a Chaos Orb has one for
@@ -249,6 +273,10 @@ item, `item-sounds.ts`) are written on every save and taken off on open
 (`withoutGenerated`), so nothing that reads the open filter sees them. What
 the player picked is kept apart from them: spoken names in the designer's
 settings, item sounds as `# @sound` comments in the filter.
+
+Anything that changes a rule's sound calls `rememberSound` first (or goes
+through `setRuleSound`, `rule-sounds.ts`): it writes the rule's own sound down
+as `# @sound was` comments, which is what "Default" puts back.
 
 Uniques come from the trade site's `/data/items` and poe.ninja's prices
 (`UniqueData`, loaded by `loadUniques` in `designer.ts`). A filter tiers
@@ -405,6 +433,13 @@ edit them by hand, re-run the script:
 | `src/core/farming/atlas-tree.json` | `node scripts/build-atlas-data.mjs` | RePoE PoE2 export |
 | `src/core/pricing/exchange-items.json` | `node scripts/build-exchange-items.mjs` | RePoE PoE2 export |
 | `src/core/pricing/heart-mods.json` | `node scripts/build-heart-mods.mjs` | Path of Building PoE2 fork (`ModVeiled.lua`) |
+
+RePoE follows a patch within hours, Path of Building in a day or two and
+CraftedExile when its author gets to it. The two mod tables take their numbers
+from RePoE (`scripts/game-ranges.mjs`), so a first run on patch day already has
+the new ranges of the mods they know; run them again once the slower two have
+caught up, for new mods, bases and weights. `test/tiers.test.ts` checks the
+table's tiers against items copied from the game.
 
 ## Things that are easy to get wrong
 

@@ -44,6 +44,7 @@ import { registerMapMediaScheme, serveMapMedia } from './map-media';
 import { MapTracker } from './map-tracker';
 import { featureTiles } from '../core/dashboard';
 import { checkKeybind, KEYBINDS, keybindRows, type HotkeyId } from '../core/keybinds';
+import { BaseValuesWindow } from './base-values';
 import { CurrencyExchangeWindow } from './currency-exchange';
 import { PobEngine } from './pob-engine/engine';
 import { TradeMarketWindow } from './trade-market';
@@ -53,6 +54,7 @@ import { isSignedIn, openSignIn, poeFetch, signOut } from './poe-account';
 import { loggedFetch } from './check-log';
 import type { OcrLine } from '../core/mods/reveal';
 import { BiomePanel } from './biome-panel';
+import { seeTemple, TemplePanel } from './temple-panel';
 import { CraftOverlay } from './craft-overlay';
 import { RevealOverlay } from './reveal-overlay';
 import { SalesTracker } from './sales-tracker';
@@ -142,16 +144,18 @@ async function start(): Promise<void> {
   let tiers: TierChecker | null = null;
   let reveal: RevealOverlay | null = null;
   let biomes: BiomePanel | null = null;
+  let temple: TemplePanel | null = null;
   let craft: CraftOverlay | null = null;
   /** The window in front, while the foreground watcher runs; undefined when it doesn't. */
   let lastForeground: ForegroundWindow | undefined;
   const syncCloseKey = () => {
-    if (overlay.visible || tiers?.visible || reveal?.visible || biomes?.visible || craft?.visible) {
+    if (overlay.visible || tiers?.visible || reveal?.visible || biomes?.visible || temple?.visible || craft?.visible) {
       hotkeys.set('close', store.get().hotkeys.closeOverlay, () => {
         overlay.hide();
         tiers?.hide();
         reveal?.hide();
         biomes?.hide();
+        temple?.hide();
         craft?.hide();
       });
     } else hotkeys.clear('close');
@@ -162,6 +166,7 @@ async function start(): Promise<void> {
   let rewardChecker: PriceChecker | null = null;
   const screenCheckKey = () => label(store.get().hotkeys.screenCheck || store.get().hotkeys.revealCheck);
   biomes = new BiomePanel(store, screenCheckKey, syncCloseKey);
+  temple = new TemplePanel(screenCheckKey, syncCloseKey);
   reveal = new RevealOverlay(
     screenCheckKey,
     () => tiers!.lastItem,
@@ -169,6 +174,7 @@ async function start(): Promise<void> {
     () => (rewardChecker ??= createChecker(store)).context(),
     () => (lastForeground ? isGameWindow(lastForeground) : undefined),
     biomes,
+    temple,
   );
   // Copies with Ctrl+Alt+C only while Alt doesn't pin tooltips in the game.
   const gameKeys = new GameKeyBindings();
@@ -281,6 +287,14 @@ async function start(): Promise<void> {
   const dropReader = new DropReader(gameInFront);
   // e2e runs name the "picked" filter (in POE2PC_FILTER_DIR) instead of reading the game's settings.
   const filterTier = new LootFilterTier(() => (e2e ? process.env.POE2PC_ITEM_FILTER : gameKeys.itemFilter()), gameFilterFolder);
+  // What the filter's valuable white bases sell for, through the overlay's
+  // checker (same league and rate limiter). e2e runs don't pause between them.
+  const baseValues = new BaseValuesWindow(
+    () => service.context(),
+    () => filterTier.readBases(),
+    e2e ? async (url: string) => void tradeLinks.push(url) : undefined,
+    e2e ? { gapMs: 0, reserve: 0 } : {},
+  );
   const mapTracker = new MapTracker({
     config: () => store.get().maps,
     save: () => store.save(),
@@ -306,6 +320,7 @@ async function start(): Promise<void> {
     tradeMarket: () => tradeMarket.open(),
     pathOfBuilding: () => tradeMarket.openPob(),
     currencyExchange: () => currencyExchange.open(),
+    baseValues: () => baseValues.open(),
     filterDesigner: () => void designer.open(),
     moneyGuides: () => moneyGuides.open(),
     sales: () => sales.open(),
@@ -376,7 +391,7 @@ async function start(): Promise<void> {
     mapTracker,
   );
   // The apps open as pages inside the dashboard's window, not as windows of their own.
-  for (const appPage of [tradeMarket, currencyExchange, designer, moneyGuides, sales, appearanceWindow]) appPage.host = dashboard;
+  for (const appPage of [tradeMarket, currencyExchange, baseValues, designer, moneyGuides, sales, appearanceWindow]) appPage.host = dashboard;
 
   // Overlays stay on top only while PoE2 or this app is in front; with another
   // app focused they hide and come back with the game (overlay-gate.ts). Off in
@@ -667,6 +682,7 @@ async function start(): Promise<void> {
       { label: withKey('Loot filter designer', keys.filterDesigner, designerKeyOk), click: () => void designer.open() },
       { label: withKey('Money making guides', keys.moneyGuides, moneyKeyOk), click: () => moneyGuides.open() },
       { label: withKey('Currency exchange', keys.currencyExchange, currencyKeyOk), click: () => currencyExchange.open() },
+      { label: 'Valuable bases', click: () => baseValues.open() },
       { label: 'My sales', click: () => sales.open() },
       { label: 'Map history', click: () => dashboard.showView('maps') },
       // Ends the map now rather than when the next starts: its video is ready at once.
@@ -700,10 +716,12 @@ async function start(): Promise<void> {
                 { label: 'Mod tiers', click: () => tiers!.openDevTools() },
                 { label: 'Screen check', click: () => reveal!.openDevTools() },
                 { label: 'Map biomes', click: () => biomes!.openDevTools() },
+                { label: 'Temple planner', click: () => temple!.openDevTools() },
                 { label: 'Crafting simulator', click: () => craft!.openDevTools() },
                 { label: 'Campaign guide', click: () => guide.openDevTools() },
                 { label: 'Money making guides', click: () => moneyGuides.openDevTools() },
                 { label: 'Currency exchange', click: () => currencyExchange.openDevTools() },
+                { label: 'Valuable bases', click: () => baseValues.openDevTools() },
                 { label: 'Trade market', click: () => tradeMarket.openDevTools() },
                 { label: 'Trade market (trade site)', click: () => tradeMarket.openGuestDevTools() },
                 { label: 'Path of Building', click: () => tradeMarket.openPobDevTools() },
@@ -751,6 +769,7 @@ async function start(): Promise<void> {
   if (process.argv.includes('--filter-designer')) designer.open();
   if (process.argv.includes('--money-guides')) moneyGuides.open();
   if (process.argv.includes('--currency-exchange')) currencyExchange.open();
+  if (process.argv.includes('--valuable-bases')) baseValues.open();
   if (process.argv.includes('--trade-market')) tradeMarket.open();
   if (process.argv.includes('--pob')) tradeMarket.openPob();
   if (process.argv.includes('--sales')) sales.open();
@@ -774,7 +793,8 @@ async function start(): Promise<void> {
       },
       /** Opens the currency exchange window, with an item shown if named. */
       openCurrencyExchange: (name?: string) => void currencyExchange.open(name),
-      /** Trade pages the currency exchange window (and the Trade market) opened in the browser, in order. */
+      openBaseValues: () => void baseValues.open(),
+      /** Trade pages the currency exchange window (and the Trade market, and Valuable bases) opened in the browser, in order. */
       tradeLinks: () => [...tradeLinks],
       /** Opens the Trade market, on a trade page if given. */
       openTradeMarket: (url?: string) => void tradeMarket.open(url),
@@ -801,14 +821,36 @@ async function start(): Promise<void> {
       rumourLines: (lines: OcrLine[]) => reveal!.showRumours(lines),
       atlasMapLines: (lines: OcrLine[]) => reveal!.showMap(lines),
       biomeState: () => biomes!.state,
+      /** The temple planner over this picture of the screen, as the screen check opens it. False when it shows no Temple Console. */
+      templeShot: async (png: string) => {
+        const sight = seeTemple(nativeImage.createFromBuffer(Buffer.from(png, 'base64')));
+        return !!sight && reveal!.showTemple(sight);
+      },
+      templeState: () => temple!.state,
+      /** What the temple planner sees when it looks at the screen, until it's called again. */
+      templeScreen: (png: string) => temple!.pretend(nativeImage.createFromBuffer(Buffer.from(png, 'base64'))),
       revealBusy: (cursor?: { x: number; y: number }) => reveal!.showBusy(undefined, cursor),
       revealState: () => reveal!.state,
+      /**
+       * The screen check's hotkey, with these lines (screen DIPs) as what each
+       * of its reads finds; a read not named finds nothing. Resolves to the
+       * reads made, in order.
+       */
+      screenCheck: async (lines: Record<string, OcrLine[]>) => {
+        const reads: string[] = [];
+        reveal!.readPart = async (read) => {
+          reads.push(read);
+          return { lines: lines[read] ?? [], crop: { x: 0, y: 0, width: 1, height: 1 }, zoom: 1 };
+        };
+        await reveal!.toggle();
+        return reads;
+      },
+      /** A mouse wheel turn at a screen point, as the mouse hook would hear it (physical pixels). */
+      scrollWheel: (x: number, y: number) => reveal!.mouse.emit('wheel', x, y),
       /**
        * Stands in for the screen while reward prices watch their list: every
        * look sees this one colour, until it's called again.
        */
-      /** A mouse wheel turn at a screen point, as the mouse hook would hear it (physical pixels). */
-      scrollWheel: (x: number, y: number) => reveal!.mouse.emit('wheel', x, y),
       fakeListScreen: (rgb: [number, number, number]) => {
         reveal!.sampleScreen = async (_rect, { cols, rows }) => {
           const cells = new Uint8Array(cols * rows * 3);
@@ -845,6 +887,7 @@ async function start(): Promise<void> {
     tiers!.destroy();
     reveal!.destroy();
     biomes!.destroy();
+    temple!.destroy();
     craft!.destroy();
     sales.destroy();
     sessionTracker.stop();

@@ -1,3 +1,4 @@
+import { raiseValue } from '../item/parser';
 import type { ParsedItem } from '../item/types';
 import { bundledModDatabase } from '../mods/load';
 import { lineRanges, type ModDatabase } from '../mods/mod-db';
@@ -58,6 +59,9 @@ export function anyElementDamage(
   const floor = Math.min(...picked.map((i) => values[i]!.modLevel!));
   const tier = Math.max(...picked.map((i) => values[i]!.tier ?? 0));
 
+  // Quality that raises the item's own damage raises what a like copy has.
+  const raise = Math.min(...picked.map((i) => item.mods[i]!.raised?.percent ?? 0));
+
   const base = db.resolveBase(item.baseType, item.itemClass);
   const filters: StatGroupDraft['filters'] = [];
   for (const type of DAMAGE_TYPES) {
@@ -69,7 +73,7 @@ export function anyElementDamage(
     const stat = index.find('explicit', [type.trade]);
     if (!same || !stat) continue;
     const ranges = lineRanges(same.lines[0] ?? '');
-    const lows = ranges.map(([min]) => min);
+    const lows = ranges.map(([min]) => raiseValue(min, raise));
     const min = lows.length ? Math.floor((lows.reduce((a, b) => a + b, 0) / lows.length) * 10) / 10 : undefined;
     filters.push({ id: stat.id, label: type.name, min });
   }

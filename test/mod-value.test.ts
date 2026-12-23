@@ -40,8 +40,8 @@ describe('statWorth', () => {
     expect(statWorth('IncreasedLife')).toEqual({ worth: 'key', bar: WORTH_BAR.key });
     expect(statWorth('FireResistance').worth).toBe('key');
     expect(statWorth('ColdAndChaosDamageResistance').worth).toBe('key');
-    expect(statWorth('WeaponSpellDamageAndMana').worth).toBe('key');
-    expect(statWorth('TrapDamageOnWeapon').worth).toBe('key');
+    expect(statWorth('WandMoreSpellDamageManaHybrid').worth).toBe('key');
+    expect(statWorth('LocalCriticalStrikeChance').worth).toBe('key');
     // Attributes count from the top tier or two (2026-12-14).
     expect(statWorth('Strength')).toEqual({ worth: 'normal', bar: WORTH_BAR.normal });
     expect(statWorth('DexterityAndIntelligence').worth).toBe('normal');
@@ -85,8 +85,8 @@ describe('modValues', () => {
     const item = parseItem(fixture('items/rare-gloves.txt'));
     const values = modValues(item)!;
     const life = values[item.mods.findIndex((m) => m.text === '+113 to maximum Life')]!;
-    expect(life).toMatchObject({ side: 'prefix', tier: 2, tierCount: 9, worth: 'key', verdict: 'valuable' });
-    expect(life.score).toBeCloseTo(0.9, 2);
+    expect(life).toMatchObject({ side: 'prefix', tier: 3, tierCount: 9, worth: 'key', verdict: 'valuable' });
+    expect(life.score).toBeCloseTo(0.77, 2);
     expect(verdicts('rare-gloves.txt')).toEqual({
       'Adds 2 to 46 Lightning damage to Attacks': 'valuable',
       '+113 to maximum Life': 'valuable',
@@ -117,15 +117,30 @@ describe('modValues', () => {
     });
   });
 
-  it('values trap damage and trap skill levels on a trap tool', () => {
+  it('values weapon damage, crit chance and trap skill levels on a trap tool', () => {
+    // Since 1.0 traps roll ordinary weapon mods in place of trap damage and trap crit.
+    const item = parseItem(
+      fixture('items/rare-trap-tool.txt')
+        .replace('98% increased Trap Damage', '160% increased Physical Damage')
+        .replace('+120 to maximum Mana', '+126 to Accuracy Rating')
+        .replace('85% increased Critical Hit Chance with Traps', '60% increased Critical Hit Chance'),
+    );
+    const values = modValues(item)!;
     // The mod table says "Trap Skill Gems"; the game says "Trap Skills".
-    expect(verdicts('rare-trap-tool.txt')).toEqual({
-      '98% increased Trap Damage': 'valuable',
-      '+120 to maximum Mana': 'filler',
+    expect(Object.fromEntries(item.mods.map((m, i) => [m.text, values[i]?.verdict]))).toEqual({
+      '160% increased Physical Damage': 'valuable',
+      '+126 to Accuracy Rating': 'filler',
       '+3 to Level of all Trap Skills': 'valuable',
-      '85% increased Critical Hit Chance with Traps': 'valuable',
+      '60% increased Critical Hit Chance': 'valuable',
       'Gain 30 Life per enemy killed': 'filler',
     });
+  });
+
+  it('values the more spell damage wands roll since 1.0', () => {
+    const wand = ['Item Class: Wands', 'Rarity: Rare', 'Grim Song', 'Withered Wand', '--------', 'Item Level: 82', '--------'];
+    const verdict = (line: string) => modValues(parseItem([...wand, line].join('\n')))![0]?.verdict;
+    expect(verdict('45% more Spell Damage')).toBe('valuable');
+    expect(verdict('12% more Spell Damage')).toBe('low');
   });
 
   it('can not judge mods missing from the table, or uniques', () => {

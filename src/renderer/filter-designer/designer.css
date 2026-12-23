@@ -461,7 +461,14 @@ input:disabled, select:disabled { opacity: 0.4; }
 .sp-empty { padding: 28px 16px; text-align: center; color: var(--muted); }
 .sp-error { color: var(--danger); font-size: 13px; }
 .sp-error:empty { display: none; }
-.sp-extra { font-size: 13px; }
+.sp-scope { display: flex; align-items: center; gap: 12px; margin-top: -4px; color: var(--muted); font-size: 13px; }
+.sp-over {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 12px; border-radius: 10px; font-size: 13px;
+  border: 1px solid var(--gold-line); background: var(--gold-soft);
+}
+.sp-over[hidden] { display: none; }
+.sp-over .check { color: var(--text); }
+.sp-over input { accent-color: var(--gold); }
 .sp-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .sp-gap { flex: 1; }
 .sp-foot .voice-volume input[type='range'] { width: 180px; }

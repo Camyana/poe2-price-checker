@@ -571,7 +571,7 @@ test('prices: update unique tiers by poe.ninja prices', async () => {
   await expect(page.locator('#save')).toHaveText('Saved');
   const text = saved();
   expect(text).toContain('\tBaseType == "Lamellar Mail" "Maji Platemail"\r\n');
-  expect(text).toContain('\tBaseType == "Ancient Mail" "Shortsword"\r\n');
+  expect(text).toContain('\tBaseType == "Ancient Mail" "Runemastered Shortsword" "Shortsword"\r\n');
   expect(text).toContain('\tBaseType == "Assassin Garb" "Torn Gloves"\r\n');
   // Undo puts them back in one step.
   await page.keyboard.press('Control+z');
@@ -676,6 +676,11 @@ test('sounds: one sound for a whole tier', async () => {
   const page = await openSimple(join(fixtures, 'currency-tiers.filter'));
   await page.locator('.s-rail-btn[data-page="sounds"]').click();
   const s = page.locator('.s-sound-select[data-tier="s"]');
+  // Untouched tiers are on their default, and there is nothing to reset.
+  await expect(s).toHaveValue('default');
+  const own = (await s.locator('option:checked').textContent())!;
+  expect(own).toMatch(/^Default \((Sound \d+|Mixed)\)$/);
+  await expect(page.locator('#s-sounds-reset')).toBeDisabled();
   await s.selectOption('5');
   await expect(page.locator('#status')).toContainText('S tier plays sound 5');
   await expect(page.locator('.s-sound-select[data-tier="s"]')).toHaveValue('5');
@@ -684,6 +689,23 @@ test('sounds: one sound for a whole tier', async () => {
   await page.locator('#save').click();
   await expect(page.locator('#save')).toHaveText('Saved');
   expect(saved()).toMatch(/\$tier->s [^\n]*\n(?:\t[^\n]*\n)*?\tPlayAlertSound 5 /);
+
+  // Default says what it brings back, and does so for one tier or for all of them.
+  await expect(s.locator('option').first()).toHaveText(own);
+  await s.selectOption('default');
+  await expect(page.locator('#status')).toContainText('S tier is back to its default sounds.');
+  await expect(s).toHaveValue('default');
+  await s.selectOption('none');
+  await shot(page, 'sounds-tier-changed');
+  await page.locator('#s-sounds-reset').click();
+  await expect(page.locator('#status')).toContainText('Every tier is back to its default sounds.');
+  await expect(s.locator('option:checked')).toHaveText(own);
+  await expect(page.locator('.s-sound-select[data-tier="e"]')).toHaveValue('default');
+  await expect(page.locator('#s-sounds-reset')).toBeDisabled();
+  await shot(page, 'sounds-tier-default');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  expect(saved()).toBe(readFileSync(join(fixtures, 'currency-tiers.filter'), 'utf8'));
 });
 
 /** Fills the filter folder like a player's: a loose sound, a voice's reaction, a clip named after an item, a sound pack. */
@@ -706,7 +728,7 @@ test('sounds: a sound file from the PoE folder for a whole tier, and back', asyn
 
   // Every sound file already there is found, in folders too; clips named after items get a group of their own.
   await own.click();
-  await expect(picker.locator('h2')).toHaveText('Sound for S tier');
+  await expect(picker.locator('h2')).toHaveText('Sound for all of S tier');
   await expect.poll(() => pickerGroups(page)).toEqual(['In your PoE folder2', 'my pack/loud1', 'Item names in your PoE folder1']);
   await page.locator('#sp-search').fill('raid');
   await expect(picker.locator('.sp-row')).toHaveText(['air raid']);
@@ -714,13 +736,30 @@ test('sounds: a sound file from the PoE folder for a whole tier, and back', asyn
   await expect(picker.locator('.sp-row.active')).toHaveAttribute('data-file', 'my pack/loud/air raid.wav');
   await expect.poll(() => page.evaluate(() => (window as any).__designerPreview.lastPlayed)).toEqual({ id: 'my pack/loud/air raid.wav', source: 'clip' });
   await page.locator('#sp-volume').fill('200');
+  // Divine Orb has a clip, and a spoken name plays over its tier's sound: keeping it is a choice, and shown.
+  const row = page.locator('.s-sound-row[data-tier="s"]');
+  await expect(page.locator('#sp-over')).toContainText('Divine Orb says its name now.');
+  await expect(page.locator('#sp-names-replace')).toBeChecked();
   await shot(page, 'sounds-picker-tier');
+  await page.locator('#sp-names-keep').check();
   await page.locator('#sp-use').click();
   await expect(picker).toHaveCount(0);
   await expect(select.locator('option:checked')).toHaveText('air raid');
-  await expect(page.locator('#status')).toContainText('S tier plays air raid');
+  await expect(page.locator('#status')).toContainText('S tier plays air raid. Divine Orb still says its name.');
+  await expect(row.locator('.sound-warn')).toHaveText('Divine Orb still says its name. Untick TTS to play this sound for all of S tier.');
   await page.locator('#save').click();
   await expect(page.locator('#save')).toHaveText('Saved');
+  expect(saved()).toContain('# [SAY] Divine Orb');
+
+  // Left as it opens, the sound goes to every item in the tier.
+  await own.click();
+  await page.locator('#sp-use').click();
+  await expect(page.locator('#status')).toContainText('S tier plays air raid instead of spoken names.');
+  await expect(row.locator('.sound-warn')).toHaveCount(0);
+  await expect(row.locator('.s-sound-tts input')).not.toBeChecked();
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  expect(saved()).not.toContain('[SAY]');
   // The tier's alert stays as what plays if the file is ever gone.
   expect(saved()).toMatch(/\$tier->s [^\n]*\n(?:\t[^\n]*\n)*?\tPlayAlertSound \d+[^\n]*\n(?:\t[^\n]*\n)*?\tCustomAlertSoundOptional "my pack\/loud\/air raid.wav" 200\n/);
 
@@ -731,14 +770,38 @@ test('sounds: a sound file from the PoE folder for a whole tier, and back', asyn
   await expect(select.locator('option:checked')).toHaveText('Woah Jackpot');
   expect(existsSync(join(filterDir, 'sounds/Woah Jackpot.wav'))).toBe(true);
 
-  // Back to what the filter played by itself.
+  // Back to what the filter played by itself, spoken names included: the picked sound had replaced them.
   await own.click();
   await picker.locator('.sp-chip[data-sound="default"]').click();
   await page.locator('#sp-use').click();
-  await expect(select.locator('option:checked')).toHaveText(/^Sound \d+$|^Mixed$/);
+  await expect(page.locator('#status')).toContainText('S tier is back to its default sounds, spoken names too.');
+  await expect(select).toHaveValue('default');
+  await expect(row.locator('.s-sound-tts input')).toBeChecked();
   await page.locator('#save').click();
   await expect(page.locator('#save')).toHaveText('Saved');
   expect(saved()).not.toMatch(/@sound|CustomAlertSoundOptional/);
+  expect(saved()).toContain('# [SAY] Divine Orb');
+
+  // Names the player switched off by hand stay off.
+  await row.locator('.s-sound-tts input').uncheck();
+  await select.selectOption('3');
+  await select.selectOption('default');
+  await expect(page.locator('#status')).toContainText('S tier is back to its default sounds.');
+  await expect(row.locator('.s-sound-tts input')).not.toBeChecked();
+  await row.locator('.s-sound-tts input').check();
+
+  // A tier's row is styled after an item everyone knows. A sound meant for that item alone goes on the item.
+  await expect(row.locator('.item-label')).toHaveText('S tier');
+  await own.click();
+  await page.locator('#sp-only').click();
+  await expect(picker.locator('h2')).toHaveText('Sound for Divine Orb');
+  await picker.locator('.sp-row[data-file="gong.wav"]').click();
+  await page.locator('#sp-use').click();
+  await expect(page.locator('#item-sound-rows .item-sound-row')).toHaveAttribute('data-item', 'Divine Orb');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  expect(saved()).toMatch(/# \[SOUND\] Divine Orb [^\n]*\n(?:\t[^\n]*\n)*?\tCustomAlertSoundOptional "gong.wav" 300\n/);
+  expect(saved()).toContain('# @sound "Divine Orb" "gong.wav" 300');
 });
 
 test('sounds: an item and a unique with their own sound, added from a file', async () => {
@@ -821,6 +884,13 @@ test('advanced: own sound files in the tier panel, a rule and an item', async ()
   await expect(page.locator('#rule-sound-file .sound-file')).toHaveText('gong');
   await page.locator('#sound-id').selectOption('4');
   await expect(page.locator('#rule-sound-file .sound-file')).toHaveText('None');
+
+  // The rule's default, then the whole tier's.
+  await page.locator('#sound-id').selectOption('default');
+  await expect(page.locator('#sound-id option[value="default"]')).toHaveCount(0);
+  await page.locator('#tier-sound').selectOption('default');
+  await expect(tier.locator('.sound-file')).toHaveText('None');
+  await expect(page.locator('#tier-sound option[value="default"]')).toHaveCount(0);
 
   await page.locator('#search').fill('exalted orb');
   await page.locator('.result', { hasText: 'Exalted Orb' }).first().click();

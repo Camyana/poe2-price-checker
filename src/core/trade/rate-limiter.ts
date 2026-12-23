@@ -78,6 +78,16 @@ class PolicyState {
     return wait;
   }
 
+  /**
+   * Milliseconds between requests that use the windows up evenly with
+   * `reserve` of each left free, instead of all at once and then a wait. The
+   * longest window is left out: it is there for a day's use, not for pace.
+   */
+  pace(reserve: number): number {
+    const short = this.rules.filter((r) => r.periodSec <= LONG_WINDOW_SEC && r.maxHits > 0);
+    return Math.max(0, ...short.map((r) => (r.periodSec * 1000) / Math.max(1, r.maxHits * (1 - Math.min(reserve, 0.9)))));
+  }
+
   record(now: number): void {
     this.history.push(now);
     const longest = Math.max(60, ...this.rules.map((r) => r.periodSec)) * 1000;
@@ -182,6 +192,11 @@ export class RateLimiter {
    */
   waitTime(bucket: string, reserve = 0, longReserve = reserve): number {
     return this.policyFor(bucket).waitTime(this.clock.now(), reserve, longReserve);
+  }
+
+  /** How far apart to space a long run of requests in this bucket, by the rules seen so far (0 before the first answer). */
+  pace(bucket: string, reserve = 0): number {
+    return this.policyFor(bucket).pace(reserve);
   }
 
   /**

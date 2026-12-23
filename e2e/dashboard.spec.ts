@@ -118,7 +118,7 @@ test('shows the play session from Client.txt and opens the features', async () =
 
   // The apps with their keys, then the settings pages. One line per tile.
   await expect(page.locator('.tile-group h2')).toHaveText(['Apps', 'Settings']);
-  await expect(page.locator('[data-group="app"] .tile-name')).toHaveText(['Trade market', 'Path of Building', 'Currency exchange', 'Loot filter designer', 'Money making guides', 'My sales', 'Map history']);
+  await expect(page.locator('[data-group="app"] .tile-name')).toHaveText(['Trade market', 'Path of Building', 'Currency exchange', 'Valuable bases', 'Loot filter designer', 'Money making guides', 'My sales', 'Map history']);
   await expect(page.locator('[data-group="settings"] .tile-name')).toHaveText(['Keybinds', 'Overlay appearance', 'General']);
   // The Trade market and the Path of Building page are works in progress, and the rail says so (only for them).
   await expect(page.locator('.wip-tag')).toHaveText(['WIP', 'WIP']);
@@ -197,7 +197,7 @@ test('shows the play session from Client.txt and opens the features', async () =
   await expect(page.locator('body')).toHaveClass(/collapsed/);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(toggle).toHaveAttribute('aria-label', 'Expand the menu');
-  await expect(page.locator('.tile-short:visible')).toHaveText(['D', 'TM', 'POB', 'CE', 'LFD', 'MMG', 'MS', 'MH', 'K', 'OA', 'G']);
+  await expect(page.locator('.tile-short:visible')).toHaveText(['D', 'TM', 'POB', 'CE', 'VB', 'LFD', 'MMG', 'MS', 'MH', 'K', 'OA', 'G']);
   await expect(page.locator('.tile-name:visible')).toHaveCount(0);
   await expect(page.locator('[data-feature="moneyGuides"]')).toHaveAttribute('aria-label', 'Money making guides (Ctrl+O)');
   area = await page.locator('#page-area').boundingBox();

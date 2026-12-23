@@ -119,6 +119,11 @@ export class TradeApi {
     return this.limiter.waitTime(bucket, reserve, longReserve);
   }
 
+  /** How far apart (ms) a long background run should space its requests to leave `reserve` free all along. */
+  pace(bucket: 'search' | 'fetch', reserve: number): number {
+    return this.limiter.pace(bucket, reserve);
+  }
+
   /** URL of the trade site page that shows this search. */
   searchPageUrl(league: string, searchId: string): string {
     return `${this.baseUrl}/trade2/search/${this.realm}/${encodeURIComponent(league)}/${searchId}`;

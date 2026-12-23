@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://web.poecdn.com https://www.pathofexile.com"
+    />
+    <title>Valuable bases</title>
+    <link rel="stylesheet" href="bases.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">Valuable bases</span>
+      </div>
+      <div id="rates" class="rates"></div>
+      <button id="update" class="btn gold" title="Prices the valuable ones again now">Update prices</button>
+    </header>
+
+    <div id="progress" class="progress" role="status" hidden>
+      <span class="spin" aria-hidden="true"></span>
+      <span id="progress-text"></span>
+      <button id="stop" class="link">Stop</button>
+    </div>
+    <div id="notice" class="notice" hidden></div>
+
+    <div class="tools">
+      <div id="kinds" class="seg" role="radiogroup" aria-label="Which bases"></div>
+      <div id="mins" class="seg" role="radiogroup" aria-label="Worth at least"></div>
+      <input id="search" type="search" placeholder="Find a base or an item class" autocomplete="off" spellcheck="false" />
+    </div>
+
+    <main class="table">
+      <div class="head" role="row">
+        <span></span>
+        <span>Base</span>
+        <span class="num">Goes for</span>
+        <span class="num">At a lower item level</span>
+        <span class="num">Listed</span>
+        <span class="num">Checked</span>
+        <span></span>
+      </div>
+      <div id="list" class="list"></div>
+    </main>
+    <footer id="source" class="source"></footer>
+    <script src="bases.js"></script>
+  </body>
+</html>

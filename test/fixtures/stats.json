@@ -46,6 +46,11 @@
       "label": "Explicit",
       "entries": [
         {
+          "id": "explicit.stat_9187492",
+          "text": "# to Level of all Melee Skills",
+          "type": "explicit"
+        },
+        {
           "id": "explicit.stat_3299347043",
           "text": "+# to maximum Life",
           "type": "explicit"

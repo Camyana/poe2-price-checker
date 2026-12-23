@@ -170,6 +170,41 @@ describe('checkTiers (advanced Ctrl+Alt+C)', () => {
     expect(r.abyss).toMatchObject({ prefixes: 2, suffixes: 1, hasDesecrated: true, bone: 'Collarbone' });
   });
 
+  /** The same amulet with one mod line of its own, as the advanced copy gives it. */
+  const amulet = (header: string, line: string) => [...advanced.split('\n').slice(0, 10), header, line].join('\n');
+
+  it('goes by the affix the game names when a patch has moved its range', () => {
+    // 45 is Robust's in the table, but the game says it's a Healthy roll of 42 to 48.
+    const [life] = checkTiers(amulet('{ Prefix Modifier "Healthy" (Tier: 3) — Life }', '+45(42-48) to maximum Life'), db).rows;
+    expect(life).toMatchObject({ affix: 'Healthy', tier: 3, gameTier: 3, status: 'matched', rollPercent: 50 });
+    expect(life!.values).toEqual([{ value: 45, min: 42, max: 48 }]);
+  });
+
+  it('keeps an older roll at its own tier, and says it is out of range', () => {
+    const [life] = checkTiers(amulet('{ Prefix Modifier "Healthy" (Tier: 3) — Life }', '+15(20-39) to maximum Life'), db).rows;
+    expect(life).toMatchObject({ affix: 'Healthy', tier: 3, status: 'out-of-range' });
+    expect(life!.rollPercent).toBeUndefined();
+  });
+
+  it('does not take a new base for the one its name ends in', () => {
+    const r = checkTiers(advanced.replace('Gold Amulet', 'Enriched Gold Amulet'), db);
+    expect(r).toMatchObject({ baseType: 'Enriched Gold Amulet', baseKnown: false });
+    // It still rolls as an amulet.
+    expect(r.rows.map((x) => [x.tier, x.tierCount])).toEqual([[2, 4], [3, 4], [1, 1]]);
+  });
+
+  // Copied from the game. A table from before a patch fails here: until
+  // Dec 23 2026 the bundled one still had the tiers from before 1.0, where
+  // +103 life on an amulet was tier 2.
+  it.each(['rare-amulet-quality-advanced', 'rare-bow-desecrated-advanced', 'rare-crossbow-advanced', 'rare-helmet-hybrids-advanced'])(
+    'gives the same tiers as the game: %s',
+    (name) => {
+      const rows = checkTiers(fixture(`items/${name}.txt`), bundledModDatabase()).rows.filter((x) => x.status !== 'unknown');
+      expect(rows.length).toBeGreaterThan(3);
+      expect(rows.map((x) => [x.affix, x.tier])).toEqual(rows.map((x) => [x.affix, x.gameTier]));
+    },
+  );
+
   it('matches the shipped advanced fixture against the bundled mod table', () => {
     const r = checkTiers(fixture('items/rare-ring-advanced.txt'), bundledModDatabase());
     expect(r.rows.map((x) => [x.affix, x.status])).toEqual([

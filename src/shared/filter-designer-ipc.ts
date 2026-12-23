@@ -94,6 +94,11 @@ export interface TtsSettings {
    * file name. Missing in settings saved before tier overrides existed.
    */
   offTiers?: Record<string, string[]>;
+  /**
+   * The tiers of `offTiers` whose names went quiet for a sound picked to play
+   * instead, by filter file name: the tier's default sound brings them back.
+   */
+  namesReplaced?: Record<string, string[]>;
   /** The voice every filter speaks in ("original" or a pack id), unless set for one below. Missing: the default. */
   voice?: string;
   /** Voices picked for one filter, by filter file name. */

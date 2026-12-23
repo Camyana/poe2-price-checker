@@ -71,6 +71,8 @@ function isRepoRoot(dir: string): boolean {
 /** How deep the search for sound files goes below the filter folder, and how many it lists at most. */
 const SOUND_FOLDER_DEPTH = 4;
 const MAX_SOUND_FILES = 20_000;
+/** How long the trade site's unique list is used before asking again. */
+const UNIQUE_LIST_MS = 60 * 60 * 1000;
 
 /** Clips a pack folder holds besides its spoken names: the card previews. */
 const isPreviewFile = (name: string) => name.toLowerCase().startsWith('preview-');
@@ -93,8 +95,10 @@ export class FilterDesigner {
   host?: PageHost;
   /** Files already backed up this session, so a backup always holds the pre-edit file. */
   private readonly backedUp = new Set<string>();
-  /** The trade site's unique list, fetched once a session (a failed fetch is retried next time). */
-  private uniques?: Promise<UniqueBase[]>;
+  /** The trade site's unique list and when it was asked for; a failed fetch is retried next time. */
+  private uniques?: { at: number; list: Promise<UniqueBase[]> };
+  /** The last list that arrived, for when the site can't be reached. */
+  private lastUniques: UniqueBase[] = [];
 
   constructor(
     private readonly loadStatic: () => Promise<TradeStaticGroup[]>,
@@ -325,13 +329,10 @@ export class FilterDesigner {
     try {
       const raw = JSON.parse(await readFile(this.ttsSettingsPath(), 'utf8')) as Partial<TtsSettings>;
       const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-      const offTiers: Record<string, string[]> = {};
-      if (raw.offTiers && typeof raw.offTiers === 'object' && !Array.isArray(raw.offTiers)) {
-        for (const [file, tiers] of Object.entries(raw.offTiers)) {
-          const list = strings(tiers);
-          if (list.length) offTiers[file] = list;
-        }
-      }
+      const tiersByFile = (v: unknown): Record<string, string[]> =>
+        v && typeof v === 'object' && !Array.isArray(v)
+          ? Object.fromEntries(Object.entries(v).map(([file, tiers]) => [file, strings(tiers)] as const).filter(([, tiers]) => tiers.length))
+          : {};
       const voiceFor: Record<string, string> = {};
       if (raw.voiceFor && typeof raw.voiceFor === 'object' && !Array.isArray(raw.voiceFor)) {
         for (const [file, voice] of Object.entries(raw.voiceFor)) if (typeof voice === 'string') voiceFor[file] = voice;
@@ -351,7 +352,8 @@ export class FilterDesigner {
       return {
         offFor: strings(raw.offFor),
         muted: strings(raw.muted),
-        offTiers,
+        offTiers: tiersByFile(raw.offTiers),
+        namesReplaced: tiersByFile(raw.namesReplaced),
         ...(voice ? { voice } : {}),
         voiceFor,
         ...(scale ? { scale } : {}),
@@ -374,6 +376,7 @@ export class FilterDesigner {
       offFor: settings.offFor,
       muted: settings.muted,
       offTiers: settings.offTiers ?? {},
+      ...(settings.namesReplaced && Object.keys(settings.namesReplaced).length ? { namesReplaced: settings.namesReplaced } : {}),
       ...(settings.voice ? { voice: settings.voice } : {}),
       ...(settings.voiceFor && Object.keys(settings.voiceFor).length ? { voiceFor: settings.voiceFor } : {}),
       ...(isVoiceScale(settings.scale) ? { scale: settings.scale } : {}),
@@ -515,14 +518,21 @@ export class FilterDesigner {
     }
   }
 
-  /** Bases with uniques (unlisted-uniques.ts); empty when the trade site can't be reached. */
+  /**
+   * Bases with uniques (unlisted-uniques.ts); the last list, or none, when the
+   * trade site can't be reached. Asked again once it is an hour old: the app
+   * can stay open over a patch, and an old list would put back names the game
+   * no longer has.
+   */
   private uniqueBases(): Promise<UniqueBase[]> {
     if (!this.loadItems) return Promise.resolve([]);
-    this.uniques ??= this.loadItems().then(uniqueBasesFromTrade);
-    return this.uniques.catch((err: unknown) => {
+    if (!this.uniques || Date.now() - this.uniques.at > UNIQUE_LIST_MS) {
+      this.uniques = { at: Date.now(), list: this.loadItems().then((groups) => (this.lastUniques = uniqueBasesFromTrade(groups))) };
+    }
+    return this.uniques.list.catch((err: unknown) => {
       log.warn('Could not load the unique list from the trade site', err);
       this.uniques = undefined;
-      return [];
+      return this.lastUniques;
     });
   }
 

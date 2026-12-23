@@ -38,6 +38,18 @@ const ADVANCED_RANGE = /(\d)\((?:[-+]?[\d.]+)(?:-[-+]?[\d.]+)?\)/g;
  * of Armour — Unscalable Value" on Goregirdle). It is not part of the stat.
  */
 const ADVANCED_NOTE = /\s+[—–]\s*Unscalable Value$/i;
+/**
+ * How much the item raises a mod, at the end of its advanced header:
+ * `{ Suffix Modifier "of Battle" (Tier: 1) — Attack — 34% Increased }` on an
+ * amulet with 34% attack quality (2026-12-23). The line under it is still the
+ * roll: "+3 to Level of all Melee Skills", though the item gives +4.
+ */
+const HEADER_INCREASE = /[—–]\s*(\d+(?:\.\d+)?)%\s+Increased\s*\}$/i;
+/**
+ * Words before a number that is part of a mod's wording rather than its roll:
+ * "per 10 Strength", "every 4 seconds", "at least 200 Dexterity".
+ */
+const FIXED_NUMBER = /\b(?:per|every|each|past|last|first|within|least|than|for|over|lasts|lasting|up to)\s+$/i;
 const KNOWN_RARITIES: Rarity[] = [
   'Normal',
   'Magic',
@@ -128,7 +140,10 @@ export function sourceFromHeader(header: string): ModSource | undefined {
   if (/fractured/i.test(kind)) return 'fractured';
   if (/desecrated/i.test(kind)) return 'desecrated';
   if (/crafted/i.test(kind)) return 'crafted';
-  if (/enchant/i.test(kind)) return 'enchant';
+  // An anointed amulet's "Allocates Fervour" is under "{ Enhancement }", a
+  // corruption's line under "{ Corruption Enhancement }" (Exiled Exchange 2
+  // reads both as enchants, and the trade site lists them as such).
+  if (/enchant|enhancement/i.test(kind)) return 'enchant';
   if (/(prefix|suffix|unique) modifier/i.test(kind)) return 'explicit';
   return undefined;
 }
@@ -160,6 +175,36 @@ export function parseModLine(line: string): ItemMod {
   const mod: ItemMod = { text, source, values: extractNumbers(text) };
   if (ranges && ranges.length === mod.values.length) mod.ranges = ranges;
   return mod;
+}
+
+/**
+ * A value raised by `percent`, cut to a whole number (to two decimals if it
+ * has any) the way the game does: +3 raised by 34% is 4.02, so +4; by 33% it
+ * stays +3.
+ */
+export function raiseValue(value: number, percent: number): number {
+  const places = Number.isInteger(value) ? 1 : 100;
+  return Math.trunc(((value * (100 + percent)) / 100) * places + Math.sign(value) * 1e-6) / places;
+}
+
+/** The mod as the item gives it, from the roll the advanced copy prints. */
+export function raiseMod(mod: ItemMod, percent: number): ItemMod {
+  let i = 0;
+  const raised: boolean[] = [];
+  const text = mod.text.replace(/(\d),(\d{3})/g, '$1$2').replace(/([-+]?)(\d+(?:\.\d+)?)/g, (_, sign: string, n: string, at: number, line: string) => {
+    const rolls = !!mod.ranges?.[i] || !FIXED_NUMBER.test(line.slice(0, at));
+    raised[i++] = rolls;
+    return `${sign}${rolls ? raiseValue(Number(n), percent) : n}`;
+  });
+  const { text: from, values, ranges } = mod;
+  const out: ItemMod = {
+    ...mod,
+    text,
+    values: values.map((v, n) => (raised[n] ? raiseValue(v, percent) : v)),
+    raised: { percent, rolled: { text: from, values, ...(ranges ? { ranges } : {}) } },
+  };
+  if (ranges) out.ranges = ranges.map((r) => r && { min: raiseValue(r.min, percent), max: raiseValue(r.max, percent) });
+  return out;
 }
 
 /** A number, and the advanced copy's "(min-max)" after it if there is one. */
@@ -269,6 +314,8 @@ export function parseItem(text: string): ParsedItem {
     let headerSource: ModSource | undefined;
     // Lines under such a header are mods; flavour text never has one.
     let labelled = false;
+    // How much the item raises the mod under the last header, in %.
+    let increase = 0;
     for (const line of section) {
       if (/^Corrupted$/i.test(line)) {
         item.corrupted = true;
@@ -303,7 +350,8 @@ export function parseItem(text: string): ParsedItem {
       // Advanced-view headers ("{ Prefix Modifier ... }") and reminder text.
       if (line.startsWith('{')) {
         headerSource = sourceFromHeader(line) ?? headerSource;
-        if (/\bmodifier\b/i.test(line)) labelled = true;
+        increase = Number(HEADER_INCREASE.exec(line)?.[1] ?? 0);
+        if (/\b(modifier|enhancement)\b/i.test(headerKind(line))) labelled = true;
         continue;
       }
       if (line.startsWith('(')) continue;
@@ -340,7 +388,8 @@ export function parseItem(text: string): ParsedItem {
         const mod = parseModLine(line);
         if (headerSource && !MOD_SUFFIX.test(line) && mod.source === 'explicit') mod.source = headerSource;
         if (labelled) mod.labelled = true;
-        item.mods.push(mod);
+        const raises = increase > 0 && mod.values.length > 0 && !/Unscalable Value/i.test(line);
+        item.mods.push(raises ? raiseMod(mod, increase) : mod);
       } else if ((m = /^([A-Z][\w' ]*?):\s+(.+)$/.exec(line))) {
         item.properties[m[1]!] = stripAnnotations(m[2]!);
       }

@@ -682,6 +682,10 @@ function statLine(stat: StatFilterDraft, affixToggle?: (on: boolean) => void): H
   // Implicits and runes have their own section; other sources (fractured,
   // desecrated, crafted...) sit among the prefixes and suffixes, so say so.
   const tags: (HTMLElement | null)[] = ['explicit', 'pseudo', 'implicit', 'rune', 'enchant'].includes(stat.source) ? [] : [tag(stat.source)];
+  if (stat.raised) {
+    const { percent, rolled } = stat.raised;
+    tags.push(tag(`${percent}% increased`, `Rolled "${rolled}". The item's quality raises it by ${percent}%, and listings show it raised.`));
+  }
   // A weighable line gets a badge for what its value does to the price, once weighed.
   tags.push(weightSlot({ kind: 'stat', id: stat.id, label: stat.label }));
   return ttLine({

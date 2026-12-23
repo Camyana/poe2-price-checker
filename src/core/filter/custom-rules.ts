@@ -2,6 +2,7 @@ import { blocks, findLine, type BlockLine, type FilterBlock, type FilterDocument
 import type { Visibility } from './constants';
 import { applyStyle, readStyle, type FilterStyle } from './style';
 import type { ParentTier } from './parent-tiers';
+import { copySoundMemory } from './rule-sounds';
 import { levelledGem, refuseGemLevelName, UNCUT_GEM_BASES } from './gem-names';
 
 /**
@@ -138,6 +139,7 @@ export function addCustomRule(doc: FilterDocument, spec: RuleSpec, before: Filte
   if (lookOf) {
     const look = readStyle(lookOf);
     applyStyle(block, Object.fromEntries(STYLE_KEYS.map((k) => [k, look[k]])));
+    copySoundMemory(lookOf, block);
   }
   const at = before ? doc.nodes.indexOf(before) : -1;
   const added: FilterNode[] = [block, { kind: 'raw', lines: [''] }];

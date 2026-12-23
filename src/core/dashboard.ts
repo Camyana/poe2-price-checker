@@ -10,6 +10,7 @@ export type FeatureId =
   | 'tradeMarket'
   | 'pathOfBuilding'
   | 'currencyExchange'
+  | 'baseValues'
   | 'filterDesigner'
   | 'moneyGuides'
   | 'sales'
@@ -19,7 +20,7 @@ export type FeatureId =
   | 'general';
 
 /** The apps that open as pages inside the main window (the dashboard's window). */
-export type PageId = Extract<FeatureId, 'tradeMarket' | 'pathOfBuilding' | 'currencyExchange' | 'filterDesigner' | 'moneyGuides' | 'sales' | 'appearance'>;
+export type PageId = Extract<FeatureId, 'tradeMarket' | 'pathOfBuilding' | 'currencyExchange' | 'baseValues' | 'filterDesigner' | 'moneyGuides' | 'sales' | 'appearance'>;
 
 /** Pages the dashboard draws itself, in place of the session stats (the Map history and the settings pages). */
 export type ViewId = Extract<FeatureId, 'maps' | 'keybinds' | 'general'>;
@@ -115,6 +116,13 @@ export function featureTiles(hotkeys: AppConfig['hotkeys'], opts: TileOptions): 
       name: 'Currency exchange',
       blurb: 'What any currency is worth right now.',
       key: keyLabel(hotkeys.currencyExchange),
+    },
+    {
+      id: 'baseValues',
+      group: 'app',
+      name: 'Valuable bases',
+      blurb: 'What white bases sell for: exceptional ones and plain ones worth crafting on.',
+      key: '',
     },
     {
       id: 'filterDesigner',

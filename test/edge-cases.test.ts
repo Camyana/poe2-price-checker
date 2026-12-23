@@ -126,10 +126,10 @@ describe('search filters for edge cases', () => {
     expect(miscFilters(draft)).toMatchObject({ unidentified_tier: { min: 4 } });
   });
 
-  it('caps item level at the best mod level of the base: 81 for wands, 82 for rings', async () => {
+  it('caps item level at the best mod level of the base: 80 for wands, 82 for rings', async () => {
     const draft = await draftOf(UNID_RARE_QUALITY);
     expect(draft.type).toBe('Volatile Wand');
-    expect(draft.misc.itemLevel).toEqual({ enabled: true, value: { min: 81 } });
+    expect(draft.misc.itemLevel).toEqual({ enabled: true, value: { min: 80 } });
     expect(usefulItemLevel(parseItem(RING))).toBe(82);
     // Jewels and trial items: item level says nothing about them.
     expect(usefulItemLevel({ ...parseItem(RING), itemClass: 'Jewels' })).toBeUndefined();

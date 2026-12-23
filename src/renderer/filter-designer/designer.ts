@@ -66,6 +66,8 @@ import {
   type VoiceScale,
   tierLabel,
   tierTag,
+  isSoundChanged,
+  rememberSound,
   setRuleSound,
   addCustomRule,
   deleteCustomRule,
@@ -105,6 +107,7 @@ import {
   itemShownBy,
   type GemNameRepair,
   type BaseRename,
+  dropGoneUniques,
   placeUnlistedUniques,
   baseTypes,
   moveUniqueBase,
@@ -137,7 +140,7 @@ import { chaseCard } from './chase-view';
 // Simple mode: setup wizard and plain pages for new players
 import { icon as uiIcon } from './icons';
 import { closeWizardIfOpen, openWizard, renderSimple, setupPending, showPage, simplePage, type SimpleHost } from './simple-view';
-import { itemSoundField, ruleSoundRow, type SoundHost } from './sound-view';
+import { defaultLabel, itemSoundField, ruleSoundRow, tierSoundChanged, useDefaultSounds, type SoundHost } from './sound-view';
 import { beam, clearClips, h, hasGameSounds, itemLabel, loadGameSounds, minimapIcon, playAlert, playClip, styleBadges } from './preview';
 
 declare global {
@@ -256,6 +259,8 @@ function loadDocument(file: LoadedFilter): void {
   const renamed = migrateRenamedBases(state.doc);
   // Uncut gem level looks an older designer saved where they caught nothing become overrides.
   const gemFixes = repairGemLevelNames(state.doc);
+  // So do Runemastered copies of uniques the game no longer has.
+  const gone = dropGoneUniques(state.doc, state.uniques.bases);
   // New uniques NeverSink has no tier for yet show his magenta "unknown item" warning: give them one.
   const newUniques = placeUnlistedUniques(state.doc, state.uniques.bases, state.uniques.prices);
   state.version++;
@@ -281,11 +286,13 @@ function loadDocument(file: LoadedFilter): void {
   rebuildCatalog();
   const count = blocks(state.doc).length;
   status(state.mode === 'simple' ? `Opened ${file.name}.` : `Opened ${file.name}: ${count} rules in ${cats.length} tier lists.${ttsLoadNote()}`);
-  const notes = [renamed.length ? renameNote(renamed) : '', gemFixes.length ? gemFixNote(gemFixes) : '', newUniques.length ? uniquesNote(newUniques) : ''].filter(Boolean);
-  if (renamed.length) status(`${notes.join(' ')} Save so the game can load ${file.name}.`, true);
+  const notes = [renamed.length ? renameNote(renamed) : '', gone.length ? goneNote(gone) : '', gemFixes.length ? gemFixNote(gemFixes) : '', newUniques.length ? uniquesNote(newUniques) : ''].filter(Boolean);
+  if (renamed.length || gone.length) status(`${notes.join(' ')} Save so the game can load ${file.name}.`, true);
   else if (gemFixes.length) status(`${notes.join(' ')} Save so the game uses it.`, true);
   else if (notes.length) status(`${notes.join(' ')} Save to keep it.`);
   renderAll();
+  // The unique list may be from before a patch: this asks again when it is a while old.
+  uniqueData();
 }
 
 /**
@@ -305,9 +312,19 @@ function loadUniques(): Promise<void> {
     .uniques()
     .then((uniques) => {
       state.uniques = uniques;
+      let gone: string[] = [];
       let placed: UniquePlacement[] = [];
-      edit((doc) => (placed = placeUnlistedUniques(doc, uniques.bases, uniques.prices)), undefined, { inspector: false });
-      if (placed.length) status(`${uniquesNote(placed)} Save to keep it.`);
+      edit(
+        (doc) => {
+          gone = dropGoneUniques(doc, uniques.bases);
+          placed = placeUnlistedUniques(doc, uniques.bases, uniques.prices);
+        },
+        undefined,
+        { inspector: false },
+      );
+      const notes = [gone.length ? goneNote(gone) : '', placed.length ? uniquesNote(placed) : ''].filter(Boolean).join(' ');
+      if (gone.length) status(`${notes} Save so the game can load ${state.file?.name ?? 'the filter'}.`, true);
+      else if (placed.length) status(`${notes} Save to keep it.`);
     })
     .catch(() => undefined)
     .finally(() => {
@@ -376,6 +393,12 @@ function gemFixNote(fixes: GemNameRepair[]): string {
 function renameNote(renamed: BaseRename[]): string {
   const pairs = [...new Map(renamed.map((r) => [r.from, r.to])).entries()];
   return `Updated renamed items: ${pairs.map(([from, to]) => `${from} is now ${to}`).join(', ')}.`;
+}
+
+/** "Took out Runemastered Torment Jacket: the game no longer has it, and the filter would not load." */
+function goneNote(gone: string[]): string {
+  const shown = gone.length > 3 ? `${gone.slice(0, 3).join(', ')}… (${gone.length} bases)` : gone.join(', ');
+  return `Took out ${shown}: the game no longer has ${gone.length === 1 ? 'it' : 'them'}, and the filter would not load.`;
 }
 
 function currentText(): string {
@@ -503,6 +526,7 @@ async function saveAs(): Promise<void> {
   if (!state.doc || !state.file) return;
   const wasOn = ttsOn();
   const wasOffTiers = [...offTiers()].sort();
+  const wasReplaced = state.tts.settings.namesReplaced?.[state.file.name];
   const wasVoice = state.tts.settings.voiceFor?.[state.file.name];
   const wasScale = state.tts.settings.scaleFor?.[state.file.name];
   const wasVolume = state.tts.settings.voiceVolumeFor?.[state.file.name];
@@ -518,6 +542,7 @@ async function saveAs(): Promise<void> {
   if (wasOn !== ttsOn()) await setTtsOff(state.file.name, !wasOn);
   if (wasOffTiers.length) {
     state.tts.settings.offTiers = { ...(state.tts.settings.offTiers ?? {}), [state.file.name]: wasOffTiers };
+    if (wasReplaced) state.tts.settings.namesReplaced = { ...(state.tts.settings.namesReplaced ?? {}), [state.file.name]: wasReplaced };
     await persistTtsSettings();
   }
   if (wasVoice) {
@@ -572,6 +597,11 @@ async function renameFile(typed: string): Promise<boolean> {
   if (settings.offTiers && old.name in settings.offTiers) {
     const { [old.name]: tiers, ...rest } = settings.offTiers;
     settings.offTiers = { ...rest, [renamed.name]: tiers! };
+    moved = true;
+  }
+  if (settings.namesReplaced && old.name in settings.namesReplaced) {
+    const { [old.name]: tiers, ...rest } = settings.namesReplaced;
+    settings.namesReplaced = { ...rest, [renamed.name]: tiers! };
     moved = true;
   }
   if (settings.voiceFor && old.name in settings.voiceFor) {
@@ -1031,16 +1061,19 @@ async function setMuted(item: string, muted: boolean): Promise<void> {
 }
 
 /** Switches spoken names on or off for a whole parent tier of this filter. */
-async function setTierTts(tier: ParentTier, on: boolean): Promise<void> {
+async function setTierTts(tier: ParentTier, on: boolean, replaced = false): Promise<void> {
   if (!state.file) return;
   const name = state.file.name;
-  const set = offTiers();
-  if (on) set.delete(tier);
-  else set.add(tier);
-  const all = { ...(state.tts.settings.offTiers ?? {}) };
-  if (set.size) all[name] = [...set].sort();
-  else delete all[name];
-  state.tts.settings.offTiers = all;
+  /** One filter's tiers with this one put in or taken out. */
+  const withTier = (byFile: Record<string, string[]> | undefined, has: boolean) => {
+    const tiers = (byFile?.[name] ?? []).filter((t) => t !== tier);
+    if (has) tiers.push(tier);
+    const { [name]: _, ...rest } = byFile ?? {};
+    return tiers.length ? { ...rest, [name]: tiers.sort() } : rest;
+  };
+  const { settings } = state.tts;
+  settings.offTiers = withTier(settings.offTiers, !on);
+  settings.namesReplaced = withTier(settings.namesReplaced, replaced && !on);
   await persistTtsSettings();
   renderAll({ inspector: !!state.item });
   const label = PARENT_TIER_NAMES[tier];
@@ -1737,9 +1770,9 @@ function overridesPanel(group: ParentTierGroup): HTMLElement {
   const snd = shared(sounds, (v) => (v === undefined ? '' : v === 'none' ? 'None' : v.id));
   const sndSelect = optionSelect(
     'tier-sound',
-    ['', 'None', ...ALERT_SOUND_IDS.map(String)],
+    [...(tierSoundChanged(soundHost, rules, group.key) ? ['default'] : []), '', 'None', ...ALERT_SOUND_IDS.map(String)],
     snd.mixed ? '' : snd.value === undefined ? '' : snd.value === 'none' ? 'None' : snd.value.id,
-    { '': snd.mixed ? 'Mixed (keep)' : 'Not set', None: 'Silent' },
+    { default: defaultLabel(rules), '': snd.mixed ? 'Mixed (keep)' : 'Not set', None: 'Silent' },
   );
   const firstVolume = sounds.find((v) => v && v !== 'none') as { volume?: number } | undefined;
   const volume = h('input', { type: 'range', id: 'tier-volume', min: 0, max: 300, value: firstVolume?.volume ?? 300, title: 'Volume' });
@@ -1747,6 +1780,7 @@ function overridesPanel(group: ParentTierGroup): HTMLElement {
   sndSelect.addEventListener('change', () => {
     const v = sndSelect.value;
     if (v === '') return;
+    if (v === 'default') return void useDefaultSounds(soundHost, group.label, ids, [group.key]);
     each((b) => {
       const old = readStyle(b).alertSound;
       const keep = old && old !== 'none' ? old : undefined;
@@ -1759,7 +1793,9 @@ function overridesPanel(group: ParentTierGroup): HTMLElement {
     volumeValue.textContent = volume.value;
     each((b) => {
       const old = readStyle(b).alertSound;
-      if (old && old !== 'none') applyStyle(b, { alertSound: { ...old, volume: Number(volume.value) } });
+      if (!old || old === 'none') return;
+      rememberSound(b);
+      applyStyle(b, { alertSound: { ...old, volume: Number(volume.value) } });
     }, 'volume');
   });
   field('Alert sound', sndSelect, h('button', {
@@ -1814,7 +1850,10 @@ function overridesPanel(group: ParentTierGroup): HTMLElement {
       if (!src) return;
       const st = readStyle(src);
       const keys: (keyof FilterStyle)[] = ['fontSize', 'textColor', 'borderColor', 'backgroundColor', 'alertSound', 'customSound', 'effect', 'minimapIcon', 'dropSound'];
-      each((b) => applyStyle(b, Object.fromEntries(keys.map((k) => [k, st[k]]))));
+      each((b) => {
+        rememberSound(b);
+        applyStyle(b, Object.fromEntries(keys.map((k) => [k, st[k]])));
+      });
       status(`Every ${group.label} rule now looks like ${tierShort(src)}.`);
     });
     field('Same look for all', from);
@@ -2655,8 +2694,13 @@ const soundHost: SoundHost = {
   },
   forRules: async (file) => (isReactionClip(clipFileName(file)) ? addSound(clipFileName(file), await loadSound(file)) : file),
   speaks: (item) => ttsOn() && ttsPlan().byItem.get(item)?.status === 'spoken',
-  speaking: (rules) => (ttsOn() ? ttsPlan().plan.filter((e) => e.status === 'spoken' && e.rules.some((r) => rules.some((b) => b.id === r.id))).length : 0),
-  setTierSpeaks: setTierTts,
+  speaking: (rules) => {
+    if (!ttsOn()) return [];
+    const ids = new Set(rules.map((b) => b.id));
+    return ttsPlan().plan.flatMap((e) => (e.status === 'spoken' && e.rules.some((r) => ids.has(r.id)) ? [e.item] : []));
+  },
+  namesReplaced: (tier) => !!state.file && !!state.tts.settings.namesReplaced?.[state.file.name]?.includes(tier),
+  replaceNames: (tier, replace) => setTierTts(tier, !replace, true),
   itemIcon: icon,
 };
 
@@ -3026,7 +3070,15 @@ function styleSection(block: FilterBlock): HTMLElement {
 
   /** Applies a style patch to the live block; sliders pass a key so a drag is one undo step. */
   const apply = (patch: Partial<Record<keyof FilterStyle, unknown>>, key?: string) =>
-    edit((doc) => applyStyle(blocks(doc).find((b) => b.id === id)!, patch), key ? `${id}:${key}` : undefined, { inspector: !key });
+    edit(
+      (doc) => {
+        const rule = blocks(doc).find((b) => b.id === id)!;
+        if ('alertSound' in patch || 'customSound' in patch) rememberSound(rule);
+        applyStyle(rule, patch);
+      },
+      key ? `${id}:${key}` : undefined,
+      { inspector: !key },
+    );
 
   // Visibility
   const vis = effectiveVisibility(block);
@@ -3126,7 +3178,8 @@ function styleSection(block: FilterBlock): HTMLElement {
 
   // Alert sound
   const snd = style.alertSound;
-  const sndSelect = optionSelect('sound-id', ['', 'None', ...ALERT_SOUND_IDS.map(String)], snd === undefined ? '' : snd === 'none' ? 'None' : snd.id, {
+  const sndSelect = optionSelect('sound-id', [...(isSoundChanged(block) ? ['default'] : []), '', 'None', ...ALERT_SOUND_IDS.map(String)], snd === undefined ? '' : snd === 'none' ? 'None' : snd.id, {
+    default: defaultLabel([block]),
     '': 'Not set',
     None: 'Silent',
   });
@@ -3138,6 +3191,7 @@ function styleSection(block: FilterBlock): HTMLElement {
     return { alertSound: v === '' ? undefined : v === 'None' ? 'none' : { id: v, volume: Number(volume.value), positional: positional.checked } };
   };
   sndSelect.addEventListener('change', () => {
+    if (sndSelect.value === 'default') return void useDefaultSounds(soundHost, tierLabel(block), new Set([id]));
     // A sound file on the rule would play over the alert picked here.
     apply({ ...soundPatch(), customSound: undefined });
     if (/^\d+$/.test(sndSelect.value)) playAlert(sndSelect.value, Number(volume.value));

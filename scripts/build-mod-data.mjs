@@ -9,9 +9,11 @@
 //                                             (ModItem.lua, ModVeiled.lua,
 //                                             ModJewel.lua, Bases/*.lua)
 //
-// Re-run after a game patch (PoB usually updates within a day or two).
+// Re-run after a game patch (PoB usually updates within a day or two; until
+// then game-ranges.mjs brings the mods it has up to the game's numbers).
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { updateRanges } from './game-ranges.mjs';
 
 const REPO = 'PathOfBuildingCommunity/PathOfBuilding-PoE2';
 const BRANCH = 'dev';
@@ -184,6 +186,7 @@ async function buildBases() {
 }
 
 const [mods, bases] = await Promise.all([buildMods(), buildBases()]);
+if (!localDir) await updateRanges(mods);
 const out = {
   source: `https://github.com/${REPO} (${BRANCH}), MIT. Item data (c) Grinding Gear Games.`,
   generated: new Date().toISOString().slice(0, 10),

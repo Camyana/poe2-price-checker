@@ -138,6 +138,20 @@ describe('RateLimiter with the real trade2 search rules', () => {
     expect(limiter.waitTime('search', 0.35, 0.1)).toBe(0);
   });
 
+  it('says how far apart a long run should space its requests', () => {
+    const limiter = new RateLimiter(fakeClock());
+    expect(limiter.pace('search', 0.4)).toBe(0);
+    limiter.observe('search', 200, headers({
+      'X-Rate-Limit-Policy': 'trade-search-request-limit',
+      'X-Rate-Limit-Rules': 'Ip',
+      'X-Rate-Limit-Ip': '5:10:60,15:60:300,30:300:1800,600:21600:3600', // Dec 23 2026
+      'X-Rate-Limit-Ip-State': '1:10:0,1:60:0,1:300:0,207:21600:0',
+    }));
+    // 18 of the 30 searches in 5 minutes; the 6-hour window sets no pace.
+    expect(limiter.pace('search', 0.4)).toBeCloseTo(300_000 / 18);
+    expect(limiter.pace('search')).toBe(10_000);
+  });
+
   it('waits out the 5-minute window when it is full', () => {
     const limiter = new RateLimiter(fakeClock());
     limiter.observe('search', 200, realHeaders('1:10:0,10:60:0,29:300:0,38:21600:0'));

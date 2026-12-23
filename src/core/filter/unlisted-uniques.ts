@@ -1,5 +1,8 @@
 import type { TradeItemGroup } from '../trade/types';
 import { blocks, type FilterBlock, type FilterDocument } from './document';
+import { itemSoundFor, removeItemSound } from './item-sounds';
+import { removeOverride } from './overrides';
+import { currentBase } from './renamed-bases';
 import { addBaseType, baseTypes, otherConditions, removeBaseType } from './tiers';
 
 /**
@@ -18,6 +21,10 @@ import { addBaseType, baseTypes, otherConditions, removeBaseType } from './tiers
  * or Runeforged base goes where its plain base is and any other to Tier 3,
  * the regular unique look. The warning stays for whatever the trade site
  * doesn't know either.
+ *
+ * A patch can also rename or drop such a base, and one name the game no
+ * longer has stops the whole filter loading. dropGoneUniques takes out the
+ * ones the trade site no longer lists.
  *
  * Prices drift over a league, so planUniqueTiers / applyUniqueTiers re-tier
  * the bases the filter already names too (the Prices page's Update uniques
@@ -79,15 +86,17 @@ const DEFAULT_TIER = 't3';
 /** "Runemastered Plumed Cap" -> "Plumed Cap". */
 const VARIANT = /^(?:Runemastered|Runeforged) (.+)$/;
 
-/** Every base type with a unique, from the trade site's /data/items. */
+/** Every base type with a unique, from the trade site's /data/items, by the name the game has for it now. */
 export function uniqueBasesFromTrade(groups: TradeItemGroup[]): UniqueBase[] {
   const byBase = new Map<string, string[]>();
   for (const group of groups) {
     for (const entry of group.entries) {
       if (!entry.flags?.unique || !entry.type || !entry.name || entry.name === PLACEHOLDER) continue;
-      const names = byBase.get(entry.type) ?? [];
+      // Around a patch the site can still list a base by its old name, which the game refuses.
+      const base = currentBase(entry.type);
+      const names = byBase.get(base) ?? [];
       if (!names.includes(entry.name)) names.push(entry.name);
-      byBase.set(entry.type, names);
+      byBase.set(base, names);
     }
   }
   return [...byBase].map(([base, uniques]) => ({ base, uniques }));
@@ -200,8 +209,7 @@ function namingRules(doc: FilterDocument): FilterBlock[] {
 
 /**
  * Moves bases between unique tiers: each leaves every other tier and joins
- * its new one. A tier left with no bases is switched off (a BaseType line
- * with no names would stop the game loading the filter).
+ * its new one. A tier left with no bases is switched off.
  */
 function moveBases(doc: FilterDocument, moves: { base: string; to: FilterBlock }[]): void {
   const rules = namingRules(doc);
@@ -209,6 +217,11 @@ function moveBases(doc: FilterDocument, moves: { base: string; to: FilterBlock }
     for (const rule of rules) if (rule !== move.to) removeBaseType(rule, move.base);
     addTo(move.to, move.base);
   }
+  switchOffEmpty(rules);
+}
+
+/** Switches off tiers left with no bases: a BaseType line with no names would stop the game loading the filter. */
+function switchOffEmpty(rules: FilterBlock[]): void {
   for (const rule of rules) {
     if (baseTypes(rule).length) continue;
     rule.lines = rule.lines.filter((l) => l.keyword !== 'BaseType');
@@ -235,7 +248,10 @@ export function placeUnlistedUniques(doc: FilterDocument, known: UniqueBase[], p
   const fallback = byTag(DEFAULT_TIER);
   const tierOf = (base: string) => rules.find((b) => b.enabled && baseTypes(b).includes(base));
   const priced = new Map<string, UniquePrice[]>();
-  for (const p of prices) priced.set(p.base, [...(priced.get(p.base) ?? []), p]);
+  for (const p of prices) {
+    const base = currentBase(p.base);
+    priced.set(base, [...(priced.get(base) ?? []), p]);
+  }
   const trusted = trustedPrices(prices);
   // Pick every tier first, so a plain base placed here doesn't pull its variants along.
   const plan = missing.map((u) => {
@@ -260,6 +276,31 @@ export interface UniqueTierMove extends UniqueBase {
   to: FilterBlock;
   /** Its priciest unique. */
   top: UniquePrice;
+}
+
+/**
+ * Takes out Runemastered and Runeforged bases the trade site no longer lists
+ * a unique on: patch 1.0.1 renamed "Runemastered Torment Jacket", and a
+ * filter still naming it would not load ("No base types found exactly
+ * matching …"). Only those copies, because the designer put them there from
+ * the same list; a plain base missing from it is NeverSink's own pick. An
+ * override or sound picked for the base goes too, as each writes a rule
+ * naming it. Returns the names taken out; without the list nothing changes.
+ */
+export function dropGoneUniques(doc: FilterDocument, known: UniqueBase[]): string[] {
+  const listed = new Set(known.map((u) => u.base));
+  // A list without any such copy says nothing about which are gone.
+  if (![...listed].some((base) => VARIANT.test(base))) return [];
+  const rules = namingRules(doc);
+  const gone = [...new Set(rules.flatMap(baseTypes))].filter((base) => VARIANT.test(base) && !listed.has(base));
+  for (const base of gone) {
+    for (const rule of rules) removeBaseType(rule, base);
+    removeOverride(doc, base);
+    const sound = { item: base, unique: true };
+    if (itemSoundFor(doc, sound)) removeItemSound(doc, sound);
+  }
+  if (gone.length) switchOffEmpty(rules);
+  return gone;
 }
 
 /** Whether the filter has NeverSink's unique value tiers to re-tier. */

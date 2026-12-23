@@ -186,3 +186,27 @@ test('reads the list again when it is scrolled, and only then', async () => {
   expect(await revealShown()).toBe(false);
   expect(await app.evaluate(() => (globalThis as unknown as Hooks).__poe2pc.revealState()?.status)).not.toBe('message');
 });
+
+test('reads the left panel closer when the whole screen read missed the list', async () => {
+  type Hooks = {
+    __poe2pc: {
+      screenCheck(lines: Record<string, unknown[]>): Promise<string[]>;
+      revealState(): { status: string; rows?: { name: string }[] } | null;
+    };
+  };
+  const check = (lines: Record<string, unknown[]>) =>
+    app.evaluate(async (_e, l) => (globalThis as unknown as Hooks).__poe2pc.screenCheck(l), lines);
+  const state = () => app.evaluate(() => (globalThis as unknown as Hooks).__poe2pc.revealState());
+
+  // As a real check of a Runeshape Combinations list went (Dec 23 2026): the full screen read found none of its rows.
+  const reads = await check({ full: [{ text: 'Oss;', x: 754, y: 155, width: 41, height: 29 }], panel: ALDUR });
+  expect(reads).toEqual(['full', 'well of souls', 'panel']);
+  expect((await state())?.status).toBe('rewards');
+  expect((await state())?.rows?.map((r) => r.name)).toEqual(['Verisium Pile', 'Chaos Orb', 'Exalted Orb', 'Exalted Orb']);
+  // The hotkey again hides the prices.
+  expect(await check({})).toEqual([]);
+
+  // Nothing there either: on to the map, then the message.
+  expect(await check({})).toEqual(['full', 'well of souls', 'panel', 'map']);
+  expect((await state())?.status).toBe('message');
+});

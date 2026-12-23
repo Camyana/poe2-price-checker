@@ -15,8 +15,10 @@
 //   node scripts/build-craft-data.mjs <game.json> <base_items.json>  read local copies
 //
 // Re-run after a game patch, once CraftedExile has been refreshed (it says the
-// game version it was built from, printed at the end).
+// game version it was built from, printed at the end). Until then
+// game-ranges.mjs brings the mods it has up to the game's numbers.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { updateRanges } from './game-ranges.mjs';
 
 const REPO = 'XtremeBOSSNL/crafted-exile';
 const RAW = `https://raw.githubusercontent.com/${REPO}/main`;
@@ -115,6 +117,8 @@ for (const [name, page] of pages) {
     essences: Object.fromEntries(Object.entries(page.ess).map(([essence, i]) => [essence, use(i)])),
   };
 }
+
+if (!local) await updateRanges(mods);
 
 const bases = {};
 for (const b of game.bases) if (pools[b.p]) bases[b.n] = [b.c, b.p];

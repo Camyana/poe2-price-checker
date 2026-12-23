@@ -1,0 +1,69 @@
+# The rules the Valuable bases page reads, cut down from NeverSink's PoE2 filter.
+
+Show # %D9 $type->exotic->exceptional $tier->overqual1q1 !exotics_artifacthigh
+	Corrupted False
+	Quality >= 27
+	Rarity Normal Magic Rare
+	BaseType == "Ancestral Tiara" "Primed Quiver" "Sirenscale Gloves" "Vile Robe"
+	SetFontSize 42
+	SetTextColor 240 0 0 255
+	SetBorderColor 240 0 0 255
+	SetBackgroundColor 70 0 20 255
+
+Show # %D9 $type->exotic->exceptional $tier->oversockt1s3 !exotics_artifacthigh
+	Corrupted False
+	Sockets >= 3
+	Rarity Normal Magic Rare
+	Class == "Body Armours" "Bows"
+	BaseType == "Ancestral Tiara" "Primed Quiver" "Sirenscale Gloves" "Vile Robe"
+	SetTextColor 240 0 0 255
+	SetBorderColor 240 0 0 255
+	SetBackgroundColor 70 0 20 255
+
+Show # %D9 $type->exotic->exceptional $tier->oversockt1s2 !exotics_artifacthigh
+	Corrupted False
+	Sockets >= 2
+	Rarity Normal Magic Rare
+	Class == "Boots" "Gloves" "Helmets"
+	BaseType == "Ancestral Tiara" "Primed Quiver" "Sirenscale Gloves" "Vile Robe"
+	SetTextColor 240 0 0 255
+	SetBorderColor 240 0 0 255
+	SetBackgroundColor 70 0 20 255
+
+Show # %D9 $type->exotic->exceptional $tier->chancingoversocket3 !itemproperty_achancing
+	Corrupted False
+	Sockets >= 3
+	Rarity Normal
+	Class == "Bows"
+	BaseType == "Heavy Bow"
+	SetTextColor 125 255 89 255
+
+Show # %D7 $type->exotic->exceptional $tier->oversockt2s3 !exotics_btier
+	Corrupted False
+	Sockets >= 3
+	Rarity Normal Magic Rare
+	Class == "Body Armours" "Bows"
+	SetTextColor 0 240 190 255
+
+Show # %D9 $type->endgame->normalcraft->economy $tier->group1t1 !itemproperty_aecocraft
+	Mirrored False
+	Corrupted False
+	ItemLevel >= 82
+	Rarity Normal
+	BaseType == "Ancestral Tiara" "Vile Robe"
+	SetTextColor 255 255 255 255
+	SetBorderColor 255 127 127 255
+	SetBackgroundColor 65 0 0
+
+#Show # %D6 $type->endgame->normalcraft->economy $tier->group2t2 !itemproperty_becocraft
+#	Mirrored False
+#	Corrupted False
+#	ItemLevel >= 81
+#	Rarity Normal
+#	BaseType == "Ancestral Tiara" "Golden Charm" "Vile Robe"
+#	SetBorderColor 255 127 127
+#	SetBackgroundColor 20 20 0 255
+
+Show # $type->currency $tier->a
+	BaseType == "Divine Orb"
+	SetTextColor 255 255 255 255

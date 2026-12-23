@@ -1,6 +1,8 @@
 import { readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { parseFilter, plainTierItems } from '../core/filter';
+import { basesFromFilter } from '../core/pricing/base-value-lists';
+import type { BaseCheck } from '../core/pricing/base-values';
 
 /** The S tier of the loot filter the game uses, as Map history watches for it. */
 export interface FilterTier {
@@ -9,6 +11,12 @@ export interface FilterTier {
   items: string[];
   /** Changes when the filter is saved or another one is picked. */
   stamp: string;
+}
+
+/** The white bases the filter calls valuable, for the Valuable bases page. */
+export interface FilterBases {
+  name: string;
+  checks: BaseCheck[];
 }
 
 /**
@@ -42,6 +50,18 @@ export class LootFilterTier {
       const tier = { name, items, stamp: `${path}|${mtimeMs}` };
       this.cached = { path, mtimeMs, tier };
       return tier;
+    } catch (err) {
+      return { problem: `${name} couldn't be read (${err instanceof Error ? err.message : String(err)}).` };
+    }
+  }
+
+  /** The filter's valuable white bases. Read when the page opens, so nothing is kept. */
+  readBases(): FilterBases | { problem: string } {
+    const file = this.picked();
+    if (!file) return { problem: 'No loot filter is picked in the game.' };
+    const name = basename(file).replace(/\.filter$/i, '');
+    try {
+      return { name, checks: basesFromFilter(parseFilter(readFileSync(join(this.folder(), basename(file)), 'utf8'))) };
     } catch (err) {
       return { problem: `${name} couldn't be read (${err instanceof Error ? err.message : String(err)}).` };
     }

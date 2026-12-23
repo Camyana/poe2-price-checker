@@ -1,0 +1,31 @@
+Item Class: Amulets
+Rarity: Rare
+Cataclysm Locket
+Stellar Amulet
+--------
+Quality (Attack Modifiers): +34% (augmented)
+--------
+Requires: Level 60
+--------
+Item Level: 82
+--------
+{ Enhancement }
+Allocates Fervour
+--------
+{ Implicit Modifier — Attribute }
++7(5-7) to all Attributes
+--------
+{ Fractured Crafted Prefix Modifier "Breachlord's" (Tier: 1) }
++20% to Maximum Quality — Unscalable Value
+{ Prefix Modifier "Dauntless" (Tier: 3) — Energy Shield }
+33(33-38)% increased maximum Energy Shield
+{ Desecrated Prefix Modifier "Rotund" (Tier: 3) — Life }
++103(100-119) to maximum Life
+{ Fractured Suffix Modifier "of the Tempest" (Tier: 4) — Elemental, Lightning, Resistance }
++26(26-30)% to Lightning Resistance
+{ Fractured Suffix Modifier "of Convalescence" (Tier: 4) — Life }
+15.6(13.1-18) Life Regeneration per second
+{ Suffix Modifier "of Battle" (Tier: 1) — Attack — 34% Increased }
++3 to Level of all Melee Skills
+--------
+Fractured Item

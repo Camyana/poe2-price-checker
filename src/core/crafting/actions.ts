@@ -424,13 +424,17 @@ export const ORBS: CraftAction[] = [...transmutation, ...augmentation, ...regal,
 export type EssenceTier = 'Lesser' | 'Normal' | 'Greater' | 'Perfect' | 'Special';
 export const ESSENCE_TIERS: EssenceTier[] = ['Lesser', 'Normal', 'Greater', 'Perfect', 'Special'];
 
-/** Essences with no Lesser or Greater kind: corrupted ones, used on Rare items like the Perfect ones. */
-const CORRUPTED_ESSENCE = /^Essence of (Hysteria|Delirium|Horror|Insanity|the Abyss|the Breach)$/;
-
-export function essenceTier(name: string): EssenceTier {
-  if (/Alloy$/.test(name) || CORRUPTED_ESSENCE.test(name)) return 'Special';
+/**
+ * An essence's kind. One that comes in a single strength (no Lesser or Greater
+ * among `all`) is a corrupted one, used on Rare items like the Perfect ones:
+ * Hysteria, the Abyss... A patch's new ones (1.0.1 adds two Sanguar essences)
+ * then need no list here. Assumed for those: no such essence so far makes a
+ * Magic item Rare.
+ */
+export function essenceTier(name: string, all: ReadonlyMap<string, unknown>): EssenceTier {
   const tier = /^(Lesser|Greater|Perfect) /.exec(name)?.[1];
-  return (tier as EssenceTier | undefined) ?? 'Normal';
+  if (tier) return tier as EssenceTier;
+  return all.has(`Lesser ${name}`) || all.has(`Greater ${name}`) ? 'Normal' : 'Special';
 }
 
 export interface EssenceAction extends CraftAction {
@@ -449,7 +453,7 @@ export function essenceActions(pool: ItemPool): EssenceAction[] {
   return [...pool.essences]
     .filter(([, mod]) => mod.side !== '-')
     .map(([id, mod]) => {
-      const essence = essenceTier(id);
+      const essence = essenceTier(id, pool.essences);
       const swaps = essence === 'Perfect' || essence === 'Special';
       const side = mod.side as Side;
       const extra = essenceFlags(id);

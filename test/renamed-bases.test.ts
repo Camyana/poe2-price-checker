@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blocks, migrateRenamedBases, parseFilter, serializeFilter } from '../src/core/filter';
+import { blocks, itemSounds, migrateRenamedBases, parseFilter, serializeFilter, setItemSound } from '../src/core/filter';
 
 const filter = [
   'Show # $type->xenotiering $tier->a',
@@ -42,6 +42,14 @@ describe('migrateRenamedBases', () => {
     ]);
     expect(out).not.toMatch(/Crimson (Copper|Silver|Leather)/);
     expect(changes.filter((c) => !c.dropped).map((c) => c.from)).toContain('Crimson Silver');
+  });
+
+  it('moves a sound picked for the old name', () => {
+    const doc = parseFilter(filter);
+    setItemSound(doc, { item: 'Crimson Silver', alert: '3', volume: 200 });
+    migrateRenamedBases(doc);
+    expect(itemSounds(doc)).toEqual([{ item: 'Sanguar Oil', alert: '3', volume: 200 }]);
+    expect(serializeFilter(doc)).not.toContain('Crimson Silver');
   });
 
   it('changes nothing in a filter without renamed items', () => {

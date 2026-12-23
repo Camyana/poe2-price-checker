@@ -152,8 +152,21 @@ test('gives uniques the filter has no tier for a tier by their price', async () 
   await page.locator('#save').click();
   await expect(page.locator('#dirty')).toHaveText('Saved');
   expect(readFileSync(join(filterDir, 'Uniques.filter'), 'utf8')).toBe(
-    UNIQUES_FILTER.replace('BaseType == "Abyss Tablet"', 'BaseType == "Abyss Tablet" "Shortsword"'),
+    UNIQUES_FILTER.replace('BaseType == "Abyss Tablet"', 'BaseType == "Abyss Tablet" "Shortsword"')
+      // Its Runemastered copy has no price.
+      .replace('"Ancient Mail"', '"Ancient Mail" "Runemastered Shortsword"'),
   );
+});
+
+test('takes out a Runemastered base the game no longer has, so the filter loads', async () => {
+  const stale = UNIQUES_FILTER.replace('"Abyss Tablet"', '"Abyss Tablet" "Runemastered Lost Jacket" "Runemastered Shortsword" "Shortsword"');
+  writeFileSync(join(filterDir, 'Stale.filter'), stale);
+  const page = await openDesigner('Stale.filter');
+  await expect(page.locator('#status')).toContainText('Took out Runemastered Lost Jacket');
+  await expect(page.locator('#dirty')).toHaveText('Unsaved changes');
+  await page.locator('#save').click();
+  await expect(page.locator('#dirty')).toHaveText('Saved');
+  expect(readFileSync(join(filterDir, 'Stale.filter'), 'utf8')).toBe(stale.replace('"Runemastered Lost Jacket" ', ''));
 });
 
 test('drags an item onto a disabled tier and switches it on', async () => {

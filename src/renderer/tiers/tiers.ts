@@ -95,7 +95,11 @@ function modRow(row: ModTierRow, index: number, itemLevel?: number): HTMLElement
 
   const notes: (HTMLElement | null)[] = [];
   if (row.status === 'out-of-range') {
-    notes.push(el('div', { class: 'mod-note warning' }, 'Value is outside this tier: two mods may share the stat. Ctrl+Alt+C shows them apart.'));
+    // An advanced copy names the tier, so there it's the roll that is off.
+    const why = row.gameTier
+      ? 'Outside this tier\u2019s range: an older roll that a Divine Orb updates, or a sanctified one.'
+      : 'Value is outside this tier: two mods may share the stat. Ctrl+Alt+C shows them apart.';
+    notes.push(el('div', { class: 'mod-note warning' }, why));
   } else if (row.status === 'unknown') {
     notes.push(el('div', { class: 'mod-note' }, 'Not in the mod table (new in a patch, or not an affix).'));
   }
@@ -262,7 +266,7 @@ function renderReport(r: TierReport, hotkey: string): void {
 
   if (r.abyss.bone || r.rarity === 'Rare') content.append(abyssCard(r.abyss, r.itemLevel));
   content.append(
-    el('footer', { class: 'source' }, `Mod data: Path of Building (PoE2), ${r.dataDate}. PoE2 1.0 may change tiers; rebuild with npm run mod-data.`),
+    el('footer', { class: 'source' }, `Mod data: Path of Building (PoE2), ${r.dataDate}. A patch can move tiers before this table follows.`),
   );
   fit();
 }

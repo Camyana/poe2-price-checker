@@ -426,6 +426,9 @@ function multiLineStat(
   return { lines: 1 };
 }
 
+/** "+20% to Maximum Quality", the Breachlord's prefix on rings and amulets. */
+const MAX_QUALITY = /% to Maximum Quality$/i;
+
 /** A mod line with a number in it: worth saying when it can't be searched. */
 const SEARCHABLE_LOOKING = /\d/;
 /** Lines with numbers that aren't mods: use counts, stack sizes, reminder text. */
@@ -556,6 +559,10 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
       itemValue: match.value,
     };
     if (match.alternatives) draft.anyOf = match.alternatives;
+    if (mod.raised) {
+      const rolled = tidy(item.mods.slice(i, i + lines).map((m) => m.raised?.rolled.text ?? m.text).join(' '));
+      if (rolled !== label) draft.raised = { percent: mod.raised.percent, rolled };
+    }
     const joined = item.mods.slice(i + 1, i + lines).flatMap((_, j) => feeds.get(i + 1 + j) ?? []);
     const fed = [...new Set([...(feeds.get(i) ?? []), ...joined])];
     if (fed.length) draft.feeds = fed;
@@ -583,6 +590,12 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
         draft.why = `${value.why}. ${state}`;
         judgedWhy.set(draft, value.why);
       }
+    }
+    // "+20% to Maximum Quality" is worth the levels the extra quality gives,
+    // and those are searched as raised: asking for both finds next to nothing.
+    if (draft.enabled && MAX_QUALITY.test(mod.text) && item.mods.some((m) => m.raised)) {
+      draft.enabled = false;
+      draft.why = 'What the extra quality gives is already in the mods it raises. Starts off.';
     }
     if (heartMod) judgeHeartMod(draft, heartMod, heartPriced);
     else if (options.uniqueRolls) judgeUniqueRoll(draft, options.uniqueRolls[i], match.value, coveredMods.has(i));

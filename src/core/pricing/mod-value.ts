@@ -62,7 +62,7 @@ const WORTH_RULES: WorthRule[] = [
   // Weapon damage. Attack weapons mostly sit under the DPS filters instead.
   {
     groups:
-      /WeaponPrefix$|^WeaponSpellDamage|^WeaponTrapDamage|^TrapDamageOnWeapon$|^DamageGainedAs|^IncreasedWeaponElementalDamagePercent$|^LocalPhysicalDamage|^Local(Fire|Cold|Lightning)Damage$|^LocalIncreased(AttackSpeed|PhysicalDamagePercentAndAccuracyRating)$|^LocalBaseCriticalStrikeChance$|^LocalCriticalStrikeMultiplier$/,
+      /^(Wand|Staff)MoreSpellDamage|^DamageGainedAs|^IncreasedWeaponElementalDamagePercent$|^LocalPhysicalDamage|^Local(Fire|Cold|Lightning)Damage$|^LocalIncreased(AttackSpeed|PhysicalDamagePercentAndAccuracyRating)$|^LocalCriticalStrikeChance$|^LocalCriticalStrikeMultiplier$/,
     worth: 'key',
   },
   { groups: /^(Spell|Attack|Trap)?CriticalStrike(Chance|Multiplier)$/, worth: 'key' },
@@ -191,7 +191,8 @@ function rowsByMod(item: ParsedItem, db: ModDatabase): (ModTierRow | undefined)[
   } catch {
     return undefined;
   }
-  return item.mods.map((mod) => (AFFIX_SOURCES.has(mod.source) ? byLine.get(mod.text)?.shift() : undefined));
+  // The tier checker reads the lines as they rolled, before quality raises them.
+  return item.mods.map((mod) => (AFFIX_SOURCES.has(mod.source) ? byLine.get(mod.raised?.rolled.text ?? mod.text)?.shift() : undefined));
 }
 
 function sideOf(row: ModTierRow | undefined): AffixSide | undefined {

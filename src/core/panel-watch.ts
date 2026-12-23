@@ -100,6 +100,63 @@ export function rowsArea(boxes: readonly Box[], right?: number): Box | undefined
   return { x: left, y: top, width: edge - left, height: bottom - top };
 }
 
+/** What counts as a change to a list whose own entries matter: far less than the whole picture (watchChanges). */
+export const EDIT_TOLERANCE = 14;
+export const EDIT_SHARE = 0.02;
+
+export interface ChangeWatchOptions {
+  /** Takes pictures of the watched areas now; undefined when they can't be judged at the moment. Throwing stops the watch. */
+  grab: () => Promise<CellGrid[] | undefined>;
+  /** An area changed, and has been still again for a look. Awaited before the next look. */
+  onChange: () => Promise<void> | void;
+  onError?: (err: unknown) => void;
+  intervalMs?: number;
+}
+
+/**
+ * Watches parts of the screen whose contents come and go (the Temple
+ * Console's cards and medallions) and says each time they have changed and
+ * settled, until `stop` is called.
+ */
+export function watchChanges(options: ChangeWatchOptions): { stop(): void } {
+  const interval = options.intervalMs ?? WATCH_INTERVAL_MS;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  /** What was there when a change was last reported, and at the last look. */
+  let known: CellGrid[] | undefined;
+  let last: CellGrid[] | undefined;
+  const differs = (a: CellGrid[], b: CellGrid[]) => a.some((grid, i) => changedShare(grid, b[i]!, EDIT_TOLERANCE) >= EDIT_SHARE);
+  const look = async (): Promise<void> => {
+    timer = null;
+    try {
+      const now = await options.grab();
+      if (stopped) return;
+      if (now) {
+        if (!known && now.every(isBlank)) throw new Error('The screen reads as black');
+        known ??= now;
+        const settled = last && !differs(last, now);
+        last = now;
+        if (settled && differs(known, now)) {
+          known = now;
+          await options.onChange();
+        }
+      }
+    } catch (err) {
+      if (!stopped) options.onError?.(err);
+      stopped = true;
+    }
+    if (!stopped) timer = setTimeout(() => void look(), interval);
+  };
+  timer = setTimeout(() => void look(), interval);
+  return {
+    stop() {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      timer = null;
+    },
+  };
+}
+
 export interface PanelWatchOptions {
   /**
    * Takes a picture of the watched area now. Undefined when it can't be

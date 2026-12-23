@@ -148,6 +148,27 @@ export const UNIQUE_SHORTSWORDS: Record<string, string> = {
   Bluefang: swordArt('#6fa8ff', '#c9a24a'),
 };
 
+/**
+ * White bases for the Valuable bases page (base-values.spec.ts): what each
+ * asks, in divine orbs, by what is searched: extra sockets, quality or
+ * neither, and at item level 82 and up or any. Each ask is its own seller.
+ */
+export const WHITE_BASES: Record<string, Record<string, number[]>> = {
+  'Vile Robe': { 'sockets 82': [22, 23, 23, 25], 'sockets 0': [5, 6, 6, 6], 'quality 82': [2.5, 3, 3], 'quality 0': [1.2, 1.5, 1.5], 'plain 82': [0.4, 0.5, 0.5], 'plain 81': [0.1, 0.1, 0.1] },
+  'Sirenscale Gloves': { 'sockets 82': [12, 12, 13], 'sockets 0': [3, 3, 4], 'quality 82': [90], 'quality 0': [40, 60] },
+  'Sandsworn Sandals': { 'sockets 82': [24, 25, 26], 'sockets 0': [2, 2, 2] },
+  'Ancestral Tiara': { 'sockets 82': [47, 48, 49], 'sockets 0': [9, 10, 10], 'quality 82': [], 'plain 82': [1.5, 2, 2], 'plain 81': [0.5, 0.6, 0.6] },
+};
+
+type BaseQueryBody = { query?: { type?: string; filters?: { type_filters?: { filters?: Record<string, { min?: number }> }; equipment_filters?: { filters?: Record<string, unknown> } } } };
+
+function whiteBaseSearch(id: string, body: BaseQueryBody) {
+  const type = body.query?.filters?.type_filters?.filters ?? {};
+  const kind = body.query?.filters?.equipment_filters?.filters?.total_augment_sockets ? 'sockets' : type.quality ? 'quality' : 'plain';
+  const asks = WHITE_BASES[body.query!.type!]![`${kind} ${type.ilvl?.min ?? 0}`] ?? [];
+  return { id, result: asks.map((ask, i) => `base${i}:${ask}`), total: asks.length };
+}
+
 function readBody(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve) => {
     let data = '';
@@ -302,6 +323,8 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
             entries: [
               { type: 'Shortsword' },
               ...Object.keys(UNIQUE_SHORTSWORDS).map((name) => ({ type: 'Shortsword', name, text: `${name} Shortsword`, flags: { unique: true } })),
+              // A Runemastered copy, so the list can tell which copies the game no longer has.
+              { type: 'Runemastered Shortsword', name: 'Redbeak', text: 'Redbeak Runemastered Shortsword', flags: { unique: true } },
             ],
           },
         ],
@@ -319,6 +342,7 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
       if (body.query?.name === WEIGHED_UNIQUE || body.query?.type === WEIGHED_BASE) {
         return send(weighedSearch(`search${searches.length}`, body as WeighedQuery));
       }
+      if (body.query?.type && WHITE_BASES[body.query.type]) return send(whiteBaseSearch(`search${searches.length}`, body as BaseQueryBody));
       if (body.query?.name === CLOSEST_UNIQUE) return send(closestSearch(`search${searches.length}`, body as WeighedQuery));
       // The unique picker looking up art: one listing of that unique, any status.
       const name = body.query?.name;
@@ -346,13 +370,15 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
         result: hashes.map((id, i) => {
           // A weighed unique's copy: "w<factor>x<index>".
           const weighed = /^w([\d.]+)x(\d+)$/.exec(decodeURIComponent(id));
-          const amount = weighed ? Math.round(PRICES[Number(weighed[2])]! * Number(weighed[1]) * 100) / 100 : (PRICES[i] ?? 10);
+          // A white base's ask in divine: "base<index>:<amount>".
+          const base = /^base\d+:([\d.]+)$/.exec(decodeURIComponent(id));
+          const amount = base ? Number(base[1]) : weighed ? Math.round(PRICES[Number(weighed[2])]! * Number(weighed[1]) * 100) / 100 : (PRICES[i] ?? 10);
           return {
             id,
             listing: {
               indexed: new Date(now - i * 3_600_000).toISOString(),
               account: { name: `MockSeller${i}#0001`, online: i === 2 ? null : { league: 'Mock League' } },
-              price: { type: '~price', amount, currency: 'exalted' },
+              price: { type: '~price', amount, currency: base ? 'divine' : 'exalted' },
             },
             item: LISTED_ITEM,
           };

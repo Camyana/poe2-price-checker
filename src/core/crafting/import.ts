@@ -42,8 +42,13 @@ export function importItem(pools: CraftPools, text: string): CraftItem {
   };
 }
 
-/** "24% to Cold Resistance" with a 20-30 roll -> "(20-30)% to Cold Resistance" and [24]. */
-function statLine(mod: ItemMod): StatLine {
+/**
+ * "24% to Cold Resistance" with a 20-30 roll -> "(20-30)% to Cold Resistance"
+ * and [24]. The roll itself, not what quality raises it to: the simulator's
+ * other mods are rolls too.
+ */
+function statLine({ raised, ...shown }: ItemMod): StatLine {
+  const mod = raised?.rolled ?? shown;
   if (!mod.ranges) return { line: mod.text, values: [] };
   const values: number[] = [];
   let i = 0;
@@ -67,7 +72,8 @@ const DEFENCES: [keyof NonNullable<ParsedItem['equipment']>, string][] = [
 /** The item's base, or for one newer than the table, its class and defences. */
 function findBase(pools: CraftPools, item: ParsedItem): { name: string; itemClass: string; pool: string } | undefined {
   const known = pools.findBase(item.baseType);
-  if (known) return known;
+  // Only a magic item's name hides its base: any other's is exact, however new.
+  if (known) return item.rarity === 'Magic' ? known : { ...known, name: item.baseType };
   const name = item.itemClass.replace(/ /g, '_');
   const kinds = DEFENCES.filter(([field]) => item.equipment?.[field]).map(([, attribute]) => attribute);
   const pool = [name, `${name}_${kinds.join('_')}`, item.itemClass === 'Trap Tools' ? 'Traps' : ''].find((p) => pools.has(p));
@@ -130,11 +136,12 @@ const headerSide = (block: ModBlock): Side | undefined => block.type && (block.t
 function readAffix(table: ModTable, block: ModBlock): Affix | undefined {
   const side = headerSide(block);
   const named = (m: CraftMod) => (m.affix === block.affix ? 0 : 1);
-  // The tier whose ranges hold the numbers; where two do, the one the game's
-  // header names, else the higher.
+  // The one the game's header names, whatever its numbers (a patch can move the
+  // ranges, and older items keep their rolls); without a name, the tier whose
+  // ranges hold the numbers, the higher where two do.
   const mod = lookUp(table, block)
     .filter((m) => !side || m.side === side)
-    .sort((a, b) => distance(a, block) - distance(b, block) || named(a) - named(b) || b.level - a.level)[0];
+    .sort((a, b) => named(a) - named(b) || distance(a, block) - distance(b, block) || b.level - a.level)[0];
   if (!mod) return undefined;
   return {
     side: mod.side === 'S' ? 'S' : 'P',

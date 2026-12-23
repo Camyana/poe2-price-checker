@@ -115,7 +115,7 @@ import { icon, type IconName } from './icons';
 import { chaseCard } from './chase-view';
 import { styleGrid, styleName, stylePage, styleSupported } from './style-view';
 import { LOOT_SCENES, previewDrops, tierVisibility, type DropResult, type TierVisibility } from '../../core/filter/loot-preview';
-import { itemSoundField, itemSoundList, missingFile, pickRuleSound, soundName, type SoundHost, type SoundItem } from './sound-view';
+import { defaultLabel, itemSoundField, itemSoundList, missingFile, pickRuleSound, soundName, stillSpeaking, tierSoundChanged, useDefaultSounds, type SoundHost, type SoundItem } from './sound-view';
 import { beam, h, itemLabel, minimapIcon, playAlert, previewVolumeControl, styleBadges, voiceVolumeControl } from './preview';
 
 export type SimplePage = 'home' | 'loot' | 'class' | 'chase' | 'items' | 'prices' | 'sounds' | 'voice' | 'style';
@@ -1883,7 +1883,23 @@ function soundsPage(host: SimpleHost): HTMLElement {
   }
   const rows = h('div', { class: 's-sound-rows', id: 's-sound-rows' });
   for (const g of groups) rows.append(soundRow(host, g));
-  sections.push(card(h('div', { class: 's-card-head' }, h('div', { class: 's-sub' }, 'Tier sounds'), previewVolumeControl('s-sounds-volume')), rows), items);
+  const changed = groups.filter((g) => tierSoundChanged(host.sounds, g.rules, g.key));
+  const reset = h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn ghost',
+      id: 's-sounds-reset',
+      disabled: !changed.length,
+      title: changed.length ? `Puts back the filter's own sounds on ${changed.map((g) => g.label).join(', ')}` : 'Every tier plays its default sounds',
+      onclick: () =>
+        void useDefaultSounds(host.sounds, changed.length === 1 ? changed[0]!.label : 'Every tier', new Set(changed.flatMap((g) => g.rules.map((b) => b.id))), changed.map((g) => g.key)),
+    },
+    icon('refresh', 15),
+    'All default',
+  );
+  const tools = h('div', { class: 's-card-tools' }, reset, previewVolumeControl('s-sounds-volume'));
+  sections.push(card(h('div', { class: 's-card-head' }, h('div', { class: 's-sub' }, 'Tier sounds'), tools), rows), items);
   return h('div', { class: 's-stack' }, ...sections);
 }
 
@@ -1903,16 +1919,21 @@ function soundRow(host: SimpleHost, group: ParentTierGroup): HTMLElement {
   const known = COMMON_ITEMS.map((name) => [name, rules.find((b) => baseTypes(b).includes(name))] as const).find(([, b]) => b);
   const named = rules.filter((b) => baseTypes(b).length);
   const sample = named.find((b) => categoryKey(b) === 'currency') ?? named.find((b) => isCurrencyLike(categoryKey(b))) ?? named[0] ?? rules[0];
-  const look = known ? { name: known[0], style: readStyle(known[1]!) } : sample ? ruleSample(sample) : { name: group.label, style: {} };
+  const look = known ? { name: known[0], style: readStyle(known[1]!) } : sample ? ruleSample(sample) : undefined;
 
   const select = h('select', { class: 's-sound-select', 'data-tier': group.key, 'aria-label': `${group.label} sound` });
-  if (mixed) select.append(h('option', { value: '', selected: true }, 'Mixed'));
-  if (sound?.file) select.append(h('option', { value: 'file', selected: true }, soundName(sound)));
-  select.append(h('option', { value: 'none', selected: !mixed && !sound }, 'Silent'));
-  for (const id of ALERT_SOUND_IDS) select.append(h('option', { value: String(id), selected: sound?.alert === String(id) }, `Sound ${id}`));
+  // What the filter plays by itself comes first: picked until the tier's sound is changed, and the way back after.
+  const changed = tierSoundChanged(host.sounds, group.rules, group.key);
+  const option = (value: string, label: string, selected: boolean) => select.append(h('option', { value, selected }, label));
+  option('default', defaultLabel(group.rules), !changed);
+  if (changed && mixed) option('', 'Mixed', true);
+  if (changed && sound?.file) option('file', soundName(sound), true);
+  option('none', 'Silent', changed && !mixed && !sound);
+  for (const id of ALERT_SOUND_IDS) option(String(id), `Sound ${id}`, changed && sound?.alert === String(id));
   select.addEventListener('change', () => {
     const v = select.value;
     if (!v || v === 'file') return;
+    if (v === 'default') return void useDefaultSounds(host.sounds, group.label, ids, [group.key]);
     host.edit((d) => {
       for (const b of blocks(d)) {
         if (!ids.has(b.id)) continue;
@@ -1921,7 +1942,8 @@ function soundRow(host: SimpleHost, group: ParentTierGroup): HTMLElement {
       }
     });
     if (v !== 'none') playAlert(v, usual?.alert ? usual.volume : 300);
-    host.status(v === 'none' ? `${group.label} is silent.` : `${group.label} plays sound ${v}.`);
+    const live = blocks(host.doc()!).filter((b) => ids.has(b.id));
+    host.status(v === 'none' ? `${group.label} is silent.` : `${group.label} plays sound ${v}.${stillSpeaking(host.sounds, live, known?.[0])}`);
   });
 
   const play = h(
@@ -1931,11 +1953,14 @@ function soundRow(host: SimpleHost, group: ParentTierGroup): HTMLElement {
   );
   const own = h(
     'button',
-    { class: `btn s-sound-own${sound?.file ? ' on' : ''}`, 'data-tier': group.key, title: `Pick a sound file for all of ${group.label}`, onclick: () => pickRuleSound(host.sounds, group.label, ids, group.key) },
+    { class: `btn s-sound-own${changed && sound?.file ? ' on' : ''}`, 'data-tier': group.key, title: `Pick a sound file for all of ${group.label}`, onclick: () => pickRuleSound(host.sounds, group.label, ids, group.key, known?.[0]) },
     icon('folder', 15),
     'Own sound',
   );
   const missing = missingFile(host.sounds, group.rules);
+  // A picked file is easy to take for broken while the tier's best-known items talk over it.
+  const speaking = changed && sound?.file ? stillSpeaking(host.sounds, group.rules, known?.[0]) : '';
+  const warn = missing ?? (speaking && `${speaking.trim()} Untick TTS to play this sound for all of ${group.label}.`);
 
   // While names are on: whether this tier says them (the Voice page's tier chips, as a checkbox).
   const tts = host.tts;
@@ -1961,12 +1986,18 @@ function soundRow(host: SimpleHost, group: ParentTierGroup): HTMLElement {
     'div',
     { class: `s-sound-row tier-${group.key}`, 'data-tier': group.key },
     h('span', { class: 'tier-letter' }, group.key.toUpperCase()),
-    h('span', { class: 's-sound-look' }, itemLabel(look.style, look.name, 'Show', 0.3)),
+    // The label says the tier, not the item it is styled after: the controls here change all of it.
+    h(
+      'span',
+      { class: 's-sound-look' },
+      itemLabel(look?.style ?? {}, group.label, 'Show', 0.3),
+      look ? h('span', { class: 's-sound-like' }, group.items > 1 ? `${look.name} and ${group.items - 1} more` : look.name) : null,
+    ),
     play,
     select,
     own,
     speak,
-    missing ? h('div', { class: 'sound-warn' }, missing) : null,
+    warn ? h('div', { class: 'sound-warn' }, warn) : null,
   );
 }
 

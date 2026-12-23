@@ -10,9 +10,11 @@ await mkdir('dist/renderer/guide', { recursive: true });
 await mkdir('dist/renderer/tiers', { recursive: true });
 await mkdir('dist/renderer/reveal', { recursive: true });
 await mkdir('dist/renderer/biomes', { recursive: true });
+await mkdir('dist/renderer/temple', { recursive: true });
 await mkdir('dist/renderer/crafting', { recursive: true });
 await mkdir('dist/renderer/money-guides', { recursive: true });
 await mkdir('dist/renderer/currency-exchange', { recursive: true });
+await mkdir('dist/renderer/base-values', { recursive: true });
 await mkdir('dist/renderer/sales', { recursive: true });
 await mkdir('dist/renderer/appearance', { recursive: true });
 await mkdir('dist/renderer/dashboard', { recursive: true });
@@ -108,6 +110,21 @@ await Promise.all([
   }),
   build({
     ...common,
+    entryPoints: ['src/preload/temple.ts'],
+    outfile: 'dist/preload/temple.js',
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron'],
+  }),
+  build({
+    ...common,
+    entryPoints: ['src/renderer/temple/temple.ts', 'src/renderer/temple/plan-worker.ts'],
+    outdir: 'dist/renderer/temple',
+    platform: 'browser',
+    format: 'iife',
+  }),
+  build({
+    ...common,
     entryPoints: ['src/preload/crafting.ts'],
     outfile: 'dist/preload/crafting.js',
     platform: 'node',
@@ -163,6 +180,21 @@ await Promise.all([
     ...common,
     entryPoints: ['src/renderer/currency-exchange/exchange.ts'],
     outfile: 'dist/renderer/currency-exchange/exchange.js',
+    platform: 'browser',
+    format: 'iife',
+  }),
+  build({
+    ...common,
+    entryPoints: ['src/preload/base-values.ts'],
+    outfile: 'dist/preload/base-values.js',
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron'],
+  }),
+  build({
+    ...common,
+    entryPoints: ['src/renderer/base-values/bases.ts'],
+    outfile: 'dist/renderer/base-values/bases.js',
     platform: 'browser',
     format: 'iife',
   }),
@@ -268,6 +300,8 @@ await cp('src/renderer/reveal/index.html', 'dist/renderer/reveal/index.html');
 await cp('src/renderer/reveal/reveal.css', 'dist/renderer/reveal/reveal.css');
 await cp('src/renderer/biomes/index.html', 'dist/renderer/biomes/index.html');
 await cp('src/renderer/biomes/biomes.css', 'dist/renderer/biomes/biomes.css');
+await cp('src/renderer/temple/index.html', 'dist/renderer/temple/index.html');
+await cp('src/renderer/temple/temple.css', 'dist/renderer/temple/temple.css');
 await cp('src/renderer/crafting/index.html', 'dist/renderer/crafting/index.html');
 await cp('src/renderer/crafting/crafting.css', 'dist/renderer/crafting/crafting.css');
 // Its data's licence asks for the notice in every copy.
@@ -276,6 +310,8 @@ await cp('src/renderer/money-guides/index.html', 'dist/renderer/money-guides/ind
 await cp('src/renderer/money-guides/guides.css', 'dist/renderer/money-guides/guides.css');
 await cp('src/renderer/currency-exchange/index.html', 'dist/renderer/currency-exchange/index.html');
 await cp('src/renderer/currency-exchange/exchange.css', 'dist/renderer/currency-exchange/exchange.css');
+await cp('src/renderer/base-values/index.html', 'dist/renderer/base-values/index.html');
+await cp('src/renderer/base-values/bases.css', 'dist/renderer/base-values/bases.css');
 await cp('src/renderer/sales/index.html', 'dist/renderer/sales/index.html');
 await cp('src/renderer/sales/sales.css', 'dist/renderer/sales/sales.css');
 await cp('src/renderer/appearance/index.html', 'dist/renderer/appearance/index.html');

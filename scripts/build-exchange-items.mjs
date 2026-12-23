@@ -14,7 +14,7 @@
 // Re-run after a game patch adds new currency.
 import { writeFile } from 'node:fs/promises';
 
-const SOURCE = 'https://repoe-fork.github.io/poe2/base_items.min.json';
+const SOURCE = 'https://raw.githubusercontent.com/repoe-fork/poe2/master/data/base_items.json';
 
 /** Item classes that trade on the Currency Exchange (checked against a live hourly digest). */
 const CLASSES = new Set([

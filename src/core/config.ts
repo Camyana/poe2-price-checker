@@ -28,8 +28,8 @@ export interface AppConfig {
     revealCheck: string;
     /**
      * Reads the screen: tier badges on a Well of Souls reveal, prices beside
-     * a reward list such as the Runes of Aldur page, or what a hovered map's
-     * biomes do for it.
+     * a reward list such as the Runes of Aldur page, what a hovered map's
+     * biomes do for it, or the best snake over the Temple Console.
      */
     screenCheck: string;
     /**

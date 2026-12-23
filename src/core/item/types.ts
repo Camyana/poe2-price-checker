@@ -45,6 +45,13 @@ export interface ItemMod {
    * certainly a mod line and not flavour text, numbers or not.
    */
   labelled?: boolean;
+  /**
+   * Set when the item raises this mod, as catalyst quality on jewellery does
+   * ("— 34% Increased" in the advanced header). The advanced copy prints the
+   * line as it rolled; text, values and ranges above are the raised ones,
+   * which is what the item gives and what the trade site lists and searches.
+   */
+  raised?: { percent: number; rolled: Pick<ItemMod, 'text' | 'values' | 'ranges'> };
 }
 
 export interface RollRange {

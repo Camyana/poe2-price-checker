@@ -92,6 +92,9 @@ leave that slot empty or pick another key.
   not +2. The same stat on two affixes (a hybrid and a pure "increased
   Physical Damage") is searched as their sum, as the trade site keeps one
   number for it.
+- Mods that catalyst quality raises are searched at what the item gives, as
+  the trade site lists them: a +3 Melee Skills roll with 34% attack quality
+  shows as **+4**, tagged **34% increased** (hover the tag for the roll).
 - Item level is searched up to the best mod level of the base (82, 81 for
   wands and staves): an item level 86 base is compared with 82 and up.
   **Unidentified (Tier 4)** items are compared with that tier and up, and
@@ -435,11 +438,20 @@ game. **Add sound files…**, or dropping files on it, copies them into `sounds\
 in the filter folder and never replaces one that is there.
 
 - A tier's file is a `CustomAlertSoundOptional` line over each rule's own alert,
-  which the game plays if the file goes missing. A rule that already played a
-  file keeps it in a `# @sound was` comment, so **Filter's own** brings back what
-  was there. Rules the loot level hides or switches off get the sound too, for
-  when they show. Items that say their name still do, unless the picker's
-  "Play it for the items here that say their name too" is ticked.
+  which the game plays if the file goes missing. Rules the loot level hides or
+  switches off get the sound too, for when they show.
+- **Default** comes first in a tier's sound menu, and says what the filter plays
+  there by itself ("Default (Sound 6)"). It takes back any change to the tier's
+  sounds: a file, one of the game's alerts, Silent or a volume. It is in the
+  picker and in Advanced too, and **All default** on the Sounds page does every
+  tier. The first change to a rule's sound writes the rule's own sound lines down
+  as `# @sound was` comments, so they come back byte for byte, after a save too.
+  Sounds changed by versions before this one count as the default.
+- A spoken name plays over its tier's sound, so when items in the tier say their
+  name the picker asks: play the sound instead (picked at first; it switches
+  **TTS** off for the tier until the tier is back on Default) or keep the names.
+  If names are kept, the tier's row says who still speaks. The picker also has a
+  button for the one item the row is styled after (**Only Divine Orb…**).
 - An item's sound is a `# @sound` comment above the first rule. Each save writes
   a `[SOUND]` rule above every rule that shows the item: that rule, narrowed to
   the item, with its sound. So the item keeps its tier's look, the sound follows
@@ -652,6 +664,29 @@ checker's trade client, and **Copy price** copies "Name: price" for chat.
 Press the star to pin an item; **Pinned** lists them. The top bar shows the
 league and today's divine, chaos and exalt rates. Prices come from poe.ninja
 (refreshed about hourly) in the price checker's league.
+
+### Valuable bases
+
+Pick **Valuable bases** on the dashboard or from the tray menu (`npm run
+bases` starts the app with it open) to see what white bases are worth picking
+up: Exceptional ones with an extra augment socket, Exceptional ones with 27%
+quality or more, and plain ones crafters pay for. The list is the one your
+loot filter already highlights, in its own colours (NeverSink's, if the filter
+picked in the game has none), and a few that sell well though the filter
+doesn't rank them, marked **Not on your filter's list**. It starts with those
+worth 1 divine or more; the buttons at the top narrow it to one kind or to 5 or
+10 divine, or show everything.
+
+**Goes for** is the middle of the 3 cheapest sellers' asks at the item level
+crafters want, and next to it what one with a lower item level goes for.
+Bases with fewer than 3 sellers are listed apart, because one hopeful ask
+isn't a price. **Trade** opens the listings in your browser. Prices come from
+the trade site, one search a minute to leave room for your own price checks,
+so the first full list takes around 3 hours. It carries on while you use other
+pages, and **Stop** pauses it. If the trade site asks for a break, pricing
+stops for an hour. After that, opening the page prices the valuable ones again
+when they are over 6 hours old and the cheap ones every 3 days. **Update
+prices** does the valuable ones now.
 
 ### My sales
 
@@ -895,11 +930,33 @@ hotkey, Esc, or after a minute.
   title bar. Your picks are saved; **Edit my passives** changes them later.
   The panel closes when the pointer leaves it and the map; Ctrl+Q over
   another map shows that one.
+- **The Temple Console (Vaal temple):** press Ctrl+Q with the temple builder
+  open and the best square for each room card you've been dealt is marked on
+  the board, numbered in the order to place them, with the same numbers beside
+  the cards. They're picked to grow a snake: one long chain of rooms from the
+  entrance to Atziri or the Architect, which a closing temple leaves alone
+  while there are spare rooms beside it to take instead. Your medallions are
+  planned in too, in purple: where to put the ones that add a room, which rooms
+  to raise with a Quipolatl's Medallion and which to lock with a
+  Juatalotli's. Clicks go through to the game. As you place a room or use a
+  medallion the marks follow within about a second: what's left keeps its
+  squares, and the numbers move with the cards. If a
+  card is read wrong, **Fix cards** puts it right. Two more tabs show the bigger
+  picture: **Full plan** adds every room still to come (gold links are safe,
+  orange ones can be lost, dashed squares are the spares, a padlock marks where
+  a Juatalotli's Medallion does the most), and **Clean board** shows the snake
+  an emptied temple would take. Tick **Tier IV rooms** if you have the Atlas
+  passive Transcendent Progress (it isn't asked when your temple has one).
+  Drag the panel by its title bar. It goes away with the console, Esc or
+  Ctrl+Q.
 
-The whole screen is read first to look for Island Rumours, a map's tooltip or
-a reward list; if there's none, the middle of the screen is read again for
-reveal options, then the area around the pointer for a map. When nothing is
-found, a short message says so.
+The Temple Console is recognised by its room icons. Otherwise the whole screen
+is read first to look for Island Rumours, a map's tooltip or a reward list; if
+there's none, the middle of the screen is read again for
+reveal options, then the game's left panel, larger, for a reward list the first
+read missed (Windows' text reader now and then misses one on a full screen),
+then the area around the pointer for a map. When nothing is found, a short
+message says so.
 
 Only the list itself is priced: the rows that line up on one edge and follow
 each other down the screen. The same item name somewhere else (a tooltip,
@@ -925,7 +982,9 @@ two files show why.
 Mod data comes from [Path of Building's PoE2 fork](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
 (MIT; item data (c) Grinding Gear Games) and is bundled as
 `src/core/mods/mod-data.json`. After a game patch, run `npm run mod-data` to
-rebuild it. The bone rules (Gnawed up to item level 64, Ancient mod level 40+)
+rebuild it. Until then the item has the last word: an advanced copy (Ctrl+Alt+C)
+names each affix and its range, so a tier whose range the patch moved still
+reads right. The bone rules (Gnawed up to item level 64, Ancient mod level 40+)
 are community-tested numbers from Early Access and may change in 1.0.
 
 > If `npm install` warns that install scripts were skipped, your npm is
@@ -1106,7 +1165,7 @@ General > **Open**) opens it; save it, then choose **Reload settings file**
 | `hotkeys.tierCheck` | `F6` | Mod tier checker (copies with Ctrl+Alt+C). Avoid letter keys: the game reads them as movement or skills even with Ctrl/Alt held. Empty string turns it off. |
 | `hotkeys.revealCheck` | `F7` | Tier badges on the Well of Souls reveal screen (screen OCR). Empty string turns it off. |
 | `hotkeys.craftSim` | `CommandOrControl+T` | Crafting simulator on the hovered item (copies with Ctrl+Alt+C). Plain Ctrl+T is only taken while the game or this app is in front. Empty string turns it off. |
-| `hotkeys.screenCheck` | `CommandOrControl+Q` | Screen check: reveal tiers, reward list prices, Island Rumours or a hovered map's biomes, whichever is on screen. |
+| `hotkeys.screenCheck` | `CommandOrControl+Q` | Screen check: reveal tiers, reward list prices, Island Rumours, a hovered map's biomes or the best temple snake, whichever is on screen. |
 | `hotkeys.moneyGuides` | `CommandOrControl+O` | Opens the money making guides (press again to minimise). While a price check is on screen, Ctrl+O still opens its trade search. Empty string turns it off. |
 | `hotkeys.currencyExchange` | `F9` | Opens the currency exchange lookup (press again to minimise). Empty string turns it off. |
 | `hotkeys.dashboard` | `F10` | Opens the dashboard (press again to minimise). Clicking the tray icon opens it too. Empty string turns the key off. |

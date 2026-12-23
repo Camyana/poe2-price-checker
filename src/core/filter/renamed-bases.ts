@@ -1,17 +1,25 @@
 import { blocks, type FilterBlock, type FilterDocument } from './document';
+import { itemSounds, removeItemSound, setItemSound } from './item-sounds';
 import { categoryKey } from './tiers';
 
 /**
  * Items the game renamed. A filter that still names the old item will not
  * load: PoE2 stops with "No base types found exactly matching …".
  * Patch 1.0.1 (Dec 2026) renamed the Crimson reforging currencies; poe2db
- * redirects each old name to its new one.
+ * redirects each old name to its new one. It also gave the Runemastered copy
+ * of Zerphi's Serape the name of its plain base (trade site, Dec 23 2026).
  */
 export const RENAMED_BASES: Readonly<Record<string, string>> = {
   'Crimson Copper': 'Sanguar Resin',
   'Crimson Silver': 'Sanguar Oil',
   'Crimson Leather': 'Sanguar Thread',
+  'Runemastered Torment Jacket': 'Runemastered Reckoner Jacket',
 };
+
+/** An item's name in the game now. */
+export function currentBase(name: string): string {
+  return Object.hasOwn(RENAMED_BASES, name) ? RENAMED_BASES[name]! : name;
+}
 
 export interface BaseRename {
   from: string;
@@ -73,6 +81,15 @@ export function migrateRenamedBases(doc: FilterDocument, renames: Readonly<Recor
       line.quoted = order.map((o) => o[1]);
       line.raw = undefined;
     }
+  }
+  // A sound picked for the old name writes a rule naming it on every save.
+  for (const sound of itemSounds(doc)) {
+    const to = Object.hasOwn(renames, sound.item) ? renames[sound.item] : undefined;
+    if (to === undefined) continue;
+    const target = { item: to, ...(sound.unique ? { unique: true } : {}) };
+    const taken = itemSounds(doc).some((s) => s.item === to && !!s.unique === !!sound.unique);
+    removeItemSound(doc, sound);
+    if (!taken) setItemSound(doc, { ...sound, ...target });
   }
   return changes;
 }

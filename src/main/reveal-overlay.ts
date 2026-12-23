@@ -9,6 +9,8 @@ import { bundledModDatabase } from '../core/mods/load';
 import { groupRevealOptions, matchRevealOptions, splitLinesByRects, type OcrLine, type OcrWord } from '../core/mods/reveal';
 import { gridSize, rowsArea, watchPanel, type CellGrid } from '../core/panel-watch';
 import { scrollZone, ScrollWatch } from '../core/scroll-watch';
+import { colOf, rowOf } from '../core/temple/board';
+import { editDistance, squash } from '../core/text-distance';
 import {
   findRewardList,
   fuzzyNameLookup,
@@ -25,6 +27,8 @@ import type { BiomePanel } from './biome-panel';
 import { GlobalMouse } from './global-mouse';
 import { log } from './logger';
 import { overlayGate } from './overlay-gate';
+import { toPhysical } from './screen-pixels';
+import { seeTemple, type TemplePanel, type TempleSight } from './temple-panel';
 import { WindowsOcr } from './windows-ocr';
 
 /**
@@ -35,6 +39,18 @@ import { WindowsOcr } from './windows-ocr';
 const SCAN = { left: 0.2, top: 0.3, right: 0.8, bottom: 0.85 };
 /** The whole display, for reward lists that can sit anywhere. */
 const FULL = { left: 0, top: 0, right: 1, bottom: 1 };
+/**
+ * The game's left panel, where the reward lists open (Runes of Aldur,
+ * Runeshape Combinations), in shares of the display's height: the game's UI
+ * scales with it. Measured at 2560x1440 (Dec 23 2026).
+ */
+const LEFT_PANEL = { width: 0.54, height: 0.74 };
+/**
+ * How much larger the left panel is read. Of 1x, 1.5x and 2x only 1.5x found
+ * every row of two real lists in all 14 tries with noise and sharpening added
+ * (Windows OCR, Dec 23 2026); it takes about half as long as 2x.
+ */
+const LEFT_PANEL_ZOOM = 1.5;
 /** Small game text OCRs better a bit larger. */
 const MIN_SCAN_HEIGHT = 1100;
 const AUTO_HIDE_MS = 60_000;
@@ -57,14 +73,23 @@ const BUSY_PILL = { width: 220, height: 40 };
 type Area = typeof SCAN;
 type Rect = { x: number; y: number; width: number; height: number };
 
+/** Lines read from part of a screenshot (screen DIPs), with the crop (screenshot pixels) and zoom they were read at. */
+interface PartRead {
+  lines: OcrLine[];
+  crop: Rect;
+  zoom: number;
+}
+
 /** One OCR read of a screen check, as saved in screen-check-last.json. */
 interface ReadRecord {
   /**
    * 'full': the whole display, where a reward list, Island Rumours or a map's
    * tooltip are found; 'list': a reward list read again, larger; 'well of
-   * souls': the middle; 'map': around the pointer, larger, when nothing else was found.
+   * souls': the middle; 'panel': the game's left panel, larger, for a reward
+   * list the first read missed; 'map': around the pointer, larger, when
+   * nothing else was found.
    */
-  read: 'full' | 'list' | 'well of souls' | 'map';
+  read: 'full' | 'list' | 'well of souls' | 'panel' | 'map';
   /** Fractions of the display. */
   area: Area;
   /** Screenshot pixels. */
@@ -88,8 +113,10 @@ interface CheckRecord {
   /** The app's own windows over the game when the screen was captured. */
   appWindows: { title: string; bounds: Rect }[];
   reads: ReadRecord[];
-  /** What was shown: reward prices, Well of Souls badges, Island Rumours, a map's biomes, or a message. */
-  shown?: 'rewards' | 'well of souls' | 'rumours' | 'map' | 'message';
+  /** What was shown: reward prices, Well of Souls badges, Island Rumours, a map's biomes, the temple planner, or a message. */
+  shown?: 'rewards' | 'well of souls' | 'rumours' | 'map' | 'temple' | 'message';
+  /** The Temple Console: what was read on each square of the board and how well it matched, and the cards. */
+  temple?: { grid: object; squares: Record<string, string>; unsure: string[]; hand: string[]; unknownCards: number; medallions: string[] };
   /** A map's tooltip on the Atlas: its name, and its biome line as read and as matched. */
   map?: { name: string; biomeText: string; biomes: string[] };
   /** Island Rumours: each row as read, and the rumour it was matched to. */
@@ -109,8 +136,9 @@ interface CheckRecord {
  * matches each option to its mod and tier, and draws a badge to the right of
  * each option in a click-through overlay. The same hotkey prices a reward
  * list (Runes of Aldur...), says what each Island Rumour on an Uncharted
- * Waters panel leads to, and opens the biome panel (biome-panel.ts) beside a
- * map hovered on the Atlas. Press the hotkey again (or Esc) to hide it; reward
+ * Waters panel leads to, opens the biome panel (biome-panel.ts) beside a
+ * map hovered on the Atlas, and draws the best snake over the Temple Console
+ * (temple-panel.ts). Press the hotkey again (or Esc) to hide it; reward
  * prices also go by themselves once the list closes in game (watchList), and
  * are worked out again when it's scrolled (watchScroll); rumour tags go once
  * the pointer leaves the node. Like the other overlays it steps aside while
@@ -148,6 +176,10 @@ export class RevealOverlay {
    */
   sampleScreen = (rect: Rect, grid: { cols: number; rows: number }): Promise<CellGrid> => this.ocr.sampleScreen(rect, grid);
 
+  /** Reads part of a screenshot. e2e runs, which have no Windows OCR helper, put fake lines here. */
+  readPart = (_read: ReadRecord['read'], display: Display, shot: Electron.NativeImage, area: Area, scale?: number): Promise<PartRead> =>
+    this.readShot(display, shot, area, scale);
+
   constructor(
     private readonly hotkeyLabel: () => string,
     /** The item last checked with the tier checker, used for exact tier counts. */
@@ -159,7 +191,15 @@ export class RevealOverlay {
     private readonly gameInFront: () => boolean | undefined = () => undefined,
     /** Shows a hovered map's biomes; a window of its own, since it takes clicks. */
     private readonly biomes?: BiomePanel,
-  ) {}
+    /** Plans the temple over the Temple Console; it looks at the screen again by itself. */
+    private readonly temple?: TemplePanel,
+  ) {
+    temple?.connect({
+      capture: (display) => this.capture(display),
+      sample: (rect, grid) => this.sampleScreen(rect, grid),
+      mouse: this.mouse,
+    });
+  }
 
   get visible(): boolean {
     return !!this.win && !this.win.isDestroyed() && this.win.isVisible();
@@ -179,6 +219,10 @@ export class RevealOverlay {
       return;
     }
     this.stopScrollWatch();
+    if (this.temple?.open) {
+      this.temple.hide();
+      return;
+    }
     if (this.biomes?.open) {
       // Over another map by now: that one is next. Else the key closes the panel.
       const next = this.biomes.pointerElsewhere();
@@ -240,12 +284,18 @@ export class RevealOverlay {
       record.appWindows = this.windowsOverGame();
       const covers = record.appWindows.map((w) => w.bounds);
       const read = async (name: ReadRecord['read'], area: Area, scale?: number): Promise<ReadRecord> => {
-        const { lines, crop, zoom } = await this.readShot(display, shot!, area, scale);
+        const { lines, crop, zoom } = await this.readPart(name, display, shot!, area, scale);
         const { kept, covered } = splitLinesByRects(lines, covers);
         const result: ReadRecord = { read: name, area, crop, zoom, lines: kept, covered };
         record.reads.push(result);
         return result;
       };
+      // The temple's board is all pictures: found by its icons, before anything is read.
+      const temple = reread ? undefined : seeTemple(shot);
+      if (temple) {
+        await this.showTemple(temple, display, record);
+        return;
+      }
       // Only once the screenshot is taken, so the indicator can't be read as part of the page.
       await this.showBusy(display, cursor);
       // First the whole screen: a reward list (Runes of Aldur...) can be anywhere.
@@ -265,6 +315,12 @@ export class RevealOverlay {
         return;
       }
       if (!reread && (await this.showMap(full.lines, display, cursor, record))) return;
+      // A temple with next to nothing in it yet, known by its title.
+      const bare = !reread && hasTempleTitle(full.lines, display) ? seeTemple(shot, true) : undefined;
+      if (bare) {
+        await this.showTemple(bare, display, record);
+        return;
+      }
       let found = await this.findList(full.lines);
       if (found) full.list = found.list;
       if (found && isList(found.list)) {
@@ -278,7 +334,23 @@ export class RevealOverlay {
         await this.showRewardRows(found.list, found.ctx, display);
         return;
       }
+      // Windows OCR now and then misses rows, or a whole list, in the full
+      // screen that it reads well with only the panel in the picture (Dec 23
+      // 2026: none of four "1x ... of Aldur" rows; reading the saved
+      // screenshot again found them all, so it isn't the list itself).
+      const showPanelList = async (): Promise<boolean> => {
+        const panel = await read('panel', leftPanel(display), LEFT_PANEL_ZOOM);
+        const inPanel = await this.findList(panel.lines);
+        if (!inPanel) return false;
+        panel.list = inPanel.list;
+        if (!isList(inPanel.list)) return false;
+        record.shown = 'rewards';
+        record.columnX = inPanel.list.columnX;
+        await this.showRewardRows(inPanel.list, inPanel.ctx, display);
+        return true;
+      };
       if (reread) {
+        if (await showPanelList()) return;
         record.message = 'Scrolled list read again: no reward list found';
         this.hide();
         return;
@@ -287,7 +359,9 @@ export class RevealOverlay {
       // larger size so its small text reads cleanly.
       const middle = await read('well of souls', SCAN);
       if (!this.matchReveal(middle.lines)) {
-        // Neither: a map's tooltip the first read missed, looked at closer.
+        // Neither: a reward list the first read missed, looked at closer.
+        if (await showPanelList()) return;
+        // Then a map's tooltip it missed.
         const near = await read('map', areaAround(cursor, display), 2);
         if (await this.showMap(near.lines, display, cursor, record)) return;
       }
@@ -354,6 +428,20 @@ export class RevealOverlay {
     if (!this.cancelled) await this.biomes!.show(tooltip, display, pointer);
     // The hotkey or Esc while the panel was opening.
     if (this.cancelled) this.biomes!.hide();
+    return true;
+  }
+
+  /** Opens the temple planner over the console seen on this display. Test hook too. */
+  async showTemple(sight: TempleSight, display: Display = screen.getPrimaryDisplay(), record?: CheckRecord): Promise<boolean> {
+    if (!this.temple) return false;
+    if (record) {
+      record.shown = 'temple';
+      record.temple = templeRecord(sight);
+    }
+    this.clear();
+    if (!this.cancelled) await this.temple.show(sight, display);
+    // The hotkey or Esc while the planner was opening.
+    if (this.cancelled) this.temple.hide();
     return true;
   }
 
@@ -572,7 +660,7 @@ export class RevealOverlay {
     if (!match) {
       await this.showMessage(
         display,
-        'No reveal options found. Open the Well of Souls reveal or a reward list, or hover a map or an Uncharted Waters node on the Atlas, then press the hotkey.',
+        'No reveal options found. Open the Well of Souls reveal, a reward list or the Temple Console, or hover a map or an Uncharted Waters node on the Atlas, then press the hotkey.',
       );
       return 'message';
     }
@@ -635,7 +723,7 @@ export class RevealOverlay {
     shot: Electron.NativeImage,
     area: Area,
     scale?: number,
-  ): Promise<{ lines: OcrLine[]; crop: Rect; zoom: number }> {
+  ): Promise<PartRead> {
     const real = shot.getSize();
     const crop = {
       x: Math.round(real.width * area.left),
@@ -766,11 +854,32 @@ function listPlace(list: RewardList, display: Display): ListPlace | undefined {
   return { area, physical, lineHeight };
 }
 
-/** Screen DIPs to the physical pixels the OCR helper's screenshots use. */
-function toPhysical(rect: Rect, display: Display): Rect {
-  if (process.platform === 'win32') return screen.dipToScreenRect(null, rect);
-  const sf = display.scaleFactor;
-  return { x: rect.x * sf, y: rect.y * sf, width: rect.width * sf, height: rect.height * sf };
+/** The Temple Console's title, top middle, read well enough. */
+function hasTempleTitle(lines: OcrLine[], display: Display): boolean {
+  const { x, y, width, height } = display.bounds;
+  return lines.some(
+    (l) =>
+      l.y < y + height * 0.08 &&
+      Math.abs(l.x + l.width / 2 - (x + width / 2)) < height * 0.2 &&
+      editDistance(squash(l.text), 'templeconsole') <= 4,
+  );
+}
+
+/** What the planner saw, for screen-check-last.json: "E5: garrison 2 (0.91)". */
+function templeRecord({ temple, hand, medallions }: TempleSight): NonNullable<CheckRecord['temple']> {
+  const name = (cell: number) => `${'ABCDEFGHI'[colOf(cell)]}${rowOf(cell) + 1}`;
+  const squares: Record<string, string> = {};
+  temple.cells.forEach(({ tile, match }, i) => {
+    if (tile) squares[name(i)] = `${tile.id}${tile.tier ? ` ${tile.tier}${tile.raised ? '+' : ''}` : ''} (${match.toFixed(2)})`;
+  });
+  return {
+    grid: temple.grid,
+    squares,
+    unsure: temple.unsure.map(name),
+    hand: hand.cards.map(({ card, x, y }) => `${card.id}${card.sides ? ` ${card.sides.map(Number).join('')}` : ''} at ${Math.round(x)}, ${Math.round(y)}`),
+    unknownCards: hand.unknown.length,
+    medallions: medallions.map((m) => m.room ?? m.id),
+  };
 }
 
 function overlaps(a: Rect, b: Rect): boolean {
@@ -830,6 +939,12 @@ function listArea(rows: RewardRow[], display: Display): Area {
     top: clamp((top - height * 10 - b.y) / b.height),
     bottom: clamp((bottom + height * 8 - b.y) / b.height),
   };
+}
+
+/** The game's left panel (see LEFT_PANEL), as fractions of the display. */
+function leftPanel(display: Display): Area {
+  const { width, height } = display.bounds;
+  return { left: 0, top: 0, right: Math.min(1, (LEFT_PANEL.width * height) / width), bottom: LEFT_PANEL.height };
 }
 
 /** The part of the screen around the pointer where a hovered map's tooltip can be, as fractions of the display. */

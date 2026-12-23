@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   applyUniqueTiers,
   blocks,
+  dropGoneUniques,
   isUniqueTierRise,
+  itemSounds,
   parseFilter,
   placeUnlistedUniques,
   planUniqueTiers,
   priceTier,
   serializeFilter,
+  setItemSound,
+  setOverride,
   trustedPrices,
   uniqueBasesFromTrade,
   unlistedUniques,
@@ -93,6 +97,13 @@ describe('uniqueBasesFromTrade', () => {
     expect(bases.map((b) => b.base)).not.toContain('Simple Dagger');
     expect(bases.find((b) => b.base === 'Frayed Shoes')?.uniques).toEqual(['Nightwalker']);
   });
+
+  it('lists a base the game renamed by its new name, even while the site still has the old one', () => {
+    const stale: TradeItemGroup[] = [
+      { id: 'armour', label: 'Armour', entries: [{ type: 'Runemastered Torment Jacket', name: "Zerphi's Serape", flags: { unique: true } }] },
+    ];
+    expect(uniqueBasesFromTrade(stale)).toEqual([{ base: 'Runemastered Reckoner Jacket', uniques: ["Zerphi's Serape"] }]);
+  });
 });
 
 describe('placeUnlistedUniques', () => {
@@ -129,6 +140,43 @@ describe('placeUnlistedUniques', () => {
     const doc = parseFilter(text);
     expect(placeUnlistedUniques(doc, uniqueBasesFromTrade(items))).toEqual([]);
     expect(serializeFilter(doc)).toBe(text);
+  });
+});
+
+describe('dropGoneUniques', () => {
+  const known = uniqueBasesFromTrade(items);
+  // A filter from before a patch: it still names a base the trade site no longer lists.
+  const stale = filter
+    .replace('"Abyss Tablet" "Plumed Cap"', '"Abyss Tablet" "Plumed Cap" "Runemastered Lost Jacket"')
+    .replace('"Heavy Belt"', '"Runeforged Lost Belt"');
+
+  it('takes out Runemastered and Runeforged bases the game no longer has', () => {
+    const doc = parseFilter(stale);
+    expect(dropGoneUniques(doc, known).sort()).toEqual(['Runeforged Lost Belt', 'Runemastered Lost Jacket']);
+    const out = serializeFilter(doc);
+    expect(out).not.toContain('Lost');
+    // Plain bases the list lacks are NeverSink's own picks, so they stay.
+    expect(out).toContain('BaseType == "Abyss Tablet" "Plumed Cap"\r\n');
+    // The tier left empty is switched off: a BaseType line with no names would not load either.
+    expect(blocks(doc).find((b) => b.tier === 'multispecialhigh')?.enabled).toBe(false);
+    expect(dropGoneUniques(doc, known)).toEqual([]);
+  });
+
+  it('takes out what was picked for such a base too, as it writes rules naming it', () => {
+    const doc = parseFilter(stale);
+    setOverride(doc, 'Runemastered Lost Jacket', { block: blocks(doc)[0]!, hide: false });
+    setItemSound(doc, { item: 'Runemastered Lost Jacket', unique: true, alert: '6', volume: 300 });
+    setItemSound(doc, { item: 'Heavy Belt', unique: true, alert: '6', volume: 300 });
+    dropGoneUniques(doc, known);
+    expect(serializeFilter(doc)).not.toContain('Lost');
+    expect(itemSounds(doc).map((s) => s.item)).toEqual(['Heavy Belt']);
+  });
+
+  it('changes nothing without the trade list', () => {
+    const doc = parseFilter(stale);
+    expect(dropGoneUniques(doc, [])).toEqual([]);
+    expect(dropGoneUniques(doc, [{ base: 'Shortsword', uniques: ['Redbeak'] }])).toEqual([]);
+    expect(serializeFilter(doc)).toBe(stale);
   });
 });
 

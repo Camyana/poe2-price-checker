@@ -1,5 +1,5 @@
 import { parseItem, parseModLine, splitSections } from '../item/parser';
-import type { ModSource, ParsedItem } from '../item/types';
+import type { ModSource, ParsedItem, RollRange } from '../item/types';
 import { lineRanges, ModDatabase, type ResolvedBase } from './mod-db';
 import type {
   AbyssReport,
@@ -28,6 +28,8 @@ export const ABYSS_RULES = {
 export interface ModBlock {
   lines: string[];
   values: number[][];
+  /** The roll range the advanced copy prints after each value. */
+  ranges?: (RollRange | undefined)[][];
   source: ModSource;
   type?: AffixType;
   affix?: string;
@@ -63,7 +65,7 @@ export function modBlocks(text: string, item: ParsedItem): { blocks: ModBlock[];
   let unrevealed = 0;
   let afterItemLevel = false;
   for (const section of sections.slice(1)) {
-    let current: (ModBlock & { skip: boolean }) | null = null;
+    let current: (ModBlock & { ranges: (RollRange | undefined)[][]; skip: boolean }) | null = null;
     for (const line of section) {
       if (/^Item Level:/i.test(line)) {
         afterItemLevel = true;
@@ -78,6 +80,7 @@ export function modBlocks(text: string, item: ParsedItem): { blocks: ModBlock[];
         current = {
           lines: [],
           values: [],
+          ranges: [],
           source: h.source ?? 'explicit',
           type: h.type,
           affix: h.affix,
@@ -97,6 +100,7 @@ export function modBlocks(text: string, item: ParsedItem): { blocks: ModBlock[];
         if (current.skip) continue;
         current.lines.push(mod.text);
         current.values.push(mod.values);
+        current.ranges.push(mod.ranges ?? []);
         if (mod.source === 'desecrated' || mod.source === 'fractured') current.source = mod.source;
       } else if (['explicit', 'desecrated', 'fractured', 'crafted'].includes(mod.source)) {
         // Plain text: implicits/runes carry a suffix; explicit lines have none.
@@ -125,12 +129,31 @@ function fits(mod: ModEntry, values: number[][]): boolean {
   });
 }
 
-function rollValues(mod: ModEntry | undefined, values: number[][]): RollValue[] {
+/**
+ * Whether the item's own printed ranges hold its values. False when it prints
+ * none (a plain copy, or a mod with fixed numbers).
+ */
+function fitsOwnRanges(block: ModBlock): boolean {
+  let any = false;
+  const all = (block.ranges ?? []).every((line, i) =>
+    line.every((range, j) => {
+      if (!range) return true;
+      any = true;
+      const v = block.values[i]?.[j];
+      return v !== undefined && v >= range.min - 1e-9 && v <= range.max + 1e-9;
+    }),
+  );
+  return any && all;
+}
+
+/** Each value with its range: the one the item prints, else the mod table's. */
+function rollValues(mod: ModEntry | undefined, block: ModBlock): RollValue[] {
   const out: RollValue[] = [];
-  values.forEach((vals, i) => {
+  block.values.forEach((vals, i) => {
     const ranges = mod ? lineRanges(mod.lines[i] ?? '') : [];
     vals.forEach((value, j) => {
-      const [min, max] = ranges[j] ?? [value, value];
+      const own = block.ranges?.[i]?.[j];
+      const [min, max] = own ? [own.min, own.max] : (ranges[j] ?? [value, value]);
       out.push({ value, min, max });
     });
   });
@@ -144,7 +167,14 @@ function rollPercent(values: RollValue[]): number | undefined {
   return Math.round(Math.min(1, Math.max(0, avg)) * 100);
 }
 
-/** Picks the mod that best explains a block, preferring exact affix + in-range values. */
+/**
+ * Picks the mod that best explains a block. An advanced copy names its affix,
+ * and that name wins even when the value lies outside the range the mod table
+ * has for it: the table is older than the game after a patch that moves the
+ * ranges (1.0.1 made the ring tier Searing 12-14% where it was 8-12%, and 13%
+ * would read as the next tier up), and items keep their old rolls until a
+ * Divine Orb. A plain copy only has the value to go by.
+ */
 function pickMod(db: ModDatabase, block: ModBlock, base: ResolvedBase): { mod?: ModEntry; inRange: boolean } {
   let list = db.candidates(block.lines);
   if (block.type) list = list.filter((m) => m.type === block.type);
@@ -157,6 +187,10 @@ function pickMod(db: ModDatabase, block: ModBlock, base: ResolvedBase): { mod?: 
   for (const pool of pools) {
     const named = block.affix ? pool.filter((m) => m.affix === block.affix) : [];
     let inRange = named.filter((m) => fits(m, block.values));
+    if (!inRange.length && named.length) {
+      const sameTier = named.filter((m) => db.family(m, base.tags).tiers.indexOf(m) + 1 === block.gameTier);
+      return { mod: closest(sameTier.length ? sameTier : named, block.values), inRange: fitsOwnRanges(block) };
+    }
     if (!inRange.length) inRange = pool.filter((m) => fits(m, block.values));
     if (inRange.length) {
       // Overlapping families (rare): prefer the one whose tier matches the game's.
@@ -169,11 +203,12 @@ function pickMod(db: ModDatabase, block: ModBlock, base: ResolvedBase): { mod?: 
     }
   }
   // Nothing in range (stats merged from two mods, or data out of date): closest by level.
-  const pool = rollable.length ? rollable : list;
-  const best = pool
-    .map((m) => ({ m, d: distance(m, block.values) }))
-    .sort((a, b) => a.d - b.d)[0]?.m;
-  return { mod: best, inRange: false };
+  return { mod: closest(rollable.length ? rollable : list, block.values), inRange: false };
+}
+
+/** The mod whose ranges lie nearest the values. */
+function closest(mods: ModEntry[], values: number[][]): ModEntry | undefined {
+  return mods.map((m) => ({ m, d: distance(m, values) })).sort((a, b) => a.d - b.d)[0]?.m;
 }
 
 function distance(mod: ModEntry, values: number[][]): number {
@@ -232,7 +267,7 @@ function rowFor(db: ModDatabase, block: ModBlock, base: ResolvedBase, itemLevel?
       affix: block.affix,
       gameTier: block.gameTier,
       status: 'unknown',
-      values: rollValues(undefined, block.values),
+      values: rollValues(undefined, block),
       ladder: [],
     };
   }
@@ -240,7 +275,7 @@ function rowFor(db: ModDatabase, block: ModBlock, base: ResolvedBase, itemLevel?
   const steps = ladder(db, mod, base, itemLevel);
   const index = family.tiers.indexOf(mod);
   const best = steps.find((s) => !s.aboveItemLevel);
-  const values = rollValues(mod, block.values);
+  const values = rollValues(mod, block);
   return {
     lines: block.lines,
     type: mod.type,
@@ -335,7 +370,11 @@ function abyssReport(
  */
 export function checkTiers(text: string, db: ModDatabase): TierReport {
   const item = parseItem(text);
-  const base = db.resolveBase(item.baseType, item.itemClass);
+  const found = db.resolveBase(item.baseType, item.itemClass);
+  // Only a magic item's name hides its base. Any other's is exact, so one the
+  // table doesn't have is a new base, not the one its name ends in ("Enriched
+  // Crimson Amulet", new in 1.0.1, isn't a Crimson Amulet).
+  const base = item.rarity === 'Magic' || found.name === item.baseType ? found : { name: item.baseType, tags: found.tags };
   const parsed = modBlocks(text, item);
   const blocks = parsed.advanced ? parsed.blocks : joinHybrids(db, parsed.blocks, base);
   const rows = item.identified ? blocks.map((b) => rowFor(db, b, base, item.itemLevel)) : [];

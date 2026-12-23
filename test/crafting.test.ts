@@ -14,6 +14,7 @@ import {
   currencyArt,
   blankItem,
   essenceActions,
+  essenceTier,
   familyRows,
   forgeActions,
   importItem,
@@ -126,6 +127,20 @@ describe('reading the hovered item', () => {
   it('falls back on class and defences for a base newer than the table', () => {
     const text = readFileSync('test/fixtures/items/rare-body-quality.txt', 'utf8').replace('Elegant Plate', 'Brand New Plate');
     expect(importItem(pools, text)).toMatchObject({ base: 'Brand New Plate', itemClass: 'Body Armour', pool: 'Body_Armours_str' });
+  });
+
+  it('keeps the name of a new base that ends in an older one', () => {
+    const text = readFileSync('test/fixtures/items/rare-ring-advanced.txt', 'utf8').replace('Sapphire Ring', 'Enriched Sapphire Ring');
+    expect(importItem(pools, text)).toMatchObject({ base: 'Enriched Sapphire Ring', itemClass: 'Ring', pool: 'Rings' });
+  });
+
+  it('goes by the affix the game names when a patch has moved its range', () => {
+    // 1.0.1 makes Searing 12-14% where it was 8-12%: by its numbers alone 13% was the next tier up.
+    const text = readFileSync('test/fixtures/items/rare-ring-advanced.txt', 'utf8').replace(
+      /\{ Prefix Modifier "Virile".*\r?\n.*/,
+      '{ Prefix Modifier "Searing" (Tier: 6) — Damage, Elemental, Fire }\n13(12-14)% increased Fire Damage',
+    );
+    expect(importItem(pools, text).affixes[0]).toMatchObject({ side: 'P', mod: { affix: 'Searing' }, values: [13] });
   });
 
   it('keeps the text of a mod it doesn’t know, in its place', () => {
@@ -253,6 +268,11 @@ describe('orbs', () => {
 });
 
 describe('essences', () => {
+  it('takes a new essence without a Lesser or Greater kind for a corrupted one', () => {
+    const all = new Map([['Essence of Flames', 1], ['Lesser Essence of Flames', 1], ['Bloodbound Essence', 1], ['Essence of the Sanguar', 1]]);
+    expect([...all.keys()].map((name) => essenceTier(name, all))).toEqual(['Normal', 'Lesser', 'Special', 'Special']);
+  });
+
   const find = (item: CraftItem, id: string) => essenceActions(pools.pool(item.pool)).find((e) => e.id === id)!;
 
   it('makes a magic item rare with its own mod, once', () => {

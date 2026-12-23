@@ -69,6 +69,11 @@ export interface StatFilterDraft {
    * totals by stat id. Weigh stats weighs the total in place of its lines.
    */
   feeds?: string[];
+  /**
+   * The item raises the mod's roll (catalyst quality): by how much, in %, and
+   * the line as it rolled. `label` and `itemValue` are after the raise.
+   */
+  raised?: { percent: number; rolled: string };
   /** A pseudo total buyers search on (resistances, life, attributes), not filler (mana). */
   keyTotal?: boolean;
   /** Why the filter started on or off, for the overlay tooltip. */

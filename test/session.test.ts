@@ -316,6 +316,7 @@ describe('dashboard feature tiles', () => {
       ['app', 'Trade market', ''],
       ['app', 'Path of Building', ''],
       ['app', 'Currency exchange', 'F9'],
+      ['app', 'Valuable bases', ''],
       ['app', 'Loot filter designer', 'Ctrl+F'],
       ['app', 'Money making guides', 'Ctrl+O'],
       ['app', 'My sales', ''],
@@ -336,7 +337,7 @@ describe('dashboard feature tiles', () => {
 
   it('names each tile in text, with initials for the narrow rail', () => {
     const tiles = featureTiles(DEFAULT_CONFIG.hotkeys, { launchable: new Set() });
-    expect(tiles.map((t) => t.short)).toEqual(['TM', 'POB', 'CE', 'LFD', 'MMG', 'MS', 'MH', 'K', 'OA', 'G']);
+    expect(tiles.map((t) => t.short)).toEqual(['TM', 'POB', 'CE', 'VB', 'LFD', 'MMG', 'MS', 'MH', 'K', 'OA', 'G']);
     // Every tile can be told apart by its initials, the Dashboard button's too.
     expect(new Set([...tiles.map((t) => t.short), initials('Dashboard')]).size).toBe(tiles.length + 1);
     expect(initials('Dashboard')).toBe('D');
