@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { acceleratorModifiers, copyModifiers, isFindKey } from '../src/core/copy-keys';
+import { acceleratorModifiers, copyModifiers, isFindKey, isNewTabKey } from '../src/core/copy-keys';
+
+describe('isNewTabKey', () => {
+  it('is plain Ctrl+T only', () => {
+    expect(isNewTabKey('CommandOrControl+T')).toBe(true);
+    expect(isNewTabKey('CommandOrControl+Shift+T')).toBe(false);
+    expect(isNewTabKey('CommandOrControl+F')).toBe(false);
+  });
+});
 
 describe('isFindKey', () => {
   it('knows plain Ctrl+F however it is spelled', () => {

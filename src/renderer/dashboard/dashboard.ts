@@ -16,6 +16,7 @@ import type { UpdateBanner } from '../../core/update-status';
 import type { DashboardBridge, DashboardState, MapsPreview, MapsSettings, MapsState } from '../../shared/dashboard-ipc';
 import { el, makeButton } from './dom';
 import { MapLibrary } from './map-library';
+import { MontagePanel } from './montage-panel';
 
 declare global {
   interface Window {
@@ -105,10 +106,7 @@ function renderTiles(tiles: FeatureTile[], page: string): void {
   );
 }
 
-/**
- * A rail button: its name, or its initials while the rail is narrow (an app
- * or settings page is open).
- */
+/** A rail button: its name, or its initials while the rail is collapsed. */
 function railButton(name: string, short: string, cls: string, active: boolean, key = '', wip = false): HTMLButtonElement {
   const tile = el('button', `tile${cls}${active ? ' active' : ''}${wip ? ' wip' : ''}`);
   tile.type = 'button';
@@ -118,7 +116,7 @@ function railButton(name: string, short: string, cls: string, active: boolean, k
   shortBox.setAttribute('aria-hidden', 'true');
   const text = el('span', 'tile-text');
   text.append(el('span', 'tile-name', name));
-  // Work in progress: a small tag after the name (a dot on the narrow rail).
+  // Work in progress: a small tag after the name (a dot on the collapsed rail).
   if (wip) text.append(el('span', 'wip-tag', 'WIP'));
   if (key) text.append(el('span', 'keycap', key));
   tile.append(shortBox, text);
@@ -483,6 +481,15 @@ const historyHead = el('div', 'maps-head');
 let historyKey = '';
 /** The Map history's Recording panel is open. */
 let recordingOpen = false;
+/** The Map history's Montage panel (open or not), and what it has picked. */
+let montageOpen = false;
+const montage = new MontagePanel({
+  api,
+  apply: (s) => apply(s),
+  redraw: () => redrawMaps(),
+  selectedRun: () => library.selectedRun,
+  valueText: (v, m) => valueText(v, m.rates),
+});
 let previewTimer = 0;
 
 const LINE_ICONS = {
@@ -544,7 +551,9 @@ function renderMapsPage(s: DashboardState): void {
       historyKey = '';
       view.replaceChildren(historyHead, library.root);
     }
-    const head = JSON.stringify([m.enabled, m.status, m.settings, m.filter, m.watching, m.note, m.ffmpeg, m.folder, recordingOpen]);
+    const head = JSON.stringify([
+      m.enabled, m.status, m.settings, m.filter, m.watching, m.note, m.ffmpeg, m.folder, recordingOpen, montageOpen && montage.key(m),
+    ]);
     if (head !== historyKey) {
       historyKey = head;
       historyHead.replaceChildren(...historyPage(m));
@@ -1010,6 +1019,7 @@ function historyPage(m: MapsState): HTMLElement[] {
   tools.append(
     makeButton(m.enabled ? 'Turn off' : 'Turn on', () => void api.mapsEnable(!m.enabled).then(apply)),
     recordingButton(),
+    montageButton(m),
     makeButton('Set up again...', () => startWizard(m)),
     makeButton('Open folder', () => void api.mapsFolder('open').then(apply)),
   );
@@ -1023,10 +1033,16 @@ function historyPage(m: MapsState): HTMLElement[] {
   const parts: HTMLElement[] = [head, status, watching];
   if (m.filter?.problem) parts.push(el('p', 'bad', `Your filter's S tier isn't noted: ${m.filter.problem}`));
   if (recordingOpen) parts.push(recordingPanel(m));
+  if (montageOpen) parts.push(montage.render(m));
   if (m.note) {
     const note = el('p', `maps-note ${m.note.ok ? 'ok' : 'bad'}`, m.note.text);
     const saved = m.note.clip;
-    if (saved) {
+    if (m.note.montage) {
+      note.append(
+        makeButton('Open', () => void api.mapsMontage({ act: 'open' }).then(apply), 'link'),
+        makeButton('Show in folder', () => void api.mapsMontage({ act: 'folder' }).then(apply), 'link'),
+      );
+    } else if (saved) {
       // A clip just saved: open it, or find it in File Explorer to share it.
       const target = saved.target as number | `c${number}`;
       note.append(
@@ -1037,6 +1053,16 @@ function historyPage(m: MapsState): HTMLElement[] {
     parts.push(note);
   }
   return parts;
+}
+
+function montageButton(m: MapsState): HTMLButtonElement {
+  const b = makeButton(m.montage ? `Montage ${m.montage.done}/${m.montage.total}` : 'Montage', () => {
+    montageOpen = !montageOpen;
+    redrawMaps();
+  }, `btn small${montageOpen ? ' on' : ''}`);
+  b.title = 'A short snap of each drop, from one map or several, joined into one video to share';
+  b.setAttribute('aria-expanded', String(montageOpen));
+  return b;
 }
 
 function recordingButton(): HTMLButtonElement {
@@ -1257,12 +1283,10 @@ function render(): void {
   $('version').textContent = `v${state.version}`;
   renderUpdate(state.update);
   const page = state.page;
-  const narrow = page !== 'home';
-  if (document.body.classList.contains('narrow') !== narrow) {
-    document.body.classList.toggle('narrow', narrow);
-    reportArea();
-  }
-  $('page-name').textContent = narrow ? (state.tiles.find((t) => t.id === page)?.name ?? 'Dashboard') : 'Dashboard';
+  // An app's page or a settings page covers the session cards.
+  const paged = page !== 'home';
+  document.body.classList.toggle('paged', paged);
+  $('page-name').textContent = paged ? (state.tiles.find((t) => t.id === page)?.name ?? 'Dashboard') : 'Dashboard';
   renderTiles(state.tiles, page);
   renderGamePill(snap);
   const view = isViewId(page) ? page : null;
@@ -1271,7 +1295,7 @@ function render(): void {
   if (view !== 'maps') library.pause();
   if (view) renderSettings(view);
   // An app's page or a settings page covers the dashboard: nothing more to draw under it.
-  if (narrow) return;
+  if (paged) return;
   renderSession(snap);
   renderCharacterPicker(snap, state.picked);
   renderCharacter(snap);
@@ -1312,12 +1336,49 @@ $('new-session').addEventListener('click', () => {
 });
 api.onUpdate(apply);
 
-/** Tells main where an app's page goes: the content area, measured with the narrow rail. */
+/** Tells main where an app's page goes: the content area, beside the rail whatever its width. */
 function reportArea(): void {
   const r = $('page-area').getBoundingClientRect();
-  api.setArea({ x: r.left, y: r.top, width: r.width, height: r.height, narrow: document.body.classList.contains('narrow') });
+  api.setArea({ x: r.left, y: r.top, width: r.width, height: r.height });
 }
 new ResizeObserver(() => reportArea()).observe($('page-area'));
+
+// ---------------------------------------------------------------- rail
+
+/**
+ * The rail stays as the player left it: full names, or collapsed to
+ * initials with its button. Opening a page never collapses it. Kept in this
+ * page's storage, so it holds between runs.
+ */
+const RAIL_KEY = 'dashboard.railCollapsed';
+
+function railCollapsed(): boolean {
+  try {
+    return localStorage.getItem(RAIL_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setRail(collapsed: boolean): void {
+  document.body.classList.toggle('collapsed', collapsed);
+  const toggle = $<HTMLButtonElement>('rail-toggle');
+  toggle.setAttribute('aria-expanded', String(!collapsed));
+  toggle.setAttribute('aria-label', collapsed ? 'Expand the menu' : 'Collapse the menu');
+  toggle.title = collapsed ? 'Expand the menu: show full names' : 'Collapse the menu to initials';
+  const chevron = el('span', 'rail-chevron');
+  chevron.setAttribute('aria-hidden', 'true');
+  toggle.replaceChildren(chevron, el('span', 'rail-toggle-text', collapsed ? 'Expand' : 'Collapse'));
+  try {
+    localStorage.setItem(RAIL_KEY, collapsed ? '1' : '0');
+  } catch {
+    // No storage: it still works for this run.
+  }
+  reportArea();
+}
+
+$('rail-toggle').addEventListener('click', () => setRail(!document.body.classList.contains('collapsed')));
+setRail(railCollapsed());
 window.setInterval(() => {
   if (state?.snapshot.running && state.page === 'home') render();
 }, 1000);

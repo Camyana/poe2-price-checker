@@ -21,7 +21,8 @@ import { classItem, oneItemClasses } from './tiers';
 
 export const OVERRIDES_TYPE = 'overrides';
 
-const BANNER = [
+/** The section's banner. item-sounds.ts keeps its own section above it. */
+export const OVERRIDES_BANNER: readonly string[] = [
   '#===============================================================================================================',
   '# Your overrides: looks picked on the loot filter designer\'s Items page. They come first, so they win.',
   '#===============================================================================================================',
@@ -36,7 +37,7 @@ export function overrides(doc: FilterDocument): FilterBlock[] {
   return blocks(doc).filter(isOverride);
 }
 
-const isBanner = (node: FilterNode): node is RawChunk => node.kind === 'raw' && node.lines.some((l) => l === BANNER[1]);
+const isBanner = (node: FilterNode): node is RawChunk => node.kind === 'raw' && node.lines.some((l) => l === OVERRIDES_BANNER[1]);
 
 /**
  * The item an override is for: "Uncut Skill Gem (Level 18)" for a gem level,
@@ -79,19 +80,26 @@ function itemSpec(name: string): Pick<RuleSpec, 'items' | 'classes' | 'gemLevel'
 
 const renumber = (doc: FilterDocument) => blocks(doc).forEach((b, i) => (b.id = i));
 
+/**
+ * Takes the section's banner out, and nothing else: once the filter has been
+ * read back from a file, the banner shares its chunk of comments with
+ * whatever stands above it (NeverSink's own header, your sounds).
+ */
+function removeBanner(doc: FilterDocument): void {
+  const node = doc.nodes.find(isBanner);
+  if (!node) return;
+  const at = node.lines.indexOf(OVERRIDES_BANNER[1]!) - 1;
+  const end = at + OVERRIDES_BANNER.length;
+  node.lines.splice(at, OVERRIDES_BANNER.length + (node.lines[end] === '' ? 1 : 0));
+  if (!node.lines.length) doc.nodes.splice(doc.nodes.indexOf(node), 1);
+}
+
 /** Takes an item's override out, and the section's banner with the last one. */
 export function removeOverride(doc: FilterDocument, name: string): boolean {
   const old = overrideFor(doc, name);
   if (!old) return false;
   deleteCustomRule(doc, old);
-  if (!overrides(doc).length) {
-    const at = doc.nodes.findIndex(isBanner);
-    if (at >= 0) {
-      const next = doc.nodes[at + 1];
-      const blank = next?.kind === 'raw' && next.lines.length === 1 && next.lines[0] === '';
-      doc.nodes.splice(at, blank ? 2 : 1);
-    }
-  }
+  if (!overrides(doc).length) removeBanner(doc);
   renumber(doc);
   return true;
 }
@@ -129,7 +137,7 @@ export function setOverride(doc: FilterDocument, name: string, look: { block: Fi
   // The first override opens the section, under a banner.
   if (!doc.nodes.some(isBanner)) {
     const at = doc.nodes.indexOf(made);
-    doc.nodes.splice(at, 0, { kind: 'raw', lines: [...BANNER, ''] });
+    doc.nodes.splice(at, 0, { kind: 'raw', lines: [...OVERRIDES_BANNER, ''] });
   }
   renumber(doc);
   return made;

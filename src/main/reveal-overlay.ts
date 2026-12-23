@@ -2,6 +2,7 @@ import { app, BrowserWindow, desktopCapturer, screen, type Display } from 'elect
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { findMapTooltip } from '../core/atlas/map-tooltip';
 import { findRumourPanel, type RumourPanel } from '../core/expedition/rumours';
 import { windowOverGame } from '../core/game-focus';
 import { bundledModDatabase } from '../core/mods/load';
@@ -20,6 +21,7 @@ import {
 import { RewardTradePrices } from '../core/pricing/reward-trade';
 import type { PricingContext } from '../core/pricing/types';
 import { REVEAL_IPC, type RevealState } from '../shared/reveal-ipc';
+import type { BiomePanel } from './biome-panel';
 import { GlobalMouse } from './global-mouse';
 import { log } from './logger';
 import { overlayGate } from './overlay-gate';
@@ -47,6 +49,8 @@ const RUMOUR_POINTER_REACH = 0.05;
  * the screen before the screenshot.
  */
 const REREAD_CLEAR_MS = 120;
+/** Around the pointer, for a second, larger look for a map's tooltip (shares of the display's height). */
+const MAP_REACH = { x: 0.35, y: 0.3 };
 /** Room the in-progress pill needs (CSS px), to keep it on the display. */
 const BUSY_PILL = { width: 220, height: 40 };
 
@@ -56,10 +60,11 @@ type Rect = { x: number; y: number; width: number; height: number };
 /** One OCR read of a screen check, as saved in screen-check-last.json. */
 interface ReadRecord {
   /**
-   * 'full': the whole display, where a reward list or Island Rumours are found;
-   * 'list': a reward list read again, larger; 'well of souls': the middle.
+   * 'full': the whole display, where a reward list, Island Rumours or a map's
+   * tooltip are found; 'list': a reward list read again, larger; 'well of
+   * souls': the middle; 'map': around the pointer, larger, when nothing else was found.
    */
-  read: 'full' | 'list' | 'well of souls';
+  read: 'full' | 'list' | 'well of souls' | 'map';
   /** Fractions of the display. */
   area: Area;
   /** Screenshot pixels. */
@@ -83,8 +88,10 @@ interface CheckRecord {
   /** The app's own windows over the game when the screen was captured. */
   appWindows: { title: string; bounds: Rect }[];
   reads: ReadRecord[];
-  /** What was shown: reward prices, Well of Souls badges, Island Rumours, or a message. */
-  shown?: 'rewards' | 'well of souls' | 'rumours' | 'message';
+  /** What was shown: reward prices, Well of Souls badges, Island Rumours, a map's biomes, or a message. */
+  shown?: 'rewards' | 'well of souls' | 'rumours' | 'map' | 'message';
+  /** A map's tooltip on the Atlas: its name, and its biome line as read and as matched. */
+  map?: { name: string; biomeText: string; biomes: string[] };
   /** Island Rumours: each row as read, and the rumour it was matched to. */
   rumours?: { text: string; rumour?: string; guessed?: boolean; maybe?: string[] }[];
   message?: string;
@@ -101,8 +108,9 @@ interface CheckRecord {
  * can't be copied, so a hotkey grabs the screen, reads it with Windows OCR,
  * matches each option to its mod and tier, and draws a badge to the right of
  * each option in a click-through overlay. The same hotkey prices a reward
- * list (Runes of Aldur...) and says what each Island Rumour on an Uncharted
- * Waters panel leads to. Press the hotkey again (or Esc) to hide it; reward
+ * list (Runes of Aldur...), says what each Island Rumour on an Uncharted
+ * Waters panel leads to, and opens the biome panel (biome-panel.ts) beside a
+ * map hovered on the Atlas. Press the hotkey again (or Esc) to hide it; reward
  * prices also go by themselves once the list closes in game (watchList), and
  * are worked out again when it's scrolled (watchScroll); rumour tags go once
  * the pointer leaves the node. Like the other overlays it steps aside while
@@ -149,6 +157,8 @@ export class RevealOverlay {
     private readonly pricing?: () => Promise<PricingContext>,
     /** Whether the game is the window in front; undefined when the foreground isn't followed. */
     private readonly gameInFront: () => boolean | undefined = () => undefined,
+    /** Shows a hovered map's biomes; a window of its own, since it takes clicks. */
+    private readonly biomes?: BiomePanel,
   ) {}
 
   get visible(): boolean {
@@ -169,6 +179,13 @@ export class RevealOverlay {
       return;
     }
     this.stopScrollWatch();
+    if (this.biomes?.open) {
+      // Over another map by now: that one is next. Else the key closes the panel.
+      const next = this.biomes.pointerElsewhere();
+      this.biomes.hide();
+      if (next) await this.check(false, REREAD_CLEAR_MS);
+      return;
+    }
     await this.check(false);
   }
 
@@ -194,8 +211,9 @@ export class RevealOverlay {
   /**
    * Reads the screen and shows what's there. `reread`: a scrolled reward
    * list, read again; anything else, or nothing, just leaves the tags closed.
+   * `settle`: wait this long first, for a panel just closed to leave the screen.
    */
-  private async check(reread: boolean): Promise<void> {
+  private async check(reread: boolean, settle = 0): Promise<void> {
     this.busy = true;
     this.cancelled = false;
     this.scrolledWhileBusy = false;
@@ -215,6 +233,7 @@ export class RevealOverlay {
     // Loads the overlay page (first use only) while the screen is captured.
     this.ensure();
     try {
+      if (settle) await new Promise((r) => setTimeout(r, settle));
       shot = await this.capture(display);
       record.screenshot = shot.getSize();
       // The app's own windows on screen with it: text read inside them is left out.
@@ -245,6 +264,7 @@ export class RevealOverlay {
         await this.showRumourPanel(rumours, display, cursor);
         return;
       }
+      if (!reread && (await this.showMap(full.lines, display, cursor, record))) return;
       let found = await this.findList(full.lines);
       if (found) full.list = found.list;
       if (found && isList(found.list)) {
@@ -266,6 +286,11 @@ export class RevealOverlay {
       // Otherwise the Well of Souls reveal, read again from the middle at a
       // larger size so its small text reads cleanly.
       const middle = await read('well of souls', SCAN);
+      if (!this.matchReveal(middle.lines)) {
+        // Neither: a map's tooltip the first read missed, looked at closer.
+        const near = await read('map', areaAround(cursor, display), 2);
+        if (await this.showMap(near.lines, display, cursor, record)) return;
+      }
       record.shown = await this.showLines(middle.lines, display);
     } catch (err) {
       log.error('Reveal tiers failed', err);
@@ -309,6 +334,26 @@ export class RevealOverlay {
     const panel = findRumourPanel(lines);
     if (!panel) return false;
     await this.showRumourPanel(panel, display);
+    return true;
+  }
+
+  /**
+   * Opens the biome panel for the map tooltip in these lines (screen DIPs).
+   * Returns false when they hold none. Test hook too. `pointer`: where the
+   * map was hovered; the panel closes once the pointer leaves both.
+   */
+  async showMap(lines: OcrLine[], display: Display = screen.getPrimaryDisplay(), pointer?: Electron.Point, record?: CheckRecord): Promise<boolean> {
+    const tooltip = this.biomes && findMapTooltip(lines);
+    if (!tooltip) return false;
+    if (record) {
+      record.shown = 'map';
+      record.map = { name: tooltip.name, biomeText: tooltip.biomeText, biomes: tooltip.biomes };
+    }
+    // The "Checking..." pill goes; the panel is a window of its own.
+    this.clear();
+    if (!this.cancelled) await this.biomes!.show(tooltip, display, pointer);
+    // The hotkey or Esc while the panel was opening.
+    if (this.cancelled) this.biomes!.hide();
     return true;
   }
 
@@ -511,20 +556,27 @@ export class RevealOverlay {
     this.hideTimer = setTimeout(() => this.hide(), AUTO_HIDE_MS);
   }
 
-  /** Matches OCR lines (in screen DIPs) and shows the badges, or a message when none match. Test hook too. */
-  async showLines(lines: OcrLine[], display: Display = screen.getPrimaryDisplay()): Promise<'well of souls' | 'message'> {
+  /** The Well of Souls options in these lines with their tiers; undefined when none match. */
+  private matchReveal(lines: OcrLine[]) {
     const options = groupRevealOptions(lines);
     const result = options.length ? matchRevealOptions(bundledModDatabase(), options, this.lastItem()) : undefined;
     // Stray HUD text or a list it can't price matches nothing: a "Not recognised"
     // badge beside each line of it would only get in the way.
     const known = result?.options.filter((o) => o.status !== 'unknown') ?? [];
-    if (!result || !known.length) {
+    return result && known.length ? { result, known } : undefined;
+  }
+
+  /** Matches OCR lines (in screen DIPs) and shows the badges, or a message when none match. Test hook too. */
+  async showLines(lines: OcrLine[], display: Display = screen.getPrimaryDisplay()): Promise<'well of souls' | 'message'> {
+    const match = this.matchReveal(lines);
+    if (!match) {
       await this.showMessage(
         display,
-        'No reveal options found. Open the Well of Souls reveal or a reward list, or hover an Uncharted Waters node on the Atlas, then press the hotkey.',
+        'No reveal options found. Open the Well of Souls reveal or a reward list, or hover a map or an Uncharted Waters node on the Atlas, then press the hotkey.',
       );
       return 'message';
     }
+    const { result, known } = match;
     // Badges are drawn in window coordinates.
     const { x: ox, y: oy } = display.bounds;
     const shifted = known.map((o) => ({ ...o, box: { ...o.box, x: o.box.x - ox, y: o.box.y - oy } }));
@@ -778,6 +830,15 @@ function listArea(rows: RewardRow[], display: Display): Area {
     top: clamp((top - height * 10 - b.y) / b.height),
     bottom: clamp((bottom + height * 8 - b.y) / b.height),
   };
+}
+
+/** The part of the screen around the pointer where a hovered map's tooltip can be, as fractions of the display. */
+function areaAround(pointer: Electron.Point, display: Display): Area {
+  const b = display.bounds;
+  const [x, y] = [(pointer.x - b.x) / b.width, (pointer.y - b.y) / b.height];
+  const wide = (MAP_REACH.x * b.height) / b.width;
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  return { left: clamp(x - wide), right: clamp(x + wide), top: clamp(y - MAP_REACH.y), bottom: clamp(y + MAP_REACH.y) };
 }
 
 let ocrFileCount = 0;

@@ -1,1149 +1,1307 @@
 /**
- * The money making guides. Item names are exact in-game names: the window
- * looks up their art, Currency Exchange price and trade id by name, and
- * test/farming.test.ts checks every name against the live item list.
+ * The money making guides, as a tier list. Item names are exact in-game
+ * names: the window looks up their art, Currency Exchange price and trade id
+ * by name, and test/farming.test.ts checks every name against the live item
+ * list and every Atlas pick against the 1.0 trees (atlas-tree.json).
  *
- * Checked 14 Dec 2026, three days into PoE2 1.0 (league "Conquerors of
- * Wraeclast"). Setups and Atlas tree picks come from 0.5.5 farming guides
- * (Scorpius, Mobalytics, 8 Oct 2026) unless a plan says otherwise. Every
- * picked node is checked against the 1.0 trees (atlas-tree.json) by
- * test/farming.test.ts.
+ * Checked 22 Dec 2026, eleven days into PoE2 1.0 (league "Conquerors of
+ * Wraeclast"). Ranks follow ConquestCapped's 1.0 farming tier list (13 Dec).
+ * Set-ups, trees and masters come from the 1.0 guides each guide cites
+ * (maxroll and ConquestCapped); a plan from an older guide says so in its
+ * note. The words are our own: keep them short, the page is meant to be
+ * read at a glance.
  */
-import type { FarmGuide, TierInfo } from './types';
+import type { AtlasPlan, FarmGuide, GuideStep, MasterPlan, RankInfo, Ratings, Situation, TradeLinkSpec, Variant } from './types';
 
-export const GUIDES_CHECKED = '14 Dec 2026';
+export const GUIDES_CHECKED = '22 Dec 2026';
 
-export const TIERS: TierInfo[] = [
-  {
-    id: 1,
-    name: 'Starter',
-    blurb: 'No investment. Works on a fresh character and alch-and-go maps.',
-    cost: 'Nothing, or an Orb of Alchemy per map.',
-    difficulty: 'Any build that can finish the campaign.',
-    output: 'A steady trickle: exalts per hour, the odd divine.',
-  },
-  {
-    id: 2,
-    name: 'Budget mapper',
-    blurb: 'A few exalts per map in tablets and waystones. Needs a build that clears T15 maps.',
-    cost: 'Tablets and rolled waystones: a few exalts per map.',
-    difficulty: 'A build that clears T15/T16 maps safely, and the league tree started.',
-    output: 'Several divines per evening when it goes well.',
-  },
-  {
-    id: 3,
-    name: 'Invested',
-    blurb: 'A divine or more per session in logbooks, tablets or crystals, for bigger drops.',
-    cost: 'Divines per session in juiced tablets, logbooks or keys.',
-    difficulty: 'A strong build and a finished league tree.',
-    output: 'Big single drops worth tens of divines, with swings.',
-  },
-  {
-    id: 4,
-    name: 'Endgame chase',
-    blurb: 'Pinnacle bosses and chase uniques. High cost, high risk, the biggest wins.',
-    cost: 'Pinnacle keys and top tablets: many divines.',
-    difficulty: 'Pinnacle-ready builds.',
-    output: 'Chase uniques and keys worth tens to hundreds of divines.',
-  },
+export const RANKS: RankInfo[] = [
+  { id: 'S', name: 'S tier', blurb: 'The best money for the time in 1.0 right now.' },
+  { id: 'A', name: 'A tier', blurb: 'Strong, with a catch: a strong build, or luck.' },
+  { id: 'B', name: 'B tier', blurb: 'Good for fast builds, or for players who know the mechanic.' },
+  { id: 'C', name: 'C tier', blurb: 'Works, but slower to set up or worth more later in the league.' },
+  { id: 'extra', name: 'Market and extras', blurb: 'Not farms: money you can make beside any of them.' },
 ];
 
-/** Trade stat ids (explicit) used by the tablet searches. Checked against /api/trade2/data/stats, 14 Dec 2026. */
+/** Trade stat ids (explicit) the tablet searches use. Checked against /api/trade2/data/stats, 19 Dec 2026. */
 const STAT = {
+  extraRandomMod: 'explicit.stat_588512487',
+  rareMonsters: 'explicit.stat_3793155082',
+  rogueExile: 'explicit.stat_3550168289',
+  monsterRarity: 'explicit.stat_4142653832',
+  mapRarity: 'explicit.stat_2306002879',
+  abyssDepthsChance: 'explicit.stat_2722831300',
+  abyssFourMore: 'explicit.stat_2890355696',
+  abyssPitRewards: 'explicit.stat_4256531808',
   breachRareWhenStabilised: 'explicit.stat_3762913035',
-  breachSplinterQuantity: 'explicit.stat_624534143',
+  deliriumUniqueBosses: 'explicit.stat_3962960008',
   ritualOmenChance: 'explicit.stat_4219853180',
   ritualExtraReroll: 'explicit.stat_120737942',
-  abyssDepthsChance: 'explicit.stat_2722831300',
-  abyssEffectivenessPerPit: 'explicit.stat_664606484',
-  deliriumSplinterStack: 'explicit.stat_3836551197',
-  deliriumFogLonger: 'explicit.stat_3226351972',
   expeditionLogbooks: 'explicit.stat_1083387327',
   bossWaystones: 'explicit.stat_1457896329',
-  mapRarity: 'explicit.stat_2306002879',
-  monsterRarity: 'explicit.stat_4142653832',
 } as const;
 
-const SCORPIUS = {
-  label: 'Scorpius: All Mechanics Farming Strategy (0.5.5, Mobalytics)',
-  url: 'https://mobalytics.gg/poe-2/atlas-trees/all-mechanics-farming-strategy',
-};
-const PATCH_NOTES = {
-  label: 'PoE2 1.0.0 patch notes summary (ConquestCapped)',
-  url: 'https://conquestcapped.com/guides/path-of-exile-2/patch-notes-1-0/',
-};
-const EARLY_FARM = {
-  label: 'Early currency farm, updated 13 Dec 2026 (ConquestCapped)',
-  url: 'https://conquestcapped.com/guides/path-of-exile-2/early-currency-farm/',
-};
+// ------------------------------------------------------------------ sources
+
+const CC_TIERS = { label: 'Farming tier list, 13 Dec 2026 (ConquestCapped)', url: 'https://conquestcapped.com/guides/path-of-exile-2/farming-tier-list/' };
 const NINJA = { label: 'Live prices: poe.ninja Currency Exchange', url: 'https://poe.ninja/poe2/economy' };
+const PATCH_NOTES = { label: 'PoE2 1.0.0 patch notes summary (ConquestCapped)', url: 'https://conquestcapped.com/guides/path-of-exile-2/patch-notes-1-0/' };
+const MAXROLL_ABYSS = {
+  label: 'Abyss Omen/Currency Farming, 19 Dec 2026 (maxroll)',
+  url: 'https://maxroll.gg/poe2/currency/200-delirium-abyss-farming-strategy',
+};
+const MAXROLL_CHESTS = { label: 'Abyssal Chest Farming (maxroll)', url: 'https://maxroll.gg/poe2/currency/abyssal-chest-farming' };
+const MAXROLL_DELIRIUM = { label: 'Delirium Boss Rush (maxroll)', url: 'https://maxroll.gg/poe2/currency/delirium-boss-rush' };
+const MAXROLL_BREACH = { label: 'Breach Rare Monster Farming (maxroll)', url: 'https://maxroll.gg/poe2/currency/breach-rare-monster-farming-strategy' };
+const FUBGUN = { label: 'Fubgun Atlas Tree and Strats for 1.0, 21 Dec 2026 (Mobalytics)', url: 'https://mobalytics.gg/poe-2/atlas-trees/fubgun-atlas-tree-strats' };
+const RAIDRELAY_EXPEDITION = { label: 'Grand Expedition farming 1.0, 21 Dec 2026 (RaidRelay)', url: 'https://raidrelay.com/poe-2-grand-expedition-farming' };
+const CC_EXPEDITION = { label: 'Expedition farming and Atlas (ConquestCapped)', url: 'https://conquestcapped.com/guides/path-of-exile-2/expedition-farming-atlas/' };
+const CC_BOSSES = { label: 'Boss rush farming (ConquestCapped)', url: 'https://conquestcapped.com/guides/path-of-exile-2/boss-rush-farming/' };
+const CC_RITUAL = { label: 'Ritual farming (ConquestCapped)', url: 'https://conquestcapped.com/guides/path-of-exile-2/ritual-farming/' };
+const CC_CHAOS = { label: 'Trial of Chaos farming, 12 Dec 2026 (ConquestCapped)', url: 'https://conquestcapped.com/guides/path-of-exile-2/trial-of-chaos-farming/' };
+const CC_SEKHEMAS = { label: 'Trial of the Sekhemas farming, 12 Dec 2026 (ConquestCapped)', url: 'https://conquestcapped.com/guides/path-of-exile-2/sekhemas-rewards-farming/' };
+const CC_TEMPLE = { label: 'Temple farming (ConquestCapped)', url: 'https://conquestcapped.com/guides/path-of-exile-2/temple-farming/' };
+const CC_EARLY = { label: 'Early currency farm (ConquestCapped)', url: 'https://conquestcapped.com/guides/path-of-exile-2/early-currency-farm/' };
+const SCORPIUS = { label: 'All Mechanics Farming Strategy, 0.5.5 (Mobalytics)', url: 'https://mobalytics.gg/poe-2/atlas-trees/all-mechanics-farming-strategy' };
+
+// ------------------------------------------------------------ Atlas masters
+
+/** maxroll's four Hilda picks for the Abyss strategy (their planner, 22 Dec 2026). */
+const HILDA: MasterPlan = {
+  name: 'Hilda',
+  passives: [
+    { name: 'Breeding Season', text: 'More rare monsters, with more modifiers.' },
+    { name: 'Soul Eaters', text: 'Map bosses grow with every monster you kill first.' },
+    { name: 'Ancient Inscriptions', text: 'Run four different tablet types: 32% increased tablet effect.' },
+    { name: 'Claimed Territories', text: 'Your Overlord passives often add twice the content.' },
+  ],
+};
+
+// The farm guides name only a farm's key master passives (maxroll and ConquestCapped,
+// Dec 2026). A player has four points, so the rest go to the master's picks that help any
+// mapping farm with the same set-up, read from the game's passive texts and the 1.0 master
+// tier lists (aoeah, 18 Dec 2026): every farm spends all four (test/farming.test.ts).
+type MasterPick = MasterPlan['passives'][number];
+const STITCH: MasterPick = { name: 'Stitch the Flesh', text: 'One more revive in your maps.' };
+const EVOLUTION: MasterPick = { name: 'Evolutionary Pressure', text: 'More item rarity for every mod on the map; rares roll more mods.' };
+const CALIBRATION: MasterPick = { name: 'Improved Calibration', text: "The waystone's prefixes or its suffixes get 25% more effect." };
+const HIDDEN_PATTERNS: MasterPick = { name: 'Hidden Patterns', text: 'A 10% chance on map completion to open nearby maps.' };
+const PARTIAL: MasterPick = { name: 'Partial Translations', text: 'Tablets roll 0 to 40% more effect.' };
+const MISSIONS: MasterPick = { name: 'Unexpected Missions', text: 'Corrupted waystones open maps with an extra random modifier.' };
+const LONG_DAYS: MasterPick = { name: 'Long Days', text: '20% more chance of random extra content in your maps.' };
+const APPRAISAL: MasterPick = { name: 'Keen Appraisal', text: '50% more Exceptional items, the bases crafters buy.' };
+const HISTORIES: MasterPick = { name: 'Untold Histories', text: 'Lineage Supports drop 35% more often (pinnacle bosses get tougher).' };
+
+/** Doryani for plain mapping: waystone mods hit harder, more maps open up. */
+const DORYANI_MAPS: MasterPlan = { name: 'Doryani', passives: [CALIBRATION, EVOLUTION, HIDDEN_PATTERNS, STITCH] };
+/** Jado for farms built on tablets, maxroll's Partial Translations first. */
+const JADO_TABLETS: MasterPlan = { name: 'Jado', passives: [PARTIAL, LONG_DAYS, APPRAISAL, HISTORIES] };
+/** The same, for corrupted waystones: Unexpected Missions adds a mod to each. */
+const JADO_CORRUPTED: MasterPlan = { name: 'Jado', passives: [PARTIAL, MISSIONS, LONG_DAYS, APPRAISAL] };
+
+// ---------------------------------------------------------------- tablet mods
+
+const MUST_200 = ['Map has 1 additional random Modifier', 'Map has 25-35% increased number of Rare Monsters'];
+const NICE_200 = ['Monsters have increased Effectiveness', 'Increased Monster Rarity', 'Increased Item Rarity', 'Increased Pack Size'];
+const SEARCH_200 = (type: string) => ({ type, stats: [{ id: STAT.extraRandomMod }, { id: STAT.rareMonsters }] });
+
+/**
+ * maxroll's levelling path for the main Atlas tree (Abyss Omen farming, 19 Dec
+ * 2026): every node, in order, with the choice to make on each choice node.
+ * The key picks are the ones the strategy needs.
+ */
+const MAIN_ABYSS_PATH = [
+  'Scattered Relics', 'Treasured Caches', 'Bardiyan Craftsmanship', 'Craftsman\'s Creed: Strength of Arm', 'Seasonal Blessing',
+  'Divined Blessing: Seeking Shrine', 'Delwyn\'s Tracking', 'Light of the Draíocht', 'Eons of Escalation', 'Multi-Dimensional Lattice',
+  'Edict\'s Aftermath', 'Serle\'s Legacy', 'Energised Runes', 'Blood on the Stones: Guardians', 'Essence Dowsing: Abrasion',
+  'Fellow Outcasts', 'Dressed in Fineries', 'Well-equipped Opponents: Strength', 'Eons of Domination', 'Eons of Contamination',
+  'Mountain Adept', 'Adaptive Biology', 'Water Adept', 'Grass Adept', 'Desert Adept', 'Mutating Monsters', 'Swamp Adept', 'Forest Adept',
+  'The Journey Ahead: Rarity', 'Nemesis Rising: Additional Rare Monster', 'Evolving Throngs: Swarm', 'Verdant Growth',
+  'Shattered Questions', 'Greater Gifts', 'Irregular Stones', 'Distant Origins', 'Uncommon Alliances', 'Crystalline Overgrowth',
+  'Mysteries of Silence', 'Crystalline Patterns: Battle', 'Viridi\'s Sacrifice', 'On the Wind: Speed', 'Curious Spirits',
+  'Fabled Showdown: Favour the Hero', 'Symbiotic Strongboxes', 'Overlord\'s Domain: Rogue Exile', 'The Chosen Path: Rogue Exiles',
+  'Overlord\'s Influence: Shrine', 'Cataclysm\'s Wake', 'Heart of Corruption: Rogue Exiles', 'Environment of the Exceptional',
+  'Healing the Land', 'Gift of the Cleansed: Shrines', 'Grass Mastery: Effectiveness', 'Water Mastery: Currency',
+  'Mountain Mastery: Rarity', 'Civil Turmoil', 'Spires of the Precursors', 'Gathered Masses', 'Adversary\'s Hoard',
+  'Matriarch\'s Power', 'Divine Power', 'Patriarch\'s Power', 'Famous Locals', 'Lord of the Runes', 'Intensifying Energies',
+  'Civil Contentment', 'Precursor Influence', 'Forest Mastery: Rare Monsters', 'Swamp Mastery: Chaos',
+  'Desert Mastery: Effectiveness', 'History of the Precursors: Cartography', 'Spirit-Touched Spoils', 'Sacred Sap: Purified',
+  'Corrupted Lattices: Duplication', 'History of the Vaal: Reign of the First Queen', 'History of the Ezomytes: Eastern Phaaryl',
+  'History of the Faridun: Vastiri Woes', 'Unseen Rivers: Primal', 'Legendary Duels: Renowned Jewelry',
+];
+const MAIN_ABYSS_KEYS: Record<string, string> = {
+  'Nemesis Rising: Additional Rare Monster': 'one more rare in every pack',
+  'Overlord\'s Domain: Rogue Exile': 'more Rogue Exiles',
+  'The Chosen Path: Rogue Exiles': 'more Rogue Exiles',
+  'Heart of Corruption: Rogue Exiles': 'more Rogue Exiles',
+  'History of the Precursors: Cartography': 'a 4th tablet on City maps (tablets 25% weaker)',
+  'History of the Vaal: Reign of the First Queen': 'Vaal Cities count as Forest too',
+  'History of the Ezomytes: Eastern Phaaryl': 'Ezomyte Cities count as Grass too',
+  'History of the Faridun: Vastiri Woes': 'Faridun Cities count as Desert too',
+};
+const mainAbyssTree = (note: string) => ({
+  tree: 'Atlas tree',
+  subtree: 'Main' as const,
+  note,
+  nodes: MAIN_ABYSS_PATH.map((name) => (MAIN_ABYSS_KEYS[name] ? { name, key: true, why: MAIN_ABYSS_KEYS[name] } : { name })),
+});
+/** ConquestCapped's Ritual tree, in the order to take it; Royal Lenience left out on purpose. */
+const RITUAL_TREE: AtlasPlan = {
+  tree: 'Ritual tree',
+  subtree: 'Ritual',
+  note: 'ConquestCapped\'s order; skip Royal Lenience',
+  nodes: [
+    { name: 'Reborn in Shadow', why: 'more magic and rare revives: more tribute' },
+    { name: 'Bring Forth the Unseen' },
+    { name: 'Royal Tithe', why: 'towards an Audience with the King' },
+    { name: 'Hour of the Nameless', key: true, why: 'the Rite can offer valuable uniques' },
+    { name: 'Ongoing Chants', why: 'the Rite lasts one more map' },
+    { name: 'Umbral Gathering' },
+    { name: 'Tempting Offers', key: true, why: 'an extra reroll' },
+    { name: 'Traveller\'s Woe: Tainted', key: true, why: 'Tainted rituals: belts, charms, flasks' },
+    { name: 'Spreading Darkness', key: true },
+    { name: 'Mysterious Rites', why: 'the Queen\'s Ritual, with more omens' },
+    { name: 'Invigorated Sacrifices: Contrition', why: 'more Favours' },
+    { name: 'Prayer and Pledge' },
+    { name: 'Patient Devotion', why: 'cheaper deferring' },
+    { name: 'Magnanimous Offerings', why: 'free rerolls' },
+    { name: 'From the Mists' },
+    { name: 'Between Two Worlds' },
+    { name: 'Ancient Enmities' },
+  ],
+};
+
+const ABYSS_TREE_OMENS = {
+  tree: 'Abyss tree',
+  subtree: 'Abyss' as const,
+  note: 'maxroll\'s levelling path: the full 35 points',
+  nodes: [
+    { name: 'Strange Aversions' },
+    { name: 'Rotting Bones' },
+    { name: 'Vile Treasures: Omens', key: true, why: 'Abyssal items lean to omens' },
+    { name: 'Balance of Power: Ulaman', key: true, why: 'Ulaman\'s rares drop the omens' },
+    { name: 'Ghastly Relics' },
+    { name: 'Lord of the Pit: Agitation', key: true },
+    { name: 'Sprawling Rupture' },
+    { name: 'Dark Bloodlines' },
+    { name: 'Unholy Influence' },
+    { name: 'Armaments of Evil' },
+    { name: 'From Below' },
+    { name: 'Dark Depths' },
+    { name: 'Shadow of Undeath' },
+    { name: 'Blessing of the Source' },
+    { name: 'Stir the Swarm' },
+    { name: 'Endless War' },
+    { name: 'Abyssal Ire' },
+    { name: 'Close to the Surface' },
+  ],
+};
 
 export const GUIDES: FarmGuide[] = [
-  // ---------------------------------------------------------------- Tier 1
+  // ------------------------------------------------------------------ S
   {
-    id: 'loot-what-sells',
-    title: 'Loot what sells',
-    tier: 1,
-    mechanic: 'Any content',
-    icon: 'Divine Orb',
-    ratings: { cost: 1, difficulty: 1, output: 2 },
-    summary:
-      'The cheapest money in the game is what you already walk past. Make the valuable drops loud, combine what stacks, and sell in bulk instead of one at a time.',
-    needs: ['Any character, from Act 1 on', 'A loot filter that shows the items below'],
-    cost: 'Nothing.',
-    output: 'A steady trickle. One Level 20 uncut gem or a stray Perfect Jeweller\'s Orb pays for a lot of early gear.',
-    steps: [
-      {
-        text: 'Make the items under "What to sell" loud in your loot filter.',
-        detail: 'The app\'s Loot filter designer can move each one to a top tier with a beam and sound.',
-        action: 'open-filter-designer',
-      },
-      {
-        text: 'Pick up every uncut gem and check its level.',
-        detail: 'Uncut Skill Gems of Level 19 and 20 and Uncut Spirit Gems of Level 20 sell for far more than low ones.',
-      },
-      {
-        text: 'Keep every splinter, fragment, omen, rune, essence, catalyst and abyssal bone. Stack them in your stash.',
-      },
-      {
-        text: 'Combine before you sell: see "Combine for profit" below.',
-        detail: '300 Simulacrum Splinters make a Simulacrum. 300 Breach Splinters make a Revelatory Wombgift, which the Genesis Tree turns into a Breachstone.',
-      },
-      {
-        text: 'Price check rares and uniques (Ctrl+E, or your own hotkey) before you vendor or salvage them.',
-        detail: 'Anything with no listings near it goes to the vendor for gold or to salvage for shards.',
-      },
-      {
-        text: 'Sell stackables a full stack at a time on the in-game Currency Exchange.',
-        detail: 'Each tile\'s button opens the current offers on the trade site.',
-      },
-      {
-        text: 'Save in Divine Orbs, spend exalts.',
-        detail: 'In every past league Exalted Orbs lost value against Divine Orbs over the first month.',
-      },
-    ],
-    sell: [
-      { name: 'Uncut Skill Gem (Level 20)' },
-      { name: 'Uncut Spirit Gem (Level 20)' },
-      { name: 'Uncut Skill Gem (Level 19)' },
-      { name: 'Perfect Jeweller\'s Orb' },
-      { name: 'Fracturing Orb' },
-      { name: 'Orb of Chance' },
-      { name: 'Orb of Annulment' },
-      { name: 'Greater Chaos Orb' },
-      { name: 'Greater Exalted Orb' },
-      { name: 'Gemcutter\'s Prism' },
-      { name: 'Simulacrum Splinter' },
-      { name: 'Expedition Logbook' },
-    ],
-    links: [],
-    combines: [
-      {
-        from: 'Simulacrum Splinter',
-        count: 300,
-        to: 'Simulacrum',
-        how: 'A full stack of 300 splinters combines into a Simulacrum.',
-      },
-      {
-        from: 'Breach Splinter',
-        count: 300,
-        to: 'Breachstone',
-        how: '300 splinters make a Revelatory Wombgift; birth it at the Genesis Tree for a Breachstone.',
-      },
-    ],
-    tips: [
-      'Since 1.0 the Hooded One reshapes skill and support gems you don\'t need into uncut gems of the same level, for gold. A spare high-level gem can become a sellable uncut one.',
-      'Past leagues: Orbs of Chance, common essences and Preserved bones were worth most in week one, while crafting omens, Ancient bones and refined catalysts kept or gained value.',
-      'Orbs of Transmutation and Augmentation are worth almost nothing. Use them, don\'t hoard them.',
-    ],
-    pitfalls: [
-      'Selling stackables one at a time costs you more in time and fees than it earns.',
-      'A full stack of splinters sometimes won\'t combine in a stash tab. Move it to your inventory, split one off and drop it back.',
-    ],
-    sources: [EARLY_FARM, PATCH_NOTES, NINJA],
-  },
-  {
-    id: 'expedition-alch-go',
-    title: 'Alch-and-go Expedition',
-    tier: 1,
+    id: 'grand-expedition',
+    title: 'Grand Expedition',
+    rank: 'S',
     mechanic: 'Expedition',
     icon: 'Expedition Logbook',
-    ratings: { cost: 1, difficulty: 2, output: 3 },
-    summary:
-      'Run cheap maps, blow up Expedition remnants and chests, and sell the logbooks. Safe for weak builds, because you choose which monsters you wake.',
-    needs: ['Expedition unlocked on the Atlas', 'Any build that clears your map tier; T15 maps give the best loot'],
-    cost: 'An Orb of Alchemy per waystone. Expedition Tablets are optional.',
-    output: 'Expedition Logbooks (the main sale), runes, Verisium and currency from buried chests.',
-    steps: [
-      { text: 'Roll each waystone with an Orb of Alchemy and go.', detail: 'Skip mods your build can\'t handle. Don\'t spend exalts on these maps yet.' },
+    ratings: { difficulty: 3, investment: 3, profit: 5, attention: 4 },
+    why: 'Logbooks and Grand Expeditions pay big, and the chest-run version costs nothing.',
+    summary: 'Logbooks open ocean on the Atlas. Run its islands for the currency chests, or juice them and chain remnants.',
+    build: 'Any build for chest runs; a strong one for chaining',
+    profitType: 'mixed',
+    speed: 'fast',
+    risk: 'low',
+    variants: [
       {
-        text: 'Optional: add Expedition Tablets with "increased Quantity of Expedition Logbooks dropped by Runic Monsters".',
-        detail: 'Search for them with the button below.',
+        id: 'chests',
+        label: 'Chest runs (budget)',
+        blurb: 'Islands with an alched waystone and no tablets: open the currency chests, skip most remnants.',
+        ratings: { difficulty: 2, investment: 1, profit: 3, attention: 2 },
+        waystone: { tier: 'Tier 15', craft: 'Orb of Alchemy; item rarity helps the chests', extras: ['Grand Expedition islands', 'No tablets'] },
+        master: DORYANI_MAPS,
+        atlas: [
+          {
+            tree: 'Atlas tree',
+            subtree: 'Main',
+            note: 'the choice this farm needs; fill the rest as you like',
+            nodes: [{ name: 'Water Mastery: Currency', key: true, why: 'chests in Water areas drop 20% more currency' }],
+          },
+          {
+            tree: 'Expedition tree',
+            subtree: 'Expedition',
+            note: 'RaidRelay\'s chest-run choices (21 Dec)',
+            nodes: [
+              { name: 'Cultivate the Sea: Water', key: true, why: 'islands count as Water, for Water Mastery' },
+              { name: 'Steady Development: Explosives', key: true, why: 'one more explosive reaches more chests' },
+              { name: 'Strategic Advantage: Speed', key: true, why: 'Impact if packs live on behind you' },
+              { name: 'Double or Nothing: Nothing', key: true, why: 'every remnant stays its own fight' },
+              { name: 'Expanding Territory: Expeditions' },
+              { name: 'The Quest Continues', why: 'islands roll up to three modifiers' },
+            ],
+          },
+        ],
+        steps: [
+          { text: 'Use a logbook on an Uncharted Waters boat at the ocean\'s edge. Pick a region with three or more rumours.' },
+          { text: 'Alch a Tier 15 waystone and open an island marked Grand Expedition. No tablets.' },
+          {
+            text: 'Lay explosives over the bright gold chest markers first, then the dim ones. Keep remnants out of the blast.',
+            detail: 'About ten yellow chests come to a divine (ConquestCapped, 13 Dec).',
+          },
+          { text: 'Fight only remnants worth a divine or more. Ctrl+Q prices the reward list.' },
+          { text: 'Out of logbooks? Buy them, or run Logbook farming for a while.' },
+        ],
       },
       {
-        text: 'In each Expedition, lay explosives along a path that hits as many markers and chests as you can.',
-        detail: 'Logbooks drop from runic monsters, so the red runic monster markers matter most.',
+        id: 'chaining',
+        label: 'Juiced chaining (Fubgun)',
+        blurb: 'Fubgun\'s setup: juiced islands with three Irradiated tablets, carrying the best runes into big remnants.',
+        ratings: { difficulty: 4, investment: 4, profit: 5, attention: 5 },
+        waystone: {
+          tier: 'Tier 15',
+          craft: 'Corrupted, 8 mods: monster effectiveness, then monster rarity, then item rarity; never pack size',
+          extras: ['Grand Expedition islands'],
+        },
+        tablets: [
+          {
+            type: 'Irradiated Tablet',
+            count: 3,
+            must: ['Map has 1 additional random Modifier'],
+            nice: ['Monsters have increased Effectiveness', 'Increased Monster Rarity', 'Map has 25-35% increased number of Rare Monsters'],
+            note: 'Islands take only Irradiated tablets. Cheaper: two of the blue mods and no extra modifier, for easier maps and less loot',
+            search: { type: 'Irradiated Tablet', stats: [{ id: STAT.extraRandomMod }] },
+          },
+        ],
+        atlas: [
+          {
+            tree: 'Atlas tree',
+            subtree: 'Main',
+            note: 'Fubgun\'s choices for juiced islands; fill the rest of the tree',
+            nodes: [
+              { name: 'The Journey Ahead: Effectiveness', key: true, why: 'Rarity instead for easier maps' },
+              { name: 'Nemesis Rising: Additional Rare Monster', key: true },
+              { name: 'Grass Mastery: Effectiveness', key: true, why: 'islands count as Grass' },
+            ],
+          },
+          {
+            tree: 'Expedition tree',
+            subtree: 'Expedition',
+            note: 'Fubgun\'s tree: all of it, 21 Dec 2026',
+            nodes: [
+              { name: 'Expanding Territory: Remnants', key: true },
+              { name: 'Steady Development: Remnants', key: true },
+              { name: 'Strategic Advantage: Speed', key: true },
+              { name: 'Double or Nothing: Double', key: true, why: 'a 25% chance to carry a second rune' },
+              { name: 'Calculated Investment: Quantity', key: true, why: '1% more item quantity per rune' },
+              { name: 'Cultivate the Sea: Grass', key: true, why: 'Forest is the easier choice; Desert was nerfed' },
+              { name: 'Gaining Traction', why: 'later remnants get more monster rarity' },
+              { name: 'The Quest Continues' },
+              { name: 'Feeling Lucky?', why: 'Liquid Verisium at the vendor, for rerolls' },
+              { name: 'Sown Seeds' },
+              { name: 'Face the Past' },
+              { name: 'Buried Ambition' },
+            ],
+          },
+        ],
+        // Fubgun's four (his strategy page, 21 Dec 2026). He swaps to Jado (Partial Translations,
+        // Unexpected Missions, Keen Appraisal) and drops monster effectiveness when a build dies.
+        master: {
+          name: 'Doryani',
+          passives: [
+            EVOLUTION,
+            CALIBRATION,
+            { name: 'Volatile Connection', text: 'A 15% chance each area is Cleansed or Corrupted.' },
+            { name: 'Stitch the Flesh', text: 'One more revive, where a death costs the whole region.' },
+          ],
+        },
+        steps: [
+          { text: 'Corrupt an 8-mod Tier 15 waystone and slot the three Irradiated tablets.', detail: 'Tier 16 adds nothing: the islands are area level 81 already.' },
+          { text: 'Rush Opulent first: every remnant after it has more monster rarity.', detail: 'Then Power, Death and Bond. Runes don\'t stack, so collect one of each.' },
+          { text: 'Start on small remnants that pass a good rune. Reroll a 3-5 rune one with no good purple rune.' },
+          { text: 'Keep any reward worth a divine or more, whatever it passes.' },
+          { text: 'Finish on the remnants with 7 or more runes. On "all remnants have at least 5, 6 or 7" islands, reroll freely.' },
+          { text: 'Pick up the rares: islands drop item level 82 gear that sells.' },
+          { text: 'On the reward page, press Ctrl+Q: the app prices every row.' },
+        ],
       },
       {
-        text: 'Read the remnant mods before you detonate.',
-        detail: 'Order of value: logbook quantity, then more rare monsters, then item quantity and rarity. Skip remnants that buff monsters your build fears.',
-      },
-      { text: 'Kill everything you woke, open every chest, then finish the map.' },
-      { text: 'Sell logbooks in bulk, or keep them for Grand Expeditions (Tier 3).' },
-    ],
-    atlas: [
-      {
-        tree: 'Expedition tree',
-        subtree: 'Expedition',
-        note: 'picks from the 0.5.5 guide; every node is still on the 1.0 tree',
-        nodes: [
-          { name: 'Steady Development: Remnants', why: 'more remnants in your maps' },
-          { name: 'Sown Seeds', why: 'a chance at logbooks' },
-          { name: 'Strategic Advantage: Speed', why: 'faster remnants' },
-          { name: 'Expanding Territory: Remnants', why: 'more remnants' },
+        id: 'logbooks',
+        label: 'Logbook farming',
+        blurb: 'Ordinary maps with Expedition tablets: blow up every Runic Monster flag for logbooks to sell or to open more ocean.',
+        ratings: { difficulty: 2, investment: 2, profit: 2, attention: 3 },
+        waystone: { tier: 'Tier 14+', craft: 'Area level 78 or more: logbooks drop from there', extras: ['Ordinary maps, not islands'] },
+        tablets: [
+          {
+            type: 'Expedition Tablet',
+            unique: 'Forgotten By Time',
+            note: 'Doubles Runic Monsters: a strong logbook tablet',
+            search: { name: 'Forgotten By Time', type: 'Expedition Tablet', unique: true },
+          },
+          {
+            type: 'Expedition Tablet',
+            count: 3,
+            must: ['Increased Quantity of Expedition Logbooks dropped by Runic Monsters'],
+            nice: ['Increased number of Runic Monster Markers'],
+            note: 'Each one adds more Expedition to the map',
+            search: { type: 'Expedition Tablet', stats: [{ id: STAT.expeditionLogbooks }] },
+          },
+        ],
+        atlas: [
+          {
+            tree: 'Expedition tree',
+            subtree: 'Expedition',
+            note: 'ConquestCapped\'s logbook picks, with the Logbook Chance nodes on the way',
+            nodes: [
+              { name: 'Expanding Territory: Expeditions', key: true, why: 'more Expeditions in your maps' },
+              { name: 'Sown Seeds', key: true, why: 'Runic Monsters drop more logbooks' },
+              { name: 'Face the Past', key: true },
+            ],
+          },
+        ],
+        master: JADO_TABLETS,
+        steps: [
+          { text: 'Run Tier 14+ maps with two to four Expedition tablets.' },
+          { text: 'Put an explosive over every red Runic Monster flag: they drop the logbooks.' },
+          { text: 'Open the yellow chests on the way. Do remnants only when they are quick.' },
+          { text: 'Sell spare logbooks, or use them on Uncharted Waters for chest runs or chaining.' },
         ],
       },
     ],
-    sell: [
+    steps: [],
+    loot: [
+      { name: 'Perfect Flux', jackpot: true },
+      { name: 'Aldur\'s Legacy' },
       { name: 'Expedition Logbook' },
-      { name: 'Liquid Verisium' },
       { name: 'Exceptional Verisium' },
-      { name: 'Aldur\'s Saga' },
-      { name: 'Uhtred\'s Saga' },
+      { name: 'Liquid Verisium' },
+      { name: 'Void Flux' },
+      { name: 'Emergent Vigour' },
+      { name: 'Carved Majesty' },
     ],
-    links: [
-      {
-        label: 'Expedition Tablets with more logbooks',
-        note: 'Instant buyout, cheapest first',
-        icon: 'Expedition Logbook',
-        search: { type: 'Expedition Tablet', stats: [{ id: STAT.expeditionLogbooks }] },
-      },
+    buy: [{ name: 'Expedition Logbook' }, { name: 'Aldur\'s Saga' }, { name: 'Liquid Verisium' }],
+    links: [],
+    videos: [
+      { id: 'bWgTECplAQQ', title: 'Updated Atlas & Tree Guide for 1.0', channel: 'Fubgun', date: '2026-12-15', minutes: 11 },
+      { id: 'XgC_zWCdiWc', title: 'My #1 Currency Farm in POE2 1.0 - Expedition Guide', channel: 'DEADRABB1T', date: '2026-12-14', minutes: 15 },
+      { id: 'H8_2b20KgiE', title: 'Your first divines fast: 3 best starter farms in PoE 2', channel: 'Motoheedy', date: '2026-12-11', minutes: 5 },
     ],
     tips: [
-      'You can stack this with Delirium, Irradiated or Temple tablets for extra XP and Temple crystals if you farm those too.',
-      'Logbooks are the input for Grand Expeditions, so their price rises as more players reach that point.',
+      'Logbooks are the input for Grand Expeditions: their price climbs as more players get there.',
+      'Fallen Skies always has a Perfect Flux. Stardrinker drops Runeseeker\'s Call once per character.',
+      'Origin of the fall, The last to fall and End of the circle are boss fights, with no chest route.',
     ],
-    pitfalls: ['Remnants only touch what sits inside the blast radius. Check the radius before you detonate.'],
-    sources: [SCORPIUS, EARLY_FARM, { label: 'The Currency Meta (maxroll, archived)', url: 'https://maxroll.gg/poe2/meta/currency-meta' }],
+    pitfalls: [
+      'Islands take only Irradiated tablets. Expedition tablets are for the ordinary maps where logbooks drop.',
+      'Grand Expeditions don\'t drop logbooks: keep a supply before you start.',
+      'Since 1.0 Aldur\'s Legacy runes are socket-bound and can\'t go into the unique they came from.',
+    ],
+    sources: [FUBGUN, RAIDRELAY_EXPEDITION, CC_EXPEDITION, CC_TIERS, NINJA],
+  },
+  {
+    id: 'abyss',
+    title: 'Abyss omens and Rogue Exiles',
+    rank: 'S',
+    mechanic: 'Abyss',
+    icon: 'Omen of Light',
+    ratings: { difficulty: 5, investment: 5, profit: 5, attention: 4 },
+    why: 'Omens of Light from Ulaman rares; the top farm on 200% Delirium cities, and cheap with chests.',
+    summary: 'Full clear juiced maps for every Abyss and Rogue Exile, then clear the Abyssal Depths, where Ulaman\'s rares drop the omens.',
+    build: 'Tanky with good clear; the 200% version wants the strongest builds',
+    profitType: 'spiky',
+    speed: 'medium',
+    risk: 'high',
+    variants: [
+      {
+        id: 'deli-200',
+        label: '200% Delirium cities',
+        blurb: 'maxroll\'s strategy at full juice: four tablet types on City maps soaked in 200% Delirium fog.',
+        waystone: {
+          tier: 'Tier 15',
+          craft: 'Exalt to 6 mods, then Vaal (no Greater Exalts)',
+          regex: [{ label: 'Monster rarity 55%+', value: '"r rar.*(5[5-9]|[6-9].|\\d..)%"' }],
+          biomes: ['Ezomyte City', 'Faridun City', 'Vaal City'],
+          extras: ['200% Delirium fog', 'City maps: a 4th tablet'],
+        },
+        tablets: [
+          {
+            type: 'Abyss Tablet',
+            unique: 'Unforeseen Consequences',
+            note: 'Any roll',
+            search: { name: 'Unforeseen Consequences', type: 'Abyss Tablet', unique: true },
+          },
+          { type: 'Breach Tablet', must: MUST_200, nice: NICE_200, search: SEARCH_200('Breach Tablet') },
+          { type: 'Irradiated Tablet', must: MUST_200, nice: NICE_200, search: SEARCH_200('Irradiated Tablet') },
+          { type: 'Expedition Tablet', must: MUST_200, nice: NICE_200, search: SEARCH_200('Expedition Tablet') },
+        ],
+        atlas: [mainAbyssTree('maxroll\'s levelling path: the whole tree, 75 points'), ABYSS_TREE_OMENS],
+        master: HILDA,
+        steps: [
+          {
+            text: 'Spread Delirium fog onto City maps and build it to 200% first.',
+            detail: 'The Delirium boss rush spreads it: Grand Mirrors fog the maps around them.',
+            guide: 'delirium-boss-rush',
+          },
+          { text: 'Roll a Tier 15: Exalt to 6 mods, then Vaal it. Keep the ones the regex finds.' },
+          { text: 'Slot Unforeseen Consequences and three tablets of other types.', detail: 'Four types: Hilda gives the full 32%.' },
+          { text: 'Full clear: every Abyss, every rare, every Rogue Exile.' },
+          { text: 'Clear every Abyssal Depths: Ulaman\'s rares there drop several omens.' },
+        ],
+      },
+      {
+        id: 'no-200',
+        label: 'Without 200% Delirium',
+        blurb: 'The same farm on City maps without the fog: Rogue Exile tablets do the juicing.',
+        waystone: {
+          tier: 'Tier 15',
+          craft: 'Exalt to 6 mods, then Vaal',
+          regex: [{ label: 'Monster effectiveness 29%+', value: '"r ef.*(29|[3-9].|\\d..)%"' }],
+          biomes: ['Ezomyte City', 'Faridun City', 'Vaal City'],
+          extras: ['City maps: a 4th tablet'],
+        },
+        tablets: [
+          {
+            type: 'Abyss Tablet',
+            unique: 'Unforeseen Consequences',
+            note: 'Any roll',
+            search: { name: 'Unforeseen Consequences', type: 'Abyss Tablet', unique: true },
+          },
+          {
+            type: 'Abyss Tablet',
+            must: ['Abysses in Map have increased chance to lead to an Abyssal Depths'],
+            search: { type: 'Abyss Tablet', stats: [{ id: STAT.abyssDepthsChance }] },
+          },
+          {
+            type: 'Irradiated Tablet',
+            count: 2,
+            must: ['Map is inhabited by 1 additional Rogue Exile'],
+            nice: ['Monsters have increased Effectiveness', 'Increased Monster Rarity', 'Increased Item Rarity', 'More Rare Monsters', '1 additional random Modifier'],
+            note: 'Two tablets of types you haven\'t used: Hilda then gives 24%',
+            search: { type: 'Irradiated Tablet', stats: [{ id: STAT.rogueExile }] },
+          },
+        ],
+        atlas: [mainAbyssTree('maxroll\'s levelling path: the whole tree, 75 points'), ABYSS_TREE_OMENS],
+        master: HILDA,
+        steps: [
+          { text: 'Roll a Tier 15: Exalt to 6 mods, then Vaal it. Keep the ones the regex finds.' },
+          { text: 'Slot Unforeseen Consequences, an Abyssal Depths tablet and two Rogue Exile tablets.' },
+          { text: 'Full clear: every Abyss, every rare, every Rogue Exile.' },
+          { text: 'Clear every Abyssal Depths: Ulaman\'s rares there drop several omens.' },
+        ],
+      },
+      {
+        id: 'chests',
+        label: 'Budget: Abyssal chests',
+        blurb: 'Three cheap Abyss tablets on Water maps: every pit leaves a coffer.',
+        ratings: { difficulty: 2, investment: 2, profit: 3, attention: 2 },
+        waystone: { tier: 'Tier 15', craft: 'Alch or exalt: no juice needed', biomes: ['Water', 'Ocean (Cultivate the Sea: Water)'] },
+        tablets: [
+          {
+            type: 'Abyss Tablet',
+            must: ['30-40% chance to contain four additional Abysses'],
+            search: { type: 'Abyss Tablet', stats: [{ id: STAT.abyssFourMore }] },
+          },
+          {
+            type: 'Abyss Tablet',
+            count: 2,
+            must: ['Abyss Pits in Map are twice as likely to have Rewards'],
+            note: 'Two of them make it always',
+            search: { type: 'Abyss Tablet', stats: [{ id: STAT.abyssPitRewards }] },
+          },
+        ],
+        atlas: [
+          {
+            tree: 'Atlas tree',
+            subtree: 'Main',
+            note: 'the choice this farm needs; fill the rest as you like',
+            nodes: [{ name: 'Water Mastery: Currency', key: true, why: 'chests drop 15% more currency' }],
+          },
+          {
+            tree: 'Abyss tree',
+            subtree: 'Abyss',
+            nodes: [
+              { name: 'Balance of Power: Ulaman', key: true },
+              { name: 'Lord of the Pit: Proliferation', key: true },
+            ],
+          },
+          {
+            tree: 'Expedition tree',
+            subtree: 'Expedition',
+            note: 'lets you run Ocean maps as Water',
+            nodes: [{ name: 'Cultivate the Sea: Water', key: true }],
+          },
+        ],
+        master: JADO_TABLETS,
+        steps: [
+          { text: 'Slot the three Abyss tablets on a Water map.' },
+          { text: 'Kill every Abyss monster and close each pit.' },
+          { text: 'Open the Abyssal coffer every pit leaves. Take Abyssal Ravines when offered.' },
+          { text: 'Sell bones and omens in bulk.' },
+        ],
+      },
+    ],
+    steps: [],
+    loot: [
+      { name: 'Omen of Light', jackpot: true },
+      { name: 'Omen of Abyssal Echoes' },
+      { name: 'Omen of Sinistral Necromancy' },
+      { name: 'Omen of Dextral Necromancy' },
+      { name: 'Ancient Jawbone' },
+      { name: 'Ancient Rib' },
+      { name: 'Ancient Collarbone' },
+      { name: 'Ulaman\'s Gaze' },
+      { name: 'Kulemak\'s Invitation' },
+    ],
+    buy: [{ name: 'Waystone (Tier 15)' }, { name: 'Exalted Orb', note: 'six per waystone' }, { name: 'Vaal Orb' }],
+    links: [],
+    videos: [
+      { id: '3hZmDkiFF2A', title: 'Farm Tons of Divines with Abyss! - PoE 2 1.0', channel: 'Path of Evening', date: '2026-12-17', minutes: 19 },
+      { id: 'xHqC00f7myM', title: 'How I farm 30 div an hour with Abyss + Delirium', channel: 'Zorhaz', date: '2026-12-19', minutes: 6 },
+      { id: 'r811d2z0768', title: 'How I Made 1,000 Divines in PoE 2 1.0 With Abyss', channel: 'Deasily', date: '2026-12-20', minutes: 9 },
+      { id: 'V5aldzG2DGE', title: 'Print divines farming Abyss: farm and Atlas tree guide', channel: 'ronarray', date: '2026-12-21', minutes: 11 },
+    ],
+    tips: [
+      'Waystone mods apply inside the Abyssal Depths; tablet mods don\'t.',
+      'Keep about 100% item rarity on your gear (maxroll).',
+    ],
+    pitfalls: ['The 200% version is the hardest farm on the list: weak builds die and lose the map.'],
+    sources: [MAXROLL_ABYSS, MAXROLL_CHESTS, CC_TIERS, NINJA],
+  },
+
+  // ------------------------------------------------------------------ A
+  {
+    id: 'boss-rush',
+    title: 'Boss rush: Citadels, Halls and anomalies',
+    rank: 'A',
+    mechanic: 'Map bosses',
+    icon: 'Weathered Crisis Fragment',
+    ratings: { difficulty: 4, investment: 2, profit: 4, attention: 3 },
+    why: 'Castles and commanders get you to boss maps fast; fragments and Lineage gems sell well early.',
+    summary: 'Run the maps with special bosses: Citadels for Crisis Fragments, Halls for Origin pieces, anomalies for Lineage gems.',
+    build: 'Strong single target, and safe: several of these maps end on one death',
+    profitType: 'mixed',
+    speed: 'fast',
+    risk: 'high',
+    variants: [
+      {
+        id: 'citadels',
+        label: 'Citadels and Halls',
+        blurb: 'The three Citadels drop Crisis Fragments; the Patriarch and Matriarch Halls drop Origin pieces.',
+        waystone: { tier: 'Tier 15-16', craft: 'Roll for Waystone drop chance', extras: ['Citadels', 'Patriarch and Matriarch Halls'] },
+        tablets: [
+          {
+            type: 'Overseer Tablet',
+            count: 3,
+            must: ['Increased Quantity of Waystones dropped by Map Bosses'],
+            nice: ['Increased Monster Rarity', 'Monsters have increased Effectiveness'],
+            note: 'For sustain: fragments scale with the waystone\'s own mod, not this one',
+            search: { type: 'Overseer Tablet', stats: [{ id: STAT.bossWaystones }] },
+          },
+        ],
+        master: {
+          name: 'Doryani',
+          passives: [
+            { name: 'Hidden Patterns', text: 'A 10% chance on map completion to open nearby maps: Citadels show up sooner.' },
+            { name: 'Head of the Snake', text: 'Powerful map bosses can reveal a nearby Citadel.' },
+            CALIBRATION,
+            STITCH,
+          ],
+        },
+        steps: [
+          { text: 'Find the Citadels: Iron (Geonor), Copper (Jamanra) and Stone (Doryani).', detail: 'Castles and commanders get you across the Atlas faster.' },
+          { text: 'Roll the waystone for Waystone drop chance: that is what scales the fragments.' },
+          { text: 'Kill the boss: Iron drops Ancient, Copper Faded and Stone Weathered Crisis Fragments.' },
+          { text: 'Run the Patriarch and Matriarch Halls for Origin Spark and Origin Cradle.' },
+          { text: 'Sell fragments as sets of three.' },
+        ],
+      },
+      {
+        id: 'anomalies',
+        label: 'Anomaly maps',
+        blurb: 'Jade Isles, Sacred Reservoir, Derelict Mansion and Sealed Vault each have their own Lineage gem.',
+        waystone: { tier: 'Tier 15-16', craft: 'Waystone drop chance; leave off anything that can kill you', extras: ['One death ends the map'] },
+        master: {
+          name: 'Jado',
+          passives: [
+            { name: 'Unforeseen Threats', text: 'A 5% chance on map completion to reveal a nearby Anomaly.' },
+            { name: 'Untold Histories', text: 'Lineage Supports, what anomalies are for, drop 35% more often.' },
+            LONG_DAYS,
+            APPRAISAL,
+          ],
+        },
+        tablets: [
+          {
+            type: 'Overseer Tablet',
+            count: 2,
+            must: ['Increased Quantity of Waystones dropped by Map Bosses'],
+            search: { type: 'Overseer Tablet', stats: [{ id: STAT.bossWaystones }] },
+          },
+          {
+            type: 'Irradiated Tablet',
+            unique: 'Mastered Domain',
+            note: 'Makes the map count as Forest',
+            search: { name: 'Mastered Domain', type: 'Irradiated Tablet', unique: true },
+          },
+        ],
+        atlas: [
+          {
+            tree: 'Atlas tree',
+            subtree: 'Main',
+            note: 'Forest Mastery from the 0.5.5 guide, Divine Power from the 1.0 tree',
+            nodes: [
+              { name: 'Forest Mastery: Lineage Gems', key: true, why: 'Mastered Domain makes the map Forest' },
+              { name: 'Divine Power', key: true, why: '15% chance for an extra Lineage Support' },
+            ],
+          },
+        ],
+        steps: [
+          {
+            text: 'Unlock the anomaly from a nearby map.',
+            detail: 'Jade Isles: a Karui Beacon. Sacred Reservoir: three Temporal Tethers. Derelict Mansion: the Hengestones. Sealed Vault: an Idol of Estazunti.',
+          },
+          { text: 'Slot two Overseer tablets and Mastered Domain.' },
+          { text: 'Kill the boss carefully: one death and the map is gone for good.' },
+          { text: 'Jade Isles drop Rakiata\'s Flow, Sacred Reservoir Garukhan\'s Resolve, Derelict Mansion Rigwald\'s Ferocity, Sealed Vault Atalui\'s Bloodletting.' },
+        ],
+      },
+      {
+        id: 'pinnacles',
+        label: 'Pinnacle keys',
+        blurb: 'Once your build kills them safely: league tree points, chase uniques and Reliquary Keys.',
+        bring: [
+          { name: 'Ancient Crisis Fragment' },
+          { name: 'Simulacrum' },
+          { name: 'Breachstone' },
+          { name: 'An Audience with the King' },
+          { name: 'Kulemak\'s Invitation' },
+          { name: 'Cowardly Fate' },
+        ],
+        master: {
+          name: 'Doryani',
+          passives: [
+            { name: 'Head of the Snake', text: 'Pinnacle bosses: 25% chance of an extra unique, but no revives in the fight.' },
+            HIDDEN_PATTERNS,
+            CALIBRATION,
+            EVOLUTION,
+          ],
+        },
+        steps: [
+          { text: 'Kill each league boss once early: each first kill gives 3 league tree points.' },
+          { text: 'Learn the fight before you spend an expensive key: a death costs the attempt.' },
+          { text: 'Sell what you won\'t use: Reliquary Keys often sell for many divines.' },
+          { text: 'Keep score. If the drops average less than the key, sell keys instead.' },
+        ],
+      },
+    ],
+    steps: [],
+    loot: [
+      { name: 'Weathered Crisis Fragment', jackpot: true },
+      { name: 'Ancient Crisis Fragment' },
+      { name: 'Faded Crisis Fragment' },
+      { name: 'Origin Spark' },
+      { name: 'Origin Cradle' },
+      { name: 'Origin Core' },
+      { name: 'Rakiata\'s Flow', note: 'Jade Isles' },
+      { name: 'Garukhan\'s Resolve', note: 'Sacred Reservoir' },
+      { name: 'Rigwald\'s Ferocity', note: 'Derelict Mansion' },
+      { name: 'Atalui\'s Bloodletting', note: 'Sealed Vault' },
+      { name: 'The Arbiter\'s Reliquary Key' },
+      { name: 'Azmeri Reliquary Key' },
+    ],
+    links: [],
+    videos: [
+      { id: 'fyya0-rJvsE', title: 'How I farm my divines: full Atlas farming strategy (boss rush)', channel: 'ronarray', date: '2026-12-15', minutes: 9 },
+    ],
+    tips: ['Fragments scale with the waystone\'s Waystone drop chance, not the tablet mod (ConquestCapped).'],
+    pitfalls: ['Halls, Jade Isles, Sacred Reservoir, Derelict Mansion and Sealed Vault end on one death and can\'t be run again.'],
+    sources: [CC_TIERS, CC_BOSSES, PATCH_NOTES, NINJA],
+  },
+  {
+    id: 'ritual',
+    title: 'Ritual and the Rite of the Nameless',
+    rank: 'A',
+    mechanic: 'Ritual',
+    icon: 'Omen of Whittling',
+    ratings: { difficulty: 3, investment: 3, profit: 4, attention: 4 },
+    why: 'Crafting omens sell well and keep their value; Rite chains add a shot at the best uniques.',
+    summary: 'Reroll every Favour window for omens, and run Rite of the Nameless chains with Head of the King.',
+    build: 'Clears Tier 15 maps; Rite chains need a strong one',
+    profitType: 'mixed',
+    speed: 'medium',
+    risk: 'medium',
+    variants: [
+      {
+        id: 'budget',
+        label: 'Budget tablets',
+        blurb: 'Three Ritual tablets and pack size: omens from day one.',
+        ratings: { difficulty: 2, investment: 2, profit: 3, attention: 3 },
+        waystone: { tier: 'Tier 15-16', craft: 'Pack size, corrupted; area level 79+', extras: ['Pack Size'] },
+        atlas: [RITUAL_TREE],
+        master: JADO_CORRUPTED,
+        tablets: [
+          {
+            type: 'Ritual Tablet',
+            count: 2,
+            must: ['Ritual Favours have increased chance to be Omens'],
+            nice: ['Rerolling Favours costs reduced Tribute', 'Deferring Favours costs reduced Tribute'],
+            search: { type: 'Ritual Tablet', stats: [{ id: STAT.ritualOmenChance }] },
+          },
+          {
+            type: 'Ritual Tablet',
+            unique: 'Freedom of Faith',
+            note: 'In almost every set-up',
+            search: { name: 'Freedom of Faith', type: 'Ritual Tablet', unique: true },
+          },
+        ],
+      },
+      {
+        id: 'rite',
+        label: 'Rite of the Nameless chains',
+        blurb: 'Head of the King opens a five-map chain to the Ritual pinnacle; City maps take a 4th tablet.',
+        waystone: { tier: 'Tier 16', craft: 'Pack size, corrupted', extras: ['City maps: a 4th tablet', 'Head of the King'] },
+        atlas: [RITUAL_TREE],
+        // No Unexpected Missions: on a basic map it opens a random area, and Rite wants City maps.
+        master: JADO_TABLETS,
+        tablets: [
+          {
+            type: 'Ritual Tablet',
+            count: 2,
+            must: ['Ritual Altars allow rerolling Favours an additional time'],
+            search: { type: 'Ritual Tablet', stats: [{ id: STAT.ritualExtraReroll }] },
+          },
+          {
+            type: 'Ritual Tablet',
+            must: ['Ritual Favours have increased chance to be Omens'],
+            search: { type: 'Ritual Tablet', stats: [{ id: STAT.ritualOmenChance }] },
+          },
+          {
+            type: 'Ritual Tablet',
+            unique: 'Freedom of Faith',
+            search: { name: 'Freedom of Faith', type: 'Ritual Tablet', unique: true },
+          },
+        ],
+      },
+    ],
+    steps: [
+      { text: 'Roll a pack size waystone, area level 79+.' },
+      { text: 'Do every altar before you spend: tribute carries across the map.' },
+      { text: 'Reroll for omens. Defer good items you can\'t afford yet.' },
+      { text: 'With Head of the King, run the Rite of the Nameless chain.', detail: 'Hour of the Nameless lets it offer valuable uniques; Ongoing Chants adds a map.' },
+      { text: 'Sell omens in bulk.' },
+    ],
+    loot: [
+      { name: 'Omen of Chance', jackpot: true },
+      { name: 'Omen of Whittling' },
+      { name: 'Omen of Sinistral Erasure' },
+      { name: 'Omen of Dextral Erasure' },
+      { name: 'Omen of Sinistral Annulment' },
+      { name: 'Omen of Dextral Annulment' },
+      { name: 'An Audience with the King' },
+    ],
+    buy: [{ name: 'Head of the King', note: 'Rite chains' }],
+    links: [
+      { label: 'Headhunter', note: 'What the chase is worth today', search: { name: 'Headhunter', type: 'Heavy Belt', unique: true } },
+      { label: 'Mageblood', note: 'The other belt Ritual can offer', search: { name: 'Mageblood', type: 'Utility Belt', unique: true } },
+    ],
+    videos: [
+      { id: 'mj7NNNy13Y8', title: 'How to farm divines in Ritual: farming guide and Atlas tree', channel: 'ronarray', date: '2026-12-20', minutes: 11 },
+    ],
+    tips: ['Crafting omens have gained value through past leagues: holding a few is a fair bet.'],
+    pitfalls: ['1.0 removed the four Chaotic omens from Ritual: guides that chase them are out of date.'],
+    sources: [CC_TIERS, CC_RITUAL, SCORPIUS, NINJA],
+  },
+
+  // ------------------------------------------------------------------ B
+  {
+    id: 'breach',
+    title: 'Breach rares and the Genesis Tree',
+    rank: 'B',
+    mechanic: 'Breach',
+    icon: 'Breachstone',
+    ratings: { difficulty: 3, investment: 4, profit: 4, attention: 3 },
+    why: 'Great for fast builds: Genesis Tree rings and belts sell early, catalysts later.',
+    summary: 'Stabilise every breach for a crowd of extra rares, then grow the Hiveblood into Wombgifts at the Genesis Tree.',
+    build: 'Fast clear: breaches are a flood of monsters',
+    profitType: 'steady',
+    speed: 'fast',
+    risk: 'medium',
+    variants: [
+      {
+        id: 'rares',
+        label: 'Rare monster farm',
+        blurb: 'maxroll\'s set-up: every stabilised breach spawns several extra rares.',
+        waystone: { tier: 'Tier 15', craft: '40%+ rarity and effectiveness combined', biomes: ['Faridun City', 'Desert'], extras: ['200% Delirium'] },
+        tablets: [
+          {
+            type: 'Breach Tablet',
+            unique: 'Wraeclast Besieged',
+            note: '5 additional Rare Monsters when Stabilised',
+            search: { name: 'Wraeclast Besieged', type: 'Breach Tablet', unique: true },
+          },
+          {
+            type: 'Breach Tablet',
+            count: 2,
+            must: ['Unstable Breaches spawn 2 additional Rare Monsters when Stabilised'],
+            search: { type: 'Breach Tablet', stats: [{ id: STAT.breachRareWhenStabilised }] },
+          },
+        ],
+        atlas: [
+          {
+            tree: 'Atlas tree',
+            subtree: 'Main',
+            note: 'the choices this farm needs; fill the rest of the tree',
+            nodes: [
+              { name: 'History of the Ezomytes: Eastern Phaaryl', key: true, why: 'Grass' },
+              { name: 'History of the Vaal: Reign of the First Queen', key: true, why: 'Forest' },
+              { name: 'History of the Faridun: Vastiri Woes', key: true, why: 'Desert' },
+            ],
+          },
+          {
+            tree: 'Breach tree',
+            subtree: 'Breach',
+            note: 'maxroll\'s levelling path',
+            nodes: [
+              { name: 'Breeding Program: Lavish Fruit', key: true, why: 'Lavish Wombgifts' },
+              { name: 'Moment of Risk' },
+              { name: 'Shape the Chains: Empower Rares', key: true },
+              { name: 'Reality Wound' },
+              { name: 'Tear Open the Rift: Minor Breach', key: true },
+              { name: 'Swelling Hives' },
+              { name: 'Provoke the Swarm' },
+              { name: 'Sole Purpose: Destruction' },
+              { name: 'Reactive Hiveseeding' },
+              { name: 'Essence Transference' },
+              { name: 'Frantic Invasion' },
+              { name: 'Study the Chains' },
+              { name: 'Flesh Flower' },
+              { name: 'Diverse Control' },
+              { name: 'Growing Wealth' },
+              { name: 'Exquisite Design' },
+            ],
+          },
+        ],
+        master: JADO_CORRUPTED,
+      },
+    ],
+    steps: [
+      { text: 'Roll a Tier 15 to 40%+ rarity and effectiveness combined.' },
+      { text: 'Slot Wraeclast Besieged and two Breach tablets.' },
+      { text: 'Stabilise each breach and kill every rare.' },
+      { text: 'Take the Hiveblood to the Genesis Tree and grow Lavish Wombgifts.' },
+      { text: 'Sell rings and belts early in the league, catalysts later.' },
+    ],
+    loot: [
+      { name: 'Breachlord Sac', jackpot: true },
+      { name: 'Breachstone' },
+      { name: 'Sibilant Catalyst' },
+      { name: 'Reaver Catalyst' },
+      { name: 'Xoph\'s Catalyst' },
+      { name: 'Tul\'s Catalyst' },
+      { name: 'Esh\'s Catalyst' },
+      { name: 'Chayula\'s Catalyst' },
+      { name: 'Essence of the Breach' },
+      { name: 'Breach Splinter' },
+    ],
+    links: [],
+    combines: [
+      { from: 'Breach Splinter', count: 300, to: 'Breachstone', how: '300 splinters make a Revelatory Wombgift: birth it at the Genesis Tree.' },
+    ],
+    videos: [
+      { id: 'LRpEjyt25VY', title: 'Make Tons of Divines with Breach! - PoE 2 1.0', channel: 'Path of Evening', date: '2026-12-21', minutes: 26 },
+    ],
+    tips: ['Since 1.0 Essence of the Breach adds +20% maximum quality as a fractured mod: crafters want it.'],
+    pitfalls: ['Slow builds lose most of the value: the rares come in a rush.'],
+    sources: [MAXROLL_BREACH, CC_TIERS, NINJA],
+  },
+  {
+    id: 'delirium-boss-rush',
+    title: 'Delirium boss rush and Simulacrums',
+    rank: 'B',
+    mechanic: 'Delirium',
+    icon: 'Simulacrum',
+    ratings: { difficulty: 2, investment: 2, profit: 2, attention: 2 },
+    why: 'Steady splinters and emotions, and it spreads the 200% fog the Abyss farm wants.',
+    summary: 'Touch the mirror, rush the map boss, and let Grand Mirrors spread the fog across the Atlas. 300 splinters make a Simulacrum.',
+    build: 'Hard on fresh characters; good once you can push deep fog',
+    profitType: 'steady',
+    speed: 'fast',
+    risk: 'low',
+    variants: [
+      {
+        id: 'rush',
+        label: 'Boss rush',
+        waystone: { tier: 'Tier 15', craft: 'Alch and go', extras: ['Grand Mirrors'] },
+        tablets: [
+          {
+            type: 'Delirium Tablet',
+            count: 3,
+            must: ['Delirium Encounters more likely to spawn Unique Bosses'],
+            nice: ['Delirium Fog spawns increased Mirror Shards', 'Increased Stack size of Simulacrum Splinters'],
+            search: { type: 'Delirium Tablet', stats: [{ id: STAT.deliriumUniqueBosses }] },
+          },
+        ],
+        atlas: [
+          {
+            tree: 'Atlas tree',
+            subtree: 'Main',
+            note: 'the choice this farm needs',
+            nodes: [{ name: 'Nemesis Rising: Additional Rare Monster', key: true }],
+          },
+          {
+            tree: 'Delirium tree',
+            subtree: 'Delirium',
+            note: 'the key picks first, then the rest of the tree: the full 30 points',
+            nodes: [
+              { name: 'Recurring Nightmares: Always the Same.', key: true, why: 'Grand Mirror fog spreads to 4 more maps' },
+              { name: 'Is this about me... or you?', key: true, why: 'splinters drop in level 75+ maps' },
+              { name: 'I see your true nature now!', key: true, why: 'shards can add a Grand Mirror' },
+              { name: 'Come on! Face me!', key: true, why: 'more unique boss shards' },
+              { name: 'The mirrors... the mirrors!' },
+              { name: 'You can\'t just wake up from this one.' },
+              { name: 'I know your childhood fears...' },
+              { name: 'You can\'t scare me anymore!' },
+              { name: 'Are you sure you want to do that?' },
+              { name: 'There\'s nowhere to hide...' },
+              { name: 'Is that the best you\'ve got?!' },
+              { name: 'Get out of my head!' },
+              { name: 'These demons are all your own...' },
+              { name: 'You thought you were free?' },
+              { name: 'I\'m not alone anymore!' },
+            ],
+          },
+        ],
+        master: { name: 'Doryani', passives: [HIDDEN_PATTERNS, CALIBRATION, EVOLUTION, STITCH] },
+      },
+    ],
+    steps: [
+      { text: 'Alch a Tier 15 and slot three Delirium tablets.' },
+      { text: 'Touch the mirror and rush the map boss, killing unique Delirium bosses on the way.' },
+      { text: 'Grand Mirrors spread fog to the maps around them: save the 200% City maps for Abyss.', guide: 'abyss' },
+      { text: 'Combine 300 splinters into a Simulacrum, then sell it.' },
+    ],
+    loot: [
+      { name: 'Simulacrum', jackpot: true },
+      { name: 'Concentrated Liquid Isolation' },
+      { name: 'Simulacrum Splinter' },
+      { name: 'Potent Liquid Contempt' },
+      { name: 'Concentrated Liquid Suffering' },
+      { name: 'Concentrated Liquid Fear' },
+      { name: 'Potent Liquid Ferocity' },
+      { name: 'Garukhan\'s Resolve', note: 'anomalies the fog finds' },
+      { name: 'Rakiata\'s Flow', note: 'anomalies the fog finds' },
+    ],
+    links: [],
+    combines: [{ from: 'Simulacrum Splinter', count: 300, to: 'Simulacrum', how: 'A full stack of 300 splinters combines into a Simulacrum.' }],
+    tips: ['Simulacrums pay best in a party: run them with friends rather than selling, if you can.'],
+    pitfalls: ['Delirium monsters don\'t spawn in boss arenas since 1.0: the splinters come on the way there.'],
+    sources: [MAXROLL_DELIRIUM, CC_TIERS, NINJA],
+  },
+  {
+    id: 'trial-of-chaos',
+    title: 'Trial of Chaos',
+    rank: 'B',
+    mechanic: 'Trial of Chaos',
+    icon: 'Inscribed Ultimatum',
+    ratings: { difficulty: 4, investment: 2, profit: 3, attention: 3 },
+    why: 'No Atlas progress needed: currency stacks and Soul Cores for builds that kill bosses fast.',
+    summary: 'Run Inscribed Ultimatums for currency and Soul Cores you only find here. Die, and everything pending is lost.',
+    build: 'Fast boss damage, overcapped resistances, high chaos resistance',
+    profitType: 'mixed',
+    speed: 'slow',
+    risk: 'high',
+    variants: [
+      {
+        id: 'runs',
+        label: 'Ultimatum runs',
+        bring: [{ name: 'Inscribed Ultimatum', note: 'Area level 75+ sells best; 65+ for endgame Soul Cores' }],
+      },
+    ],
+    steps: [
+      { text: 'Start with 10-round runs; go to 30 once 10 feels safe.' },
+      { text: 'Read the next room before you pick a modifier.' },
+      { text: 'Leave when all three offers could kill you and the pending pile is good.' },
+      { text: 'With a Divine pending, skip the rerolling and rarity wagers.' },
+      { text: 'Sell Soul Cores and Fates on the trade site.' },
+    ],
+    loot: [
+      { name: 'The Trialmaster\'s Reliquary Key', jackpot: true },
+      { name: 'Cowardly Fate' },
+      { name: 'Victorious Fate' },
+      { name: 'Deadly Fate' },
+      { name: 'Soul Core of Ticaba' },
+      { name: 'Soul Core of Topotante' },
+      { name: 'Soul Core of Citaqualotl' },
+      { name: 'Soul Core of Tacati' },
+    ],
+    links: [
+      { label: 'The Adorned', note: 'The trial\'s chase jewel', search: { name: 'The Adorned', type: 'Diamond', unique: true } },
+      { label: 'Mahuxotl\'s Machination', note: 'Trialmaster shield', search: { name: 'Mahuxotl\'s Machination', type: 'Omen Crest Shield', unique: true } },
+      { label: 'Inscribed Ultimatums', note: 'Cheapest first', icon: 'Inscribed Ultimatum', search: { type: 'Inscribed Ultimatum' } },
+    ],
+    tips: ['Kill rares first in Survive rooms: each takes 10 seconds off the timer.', 'Overcap your resistances: Reduced Resistances V takes off 55%.'],
+    pitfalls: ['A death loses every pending reward of the run.'],
+    sources: [CC_CHAOS, CC_TIERS, NINJA],
+  },
+  {
+    id: 'trial-sekhemas',
+    title: 'Trial of the Sekhemas',
+    rank: 'B',
+    mechanic: 'Trial of the Sekhemas',
+    icon: 'Djinn Barya',
+    ratings: { difficulty: 3, investment: 2, profit: 3, attention: 3 },
+    why: 'Time-Lost jewels, Grand Spectrums and Zarokh\'s uniques, with no Atlas progress.',
+    summary: 'Four-floor runs with a 75+ Djinn Barya: open the reward caches after each boss, then kill Zarokh.',
+    build: 'A big Honour pool, mobility, and not getting hit',
+    profitType: 'spiky',
+    speed: 'slow',
+    risk: 'medium',
+    variants: [{ id: 'runs', label: 'Four-floor runs', bring: [{ name: 'Djinn Barya', note: '75+ for full runs with Zarokh' }] }],
+    steps: [
+      { text: 'Use a 75+ Djinn Barya for a full four-floor run.' },
+      { text: 'Route by Affliction first, then reward: Merchants, then Keys over Caches.' },
+      { text: 'Spend your Sacred Water before you open the next floor\'s door.' },
+      { text: 'Save a Gold Key for floor 4: the Gold Spectrum cache can follow Zarokh.' },
+      { text: 'Open caches in this order: Spectrum, Time-Lost, Royal, then the rest.' },
+    ],
+    loot: [{ name: 'Zarokh\'s Reliquary Key: Against the Darkness', jackpot: true }],
+    links: [
+      { label: 'Time-Lost Diamonds', note: 'Reforge Time-Lost jewels into these', search: { type: 'Time-Lost Diamond' } },
+      { label: 'Djinn Baryas', note: 'Cheapest first', icon: 'Djinn Barya', search: { type: 'Djinn Barya' } },
+    ],
+    tips: ['Fight close: hits from nearby monsters cost up to 35% less Honour.', 'Dodge roll through traps: the roll gives immunity.'],
+    pitfalls: ['Don\'t leave through a portal: you can\'t go back into a Trial in progress.'],
+    sources: [CC_SEKHEMAS, CC_TIERS],
+  },
+
+  // ------------------------------------------------------------------ C
+  {
+    id: 'vaal-temple',
+    title: 'Atziri\'s Temple',
+    rank: 'C',
+    mechanic: 'Vaal Temple',
+    icon: 'Atziri\'s Communion',
+    ratings: { difficulty: 4, investment: 2, profit: 3, attention: 5 },
+    why: 'Slow to lay out, and its currency is worth more a week or two into the league.',
+    summary: 'Farm Temple crystals in ordinary maps, lay out the Temple so the path runs straight to Atziri, and sell her Lineage gem.',
+    build: 'Kills the Architect and Atziri',
+    profitType: 'spiky',
+    speed: 'slow',
+    risk: 'medium',
+    variants: [
+      {
+        id: 'atziri',
+        label: 'Rush Atziri',
+        waystone: { tier: 'Tier 15-16', craft: 'Alch, corrupt, go: crystal maps don\'t need juice' },
+        master: JADO_CORRUPTED,
+        tablets: [{ type: 'Temple Tablet', count: 3, note: 'Any will do', search: { type: 'Temple Tablet' } }],
+        atlas: [
+          {
+            tree: 'Incursion tree',
+            subtree: 'Incursion',
+            note: 'picks from the 0.5.5 guide; every node is still on the 1.0 tree',
+            nodes: [
+              { name: 'Training and Preparation', key: true, why: 'higher temple level' },
+              { name: 'Stolen Authority', why: 'a chance at Medallions' },
+              { name: 'Protected Treasures' },
+              { name: 'Offerings to the Queen' },
+              { name: 'Military Reinforcements' },
+              { name: 'Patrolling Legions' },
+              { name: 'Loyal Gatekeepers', key: true },
+              { name: 'Expanded Designs', why: 'when you\'re ready for the Architect' },
+              { name: 'Atziri\'s Assets: Heirlooms', key: true },
+            ],
+          },
+        ],
+      },
+    ],
+    steps: [
+      { text: 'Farm Temple crystals in normal maps with any Temple tablets.' },
+      { text: 'Place pathing rooms through the middle tiles toward Atziri; other rooms go left and right.' },
+      { text: 'Kill the Architect for the Royal Access Chamber, then push his next room far to one side.' },
+      { text: 'Connect the Architect, the Royal Access Chamber and Atziri, then run it.' },
+    ],
+    loot: [
+      { name: 'Atziri\'s Communion', jackpot: true },
+      { name: 'Jiquani\'s Thesis' },
+      { name: 'Guatelitzi\'s Thesis' },
+      { name: 'Vaal Cultivation Orb' },
+      { name: 'Architect\'s Orb' },
+      { name: 'Crystallised Corruption' },
+    ],
+    links: [],
+    tips: ['ConquestCapped reports one to two divines per Atziri run in the last league.'],
+    pitfalls: ['Room names are from 0.5.5: check them in game before you plan a layout.'],
+    sources: [CC_TEMPLE, CC_TIERS, SCORPIUS, NINJA],
+  },
+
+  // --------------------------------------------------------------- extras
+  {
+    id: 'loot-what-sells',
+    title: 'Loot what sells',
+    rank: 'extra',
+    mechanic: 'Any content',
+    icon: 'Divine Orb',
+    ratings: { difficulty: 1, investment: 1, profit: 2, attention: 2 },
+    why: 'The cheapest money in the game is what you already walk past.',
+    summary: 'Make the valuable drops loud in your filter, combine what stacks, and sell in bulk.',
+    build: 'Any',
+    profitType: 'steady',
+    speed: 'fast',
+    risk: 'low',
+    variants: [{ id: 'any', label: 'Any content' }],
+    steps: [
+      { text: 'Make the items below loud in your loot filter.', action: 'open-filter-designer' },
+      { text: 'Pick up uncut gems and check their level: 19 and 20 sell.' },
+      { text: 'Price check rares and uniques (Ctrl+E) before you vendor them.' },
+      { text: 'Sell stackables a full stack at a time on the Currency Exchange.' },
+    ],
+    loot: [
+      { name: 'Uncut Skill Gem (Level 20)', jackpot: true },
+      { name: 'Uncut Spirit Gem (Level 20)' },
+      { name: 'Perfect Jeweller\'s Orb' },
+      { name: 'Fracturing Orb' },
+      { name: 'Orb of Annulment' },
+      { name: 'Greater Exalted Orb' },
+      { name: 'Gemcutter\'s Prism' },
+      { name: 'Simulacrum Splinter' },
+    ],
+    links: [],
+    combines: [{ from: 'Simulacrum Splinter', count: 300, to: 'Simulacrum', how: 'A full stack of 300 splinters combines into a Simulacrum.' }],
+    tips: ['Save in Divine Orbs: exalts lost value against them in every past league\'s first month.'],
+    pitfalls: ['Selling stackables one at a time costs more in time than it earns.'],
+    sources: [CC_EARLY, NINJA],
   },
   {
     id: 'sell-boss-keys',
     title: 'Sell the boss keys you won\'t run',
-    tier: 1,
+    rank: 'extra',
     mechanic: 'Pinnacle keys',
     icon: 'Sevira\'s First Signet',
-    ratings: { cost: 1, difficulty: 1, output: 3 },
-    summary:
-      'Quests and maps hand out pinnacle keys and fragments worth several divines each. Until your build can kill the boss, the key is worth more on the market than in your stash.',
-    needs: ['Keys and fragments from quests and maps', 'No build requirement'],
-    cost: 'Nothing: you already have them.',
-    output: 'Several divines per key at today\'s prices (see the tiles).',
+    ratings: { difficulty: 1, investment: 1, profit: 3, attention: 1 },
+    why: 'Until your build kills the boss, the key is worth more on the market.',
+    summary: 'Quests and maps hand out pinnacle keys worth several divines each. Sell the ones you won\'t run soon.',
+    build: 'None',
+    profitType: 'spiky',
+    speed: 'fast',
+    risk: 'low',
+    variants: [{ id: 'any', label: 'Keys' }],
     steps: [
-      { text: 'Check your stash and quest rewards for anything under "What to sell".' },
-      {
-        text: 'Do the Conquerors quest "The Sovereign of Silas".',
-        detail: 'It gives Sevira\'s First, Second and Third Signet and lets you choose one Perfect Forgemark: Sovereign Iron, Undying Hide or Eternal Gold.',
-      },
-      { text: 'Pick the choose-one reward worth the most today, unless you\'ll craft with it.' },
-      { text: 'List keys and fragments on the Currency Exchange, or check offers with the tile buttons.' },
-      {
-        text: 'Keep a key only if you\'ll kill its boss soon.',
-        detail: 'Since 1.0 each league pinnacle boss gives 3 points to its league tree (Expedition\'s is unchanged).',
-      },
+      { text: 'Do the quest "The Sovereign of Silas" for Sevira\'s three Signets and a Perfect Forgemark.' },
+      { text: 'Pick the choose-one reward worth the most today.' },
+      { text: 'List keys on the Currency Exchange; the Signets sell best as a set.' },
     ],
-    sell: [
-      { name: 'Sevira\'s First Signet' },
+    loot: [
+      { name: 'Sevira\'s First Signet', jackpot: true },
       { name: 'Sevira\'s Second Signet' },
       { name: 'Sevira\'s Third Signet' },
       { name: 'Sovereign Iron', note: 'quest choice' },
       { name: 'Undying Hide', note: 'quest choice' },
       { name: 'Eternal Gold', note: 'quest choice' },
       { name: 'Simulacrum' },
-      { name: 'Breachstone' },
-      { name: 'An Audience with the King' },
       { name: 'Head of the King' },
-      { name: 'Kulemak\'s Invitation' },
-      { name: 'Faded Crisis Fragment' },
       { name: 'Weathered Crisis Fragment' },
-      { name: 'Ancient Crisis Fragment' },
-      { name: 'Cowardly Fate' },
-      { name: 'Deadly Fate' },
-      { name: 'Victorious Fate' },
     ],
     links: [],
-    tips: [
-      'Pinnacle keys often cost the most in the first weeks, before many players can kill the bosses.',
-      'The three Signets are a set for the Bloodbound Guardians in the Sanguar Sanctuary. Buyers want all three.',
-    ],
-    pitfalls: ['Check the quest\'s choose-one reward window carefully: you only get one of the three Perfect Forgemarks.'],
-    changes: ['Sevira\'s Signets and the Forgemarks are new in 1.0 (Conquerors of Wraeclast). Quest details come from launch-week guides.'],
-    sources: [
-      { label: 'The Sovereign of Silas quest (wikily)', url: 'https://wikily.gg/path-of-exile-2/quests/the-sovereign-of-silas' },
-      PATCH_NOTES,
-      NINJA,
-    ],
-  },
-
-  // ---------------------------------------------------------------- Tier 2
-  {
-    id: 'conquerors-castles',
-    title: 'Conquerors: commanders and castle treasuries',
-    tier: 2,
-    mechanic: 'Conquerors of Wraeclast (league)',
-    icon: 'Sovereign Iron',
-    ratings: { cost: 2, difficulty: 2, output: 3 },
-    summary:
-      'The league mechanic pays twice. Commanders clear maps for you in real time, and every castle you take has a treasury of Forgemarks that crafters pay divines for.',
-    needs: [
-      'The Act 1 quest Forged in Blood done (it unlocks Varric\'s Reforging Bench in Clearfell Encampment)',
-      'A stronghold with Varric in the endgame',
-      'For castle sieges: the storyline "The Blood Lord\'s Promise" finished',
-    ],
-    cost: 'Gold for troops and buildings, and waystones for your commanders.',
-    output: 'Greater and Perfect Forgemarks, Bloodvials, gold, and an item rarity bonus while you hold a castle.',
-    steps: [
-      {
-        text: 'Build your stronghold with Varric and pick a faction: Karui, Ezomyte or Maraketh.',
-        detail: 'Spend early gold on the recruitment buildings; they decide which troops you can hire.',
-      },
-      {
-        text: 'Recruit a commander, give them troops and a waystone, and send them to a map.',
-        detail: 'They clear it in real time and bring the loot back, keeping a share of the gold.',
-      },
-      {
-        text: 'Run up to three commanders as the stronghold grows.',
-        detail: 'Waystones are the bottleneck. Keep your waystone sustain up and give commanders the spares.',
-      },
-      {
-        text: 'Finish "The Blood Lord\'s Promise", then siege an enemy-faction castle.',
-        detail: 'Clear the land around it first, then attack with your army and fight alongside it.',
-      },
-      {
-        text: 'Clear the castle and its boss, then open the treasury rooms.',
-        detail: 'Greater Forgemarks drop from area level 65 and Perfect ones from area level 75, so higher castles and maps pay more.',
-      },
-      { text: 'While you hold the castle, run its special maps: holding it gives you an item rarity bonus.' },
-      { text: 'Sell Perfect and Greater Forgemarks and Bloodvials on the Currency Exchange.' },
-    ],
-    sell: [
-      { name: 'Sovereign Iron', note: 'Perfect, weapons' },
-      { name: 'Undying Hide', note: 'Perfect, armour' },
-      { name: 'Eternal Gold', note: 'Perfect, jewellery' },
-      { name: 'Auric Gold', note: 'Greater, jewellery' },
-      { name: 'Sanguine Iron', note: 'Greater, weapons' },
-      { name: 'Incurable Hide', note: 'Greater, armour' },
-      { name: 'Bloodvial of Komaki' },
-      { name: 'Bloodvial of Sevira' },
-      { name: 'Bloodvial of Eldra' },
-      { name: 'Bloodvial of Rithva' },
-      { name: 'Raw Bloodstone', note: 'rare jewels' },
-    ],
-    links: [],
-    tips: [
-      'A Forgemark replaces the mod you mark with a random Fractured mod. Crafters pay for the Perfect and Greater ones; the Crimson and Scarlet ones are near worthless.',
-      'Early reports say a smaller faction takes castles more easily, and a castle with enemies on several sides falls back faster.',
-      'Do "The Sovereign of Silas" for the Signets and a free Perfect Forgemark (see "Sell the boss keys").',
-    ],
-    pitfalls: [
-      'If you use a Forgemark yourself, mark your worst mod, not your best: the marked mod is the one replaced. You get one reforge per item.',
-      'It isn\'t confirmed whether commanders keep working while you\'re logged out.',
-    ],
-    changes: [
-      'Brand new in 1.0. Steps come from launch-week guides (11 to 14 Dec); numbers like the rarity bonus haven\'t been published.',
-      'The old Reforging Bench is now the Forgemaster\'s Bench. Forgemarks use Varric\'s Reforging Bench.',
-    ],
-    sources: [
-      { label: 'Castle sieges guide (gamingcy)', url: 'https://gamingcy.com/blog/poe-2-castle-sieges-guide' },
-      { label: 'Forgemarks and reforging (outputlag)', url: 'https://outputlag.com/guides/path-of-exile-2-forgemarks-crimson-copper-iron-reforging/' },
-      { label: 'Fractured reforging (ConquestCapped)', url: 'https://conquestcapped.com/guides/path-of-exile-2/fractured-reforging/' },
-      { label: 'Conquerors of Wraeclast guide (poe2path)', url: 'https://poe2path.com/guides/poe2-conquerors-of-wraeclast-guide/' },
-      NINJA,
-    ],
-  },
-  {
-    id: 'ritual-omens',
-    title: 'Ritual omens on a budget',
-    tier: 2,
-    mechanic: 'Ritual',
-    icon: 'Omen of Whittling',
-    ratings: { cost: 2, difficulty: 2, output: 3 },
-    summary:
-      'Ritual altars sell Omens for tribute. Stack tablets that make favours more likely to be omens and cheaper to reroll, then reroll every window hunting the crafting omens that sell for divines.',
-    needs: ['Ritual tree started', 'A build that clears T15 maps'],
-    cost: 'Three Ritual Tablets and a T15/T16 waystone per map.',
-    output: 'Omens of Whittling, Erasure and Annulment, plus An Audience with the King.',
-    setups: [
-      {
-        label: 'Low budget',
-        lines: [
-          'Waystone: T15/T16, corrupted, as much Pack Size as you can',
-          'Tablet 1: increased chance to be Omens + reduced reroll cost',
-          'Tablet 2: increased chance to be Omens + reduced deferring cost',
-          'Tablet 3: Freedom of Faith (unique Ritual Tablet)',
-        ],
-      },
-      {
-        label: 'Mid budget',
-        lines: [
-          'Head of the King, and city maps (they take a 4th tablet)',
-          'Tablets 1-2: +2 additional rerolls',
-          'Tablet 3: increased chance to be Omens + reduced reroll cost',
-          'Tablet 4: Freedom of Faith',
-        ],
-      },
-    ],
-    steps: [
-      {
-        text: 'Roll a T15/T16 waystone for Pack Size and corrupt it if your build can take the extra mod.',
-        detail: 'More monsters to sacrifice means more tribute.',
-      },
-      { text: 'Slot your Ritual Tablets (see Setups).' },
-      { text: 'Do every altar in the map before you spend: tribute carries across the map\'s altars.' },
-      {
-        text: 'Reroll favours hunting for omens. Buy the valuable ones, defer good items you can\'t afford yet.',
-        detail: 'Deferred favours come back in later rituals.',
-      },
-      { text: 'Sell omens in bulk on the Currency Exchange.' },
-    ],
-    atlas: [
-      {
-        tree: 'Ritual tree',
-        subtree: 'Ritual',
-        note: 'picks from the 0.5.5 guide; every node is still on the 1.0 tree',
-        nodes: [
-          { name: 'Tempting Offers', why: 'an extra reroll' },
-          { name: 'Reborn in Shadow', why: 'more tribute' },
-          { name: 'Magnanimous Offerings', why: 'a chance at free rerolls' },
-          { name: 'Prayer and Pledge', why: 'Audience with the King boost' },
-          { name: 'Royal Tithe', why: 'Audience with the King boost' },
-          { name: 'Between Two Worlds' },
-          { name: 'Patient Devotion', why: 'deferred items come back more often' },
-          { name: 'Traveller\'s Woe', why: 'after the pinnacle kill' },
-          { name: 'Spreading Darkness', why: 'after the pinnacle kill' },
-          { name: 'Mysterious Rites', why: 'after the pinnacle kill' },
-        ],
-      },
-    ],
-    sell: [
-      { name: 'Omen of Chance' },
-      { name: 'Omen of Whittling' },
-      { name: 'Omen of Sinistral Erasure' },
-      { name: 'Omen of Dextral Erasure' },
-      { name: 'Omen of Sinistral Annulment' },
-      { name: 'Omen of Dextral Annulment' },
-      { name: 'Omen of Dextral Crystallisation' },
-      { name: 'Omen of Sinistral Necromancy' },
-      { name: 'An Audience with the King' },
-    ],
-    buy: [{ name: 'Head of the King', note: 'mid budget' }],
-    links: [
-      {
-        label: 'Ritual Tablets with more omens',
-        note: '"Ritual Favours in Map have increased chance to be Omens"',
-        icon: 'Omen of Whittling',
-        search: { type: 'Ritual Tablet', stats: [{ id: STAT.ritualOmenChance }] },
-      },
-      {
-        label: 'Ritual Tablets with an extra reroll',
-        note: '"Ritual Altars in Map allow rerolling Favours an additional time"',
-        search: { type: 'Ritual Tablet', stats: [{ id: STAT.ritualExtraReroll }] },
-      },
-      {
-        label: 'Freedom of Faith (unique Ritual Tablet)',
-        search: { name: 'Freedom of Faith', type: 'Ritual Tablet', unique: true },
-      },
-    ],
-    tips: [
-      'On day 3 of 1.0, Whittling, Annulment and Erasure omens sold for about 2 to 2.7 divines each. Check the tiles for today\'s prices.',
-      'In past leagues crafting omens gained value by week four, so holding a few is a reasonable bet.',
-      'In 0.5.5 Jado\'s "Partial Translations" added 0 to 40% effect to tablets: more rerolls, tribute and discounts. Check what the 1.0 Atlas masters offer.',
-    ],
-    pitfalls: [
-      'Old guides that chase Omen of Chaotic Rarity, Chaotic Quantity, Chaotic Monsters or Chaotic Effectiveness are out of date: 1.0 removed them from Ritual.',
-      'When Ritual is in every map, everyone farms it and omen prices sag. Watch the 7-day change on the tiles.',
-    ],
-    sources: [SCORPIUS, EARLY_FARM, PATCH_NOTES, NINJA],
-  },
-  {
-    id: 'abyss-depths',
-    title: 'Abyss: Abyssal Depths and Omens of Light',
-    tier: 2,
-    mechanic: 'Abyss',
-    icon: 'Omen of Light',
-    ratings: { cost: 2, difficulty: 4, output: 4 },
-    summary:
-      'The most rewarding map mechanic, and the most dangerous. Tablets that lead abysses into Abyssal Depths, plus rares carrying Amanamu\'s void cloud, drop the omens that sell for divines.',
-    needs: ['A tanky build with good clear: abyssal monsters get much stronger as pits close', 'Abyss tree started'],
-    cost: 'Three Abyss Tablets with the Abyssal Depths mod, and T15/T16 corrupted waystones.',
-    output: 'Omens of Light and Abyssal Echoes, Ancient bones, Gaze items.',
-    setups: [
-      {
-        label: 'Low budget',
-        lines: ['Waystone: T15/T16, corrupted', 'Tablets 1-3: Abyssal Depths chance'],
-      },
-      {
-        label: 'Mid budget',
-        lines: [
-          'City maps; waystone T15/T16 corrupted + Monster Rarity',
-          'Tablets 1-2: Abyssal Depths chance',
-          'Tablets 3-4: Effectiveness per closed Pit + Abyssal Depths chance',
-        ],
-      },
-      {
-        label: 'High budget',
-        lines: ['City maps; waystone T15/T16 corrupted + Monster Rarity', 'Tablets 1-4: Effectiveness per closed Pit + Abyssal Depths chance'],
-      },
-    ],
-    steps: [
-      {
-        text: 'Roll T15/T16 waystones with Monster Rarity and corrupt them.',
-        detail: 'Waystone mods also apply inside the Abyssal Depths; tablet mods don\'t.',
-      },
-      { text: 'Slot Abyss Tablets with "Abysses in Map have increased chance to lead to an Abyssal Depths".' },
-      { text: 'Follow each abyss, close its pits and kill what spawns. Each closed pit makes abyssal monsters stronger and richer.' },
-      {
-        text: 'Hunt rare monsters carrying Amanamu\'s void cloud: they are the omen source.',
-        detail: 'Since 1.0 their omens drop by chance rather than every time.',
-      },
-      { text: 'Enter every Abyssal Depths you find and clear it.' },
-      {
-        text: 'Sell omens and bones in bulk.',
-        detail: 'Crafting with bones yourself? Press F7 on the Well of Souls reveal screen to see each option\'s tier.',
-      },
-    ],
-    atlas: [
-      {
-        tree: 'Abyss tree',
-        subtree: 'Abyss',
-        note: 'picks from the 0.5.5 guide; every node is still on the 1.0 tree. Spend spare points on the Depths Chance nodes',
-        nodes: [
-          { name: 'From Below', why: 'an additional pit' },
-          { name: 'Dark Depths', why: 'more pits' },
-          { name: 'Lord of the Pit: Proliferation' },
-          { name: 'Vile Treasures: Omens', why: 'after the pinnacle kill' },
-          { name: 'Balance of Power: Amanamu', why: 'after the pinnacle kill' },
-        ],
-      },
-    ],
-    sell: [
-      { name: 'Omen of Light' },
-      { name: 'Omen of Abyssal Echoes' },
-      { name: 'Ancient Jawbone' },
-      { name: 'Ancient Rib' },
-      { name: 'Ancient Collarbone' },
-      { name: 'Preserved Collarbone' },
-      { name: 'Amanamu\'s Gaze' },
-      { name: 'Tecrod\'s Gaze' },
-      { name: 'Ulaman\'s Gaze' },
-      { name: 'Kurgal\'s Gaze' },
-      { name: 'Kulemak\'s Invitation' },
-    ],
-    links: [
-      {
-        label: 'Abyss Tablets that lead to Abyssal Depths',
-        icon: 'Omen of Light',
-        search: { type: 'Abyss Tablet', stats: [{ id: STAT.abyssDepthsChance }] },
-      },
-      {
-        label: 'Abyss Tablets: Depths + Effectiveness per closed Pit',
-        note: 'Mid and high budget',
-        search: { type: 'Abyss Tablet', stats: [{ id: STAT.abyssDepthsChance }, { id: STAT.abyssEffectivenessPerPit }] },
-      },
-    ],
-    tips: [
-      'Doryani is the alternative Atlas master: irradiated maps, a chance at Fracturing Orbs, and more juice.',
-      'Past leagues: Preserved bones peaked on day one or two; Ancient bones and Omens of Light held their value.',
-    ],
-    pitfalls: [
-      'Tablet mods don\'t apply inside the Depths. Put your juice on the waystone if you want richer Depths.',
-      'Some 0.5.5 guides called this farm nerfed while others called the Depths buffed. Check today\'s omen prices before buying expensive tablets.',
-    ],
-    sources: [SCORPIUS, EARLY_FARM, PATCH_NOTES, NINJA],
-  },
-  {
-    id: 'breach-catalysts',
-    title: 'Breach: splinters and catalysts',
-    tier: 2,
-    mechanic: 'Breach',
-    icon: 'Breachstone',
-    ratings: { cost: 2, difficulty: 3, output: 3 },
-    summary:
-      'Open breaches, kill the rares that spawn when they stabilise, and bring home splinters, Wombgifts and Hiveblood for the Genesis Tree. Early in the league, catalysts are the steadiest thing to grow there.',
-    needs: ['Fast area clear: breaches are a flood of monsters', 'Breach tree started'],
-    cost: 'Breach Tablets and T15/T16 waystones with Monster Effectiveness and Monster Rarity.',
-    output: 'Breach Splinters (a Breachstone per 300), catalysts, and crafting bases from the Genesis Tree.',
-    setups: [
-      {
-        label: 'Low budget',
-        lines: [
-          'Waystone: T15/T16, corrupted, Monster Effectiveness + Monster Rarity',
-          'Tablet 1: +2/3 additional Rares when stabilised',
-          'Tablet 2: Effectiveness + Rarity',
-          'Tablet 3: Wraeclast Besieged (unique Breach Tablet)',
-        ],
-      },
-      {
-        label: 'Mid budget',
-        lines: ['City maps', 'Tablets 1-2: additional Rares when stabilised', 'Tablet 3: Effectiveness + Rarity', 'Tablet 4: Wraeclast Besieged'],
-      },
-      {
-        label: 'High budget',
-        lines: [
-          'City maps, plus 200% Delirium',
-          'Tablets 1-3: additional Rares when stabilised + Effectiveness + Rarity',
-          'Tablet 4: Wraeclast Besieged',
-        ],
-      },
-    ],
-    steps: [
-      { text: 'Roll T15/T16 waystones for Monster Effectiveness and Monster Rarity, and corrupt them if you can take it.' },
-      { text: 'Slot Breach Tablets. The key mod is "Unstable Breaches in Map spawn an additional Rare Monster when Stabilised".' },
-      { text: 'Open each breach and keep killing as it grows. When it stabilises, kill every rare for the loot explosion.' },
-      {
-        text: 'Collect splinters, Wombgifts and Hiveblood.',
-        detail: '300 Breach Splinters make a Revelatory Wombgift; birth it at the Genesis Tree for a Breachstone.',
-      },
-      {
-        text: 'Spend Wombgifts and Hiveblood on the Genesis Tree.',
-        detail: 'Catalysts are the steadiest early-league branch. Belts, rings and amulets pay more but need crafting know-how.',
-      },
-      { text: 'Sell catalysts and splinters in bulk.' },
-    ],
-    atlas: [
-      {
-        tree: 'Breach tree',
-        subtree: 'Breach',
-        note: 'picks from the 0.5.5 guide; every node is still on the 1.0 tree',
-        nodes: [
-          { name: 'Breeding Program: Lavish Fruit', why: 'Lavish Wombgifts early on' },
-          { name: 'Diverse Control' },
-          { name: 'Exquisite Design' },
-          { name: 'Growing Wealth' },
-          { name: 'Frantic Invasion', why: 'summons Vruun, Marshal of Xesht' },
-          { name: 'Moment of Risk' },
-          { name: 'Reality Wound' },
-          { name: 'Shape the Chains: Empower Rares', why: 'after the pinnacle kill' },
-          { name: 'Tear Open the Rift: Major Breach', why: 'after the pinnacle kill' },
-        ],
-      },
-    ],
-    sell: [
-      { name: 'Breachstone' },
-      { name: 'Reaver Catalyst' },
-      { name: 'Sibilant Catalyst' },
-      { name: 'Xoph\'s Catalyst' },
-      { name: 'Tul\'s Catalyst' },
-      { name: 'Esh\'s Catalyst' },
-      { name: 'Chayula\'s Catalyst' },
-      { name: 'Necrotic Catalyst' },
-      { name: 'Refined Reaver Catalyst' },
-      { name: 'Essence of the Breach' },
-      { name: 'Breachlord Sac' },
-      { name: 'Breach Splinter' },
-    ],
-    links: [
-      {
-        label: 'Breach Tablets: extra rare when stabilised',
-        icon: 'Breachstone',
-        search: { type: 'Breach Tablet', stats: [{ id: STAT.breachRareWhenStabilised }] },
-      },
-      {
-        label: 'Breach Tablets: more splinters',
-        note: '"increased Quantity of Breach Splinters dropped by Breach Monsters"',
-        search: { type: 'Breach Tablet', stats: [{ id: STAT.breachSplinterQuantity }] },
-      },
-      {
-        label: 'Wraeclast Besieged (unique Breach Tablet)',
-        search: { name: 'Wraeclast Besieged', type: 'Breach Tablet', unique: true },
-      },
-    ],
-    combines: [
-      {
-        from: 'Breach Splinter',
-        count: 300,
-        to: 'Breachstone',
-        how: '300 splinters make a Revelatory Wombgift; birth it at the Genesis Tree for a Breachstone.',
-      },
-    ],
-    tips: [
-      'Breach pays more in a group, but solo works fine.',
-      'Past leagues: catalysts and caster items tended to rise through the league while Breach currency drifted down.',
-      'Since 1.0 Essence of the Breach adds +20% maximum quality as a fractured mod, which made it a crafting staple.',
-    ],
-    pitfalls: [
-      'Breach Hives are low value unless GGG buffs them.',
-      'A 12 Dec hotfix fixed Ailith not burning Breach Hive walls. If hives misbehave, look for newer hotfixes.',
-    ],
-    sources: [SCORPIUS, EARLY_FARM, PATCH_NOTES, NINJA],
-  },
-  {
-    id: 'delirium-splinters',
-    title: 'Delirium: Simulacrum splinters and liquid emotions',
-    tier: 2,
-    mechanic: 'Delirium',
-    icon: 'Simulacrum Splinter',
-    ratings: { cost: 2, difficulty: 3, output: 3 },
-    summary:
-      'Walk deep into the Delirium fog, kill the rares, and pick up Simulacrum Splinters and liquid emotions. 300 splinters make a Simulacrum, which sells for more than the splinters did.',
-    needs: ['T11 maps or higher: splinters drop from monster level 75 up', 'Fast clear, to push deep before the fog fades'],
-    cost: 'Delirium Tablets and a rolled waystone.',
-    output: 'Simulacrum Splinters, Simulacrums and liquid emotions.',
-    steps: [
-      { text: 'Run T11+ waystones; T15/T16 give the best drops.' },
-      {
-        text: 'Slot Delirium Tablets.',
-        detail: 'Look for "increased Stack size of Simulacrum Splinters found in Map" and mods that make the fog last longer.',
-      },
-      { text: 'Touch the mirror and push forward. The deeper you go, the harder and richer the monsters.' },
-      { text: 'Prioritise rares and unique Delirium bosses.' },
-      { text: 'Pick splinters up as you go: since 1.0 they drop during the encounter, not at the end.' },
-      { text: 'Combine 300 splinters into a Simulacrum before selling, or run it yourself if your build can (Tier 4).' },
-    ],
-    atlas: [
-      {
-        tree: 'Delirium tree',
-        subtree: 'Delirium',
-        note: 'picked from the 1.0 node text; no 1.0 Delirium guide was out yet',
-        nodes: [
-          { name: 'Is this about me... or you?', why: 'splinters drop from Delirium monsters in level 75+ maps' },
-          { name: 'You can\'t just wake up from this one.', why: 'fog lasts 30% longer' },
-          { name: 'I know your childhood fears...', why: '25% more liquid emotions, some Ancient' },
-          { name: 'Come on! Face me!', why: 'killing unique monsters pauses the mirror timer' },
-        ],
-      },
-    ],
-    sell: [
-      { name: 'Simulacrum' },
-      { name: 'Simulacrum Splinter' },
-      { name: 'Concentrated Liquid Isolation' },
-      { name: 'Concentrated Liquid Suffering' },
-      { name: 'Concentrated Liquid Fear' },
-      { name: 'Potent Liquid Ferocity' },
-      { name: 'Potent Liquid Contempt' },
-      { name: 'Liquid Despair' },
-      { name: 'Liquid Disgust' },
-    ],
-    links: [
-      {
-        label: 'Delirium Tablets: bigger splinter stacks',
-        icon: 'Simulacrum Splinter',
-        search: { type: 'Delirium Tablet', stats: [{ id: STAT.deliriumSplinterStack }] },
-      },
-      {
-        label: 'Delirium Tablets: fog lasts longer',
-        note: '"Delirium Fog in Map lasts # additional seconds before dissipating"',
-        search: { type: 'Delirium Tablet', stats: [{ id: STAT.deliriumFogLonger }] },
-      },
-    ],
-    combines: [
-      { from: 'Simulacrum Splinter', count: 300, to: 'Simulacrum', how: 'A full stack of 300 splinters combines into a Simulacrum.' },
-    ],
-    tips: [
-      'Liquid emotions vary hugely: Concentrated ones are worth many times the Diluted ones. Check the tiles before you use or vendor them.',
-      'Delirium on top of Breach (the "200% Delirium" in the high-budget Breach setup) is a classic juicing combo.',
-    ],
-    pitfalls: ['Since 1.0 Delirium monsters no longer spawn in boss arenas, so don\'t count on the map boss fight for splinters.'],
-    sources: [PATCH_NOTES, { label: 'Simulacrum splinters (Sportskeeda)', url: 'https://www.sportskeeda.com/mmo/path-exile-2-simulacrum-splinters-poe2' }, NINJA],
+    tips: ['Pinnacle keys cost the most in the first weeks, before many players can kill the bosses.'],
+    pitfalls: ['You get only one of the three Perfect Forgemarks: read the choose-one window.'],
+    sources: [{ label: 'The Sovereign of Silas quest (wikily)', url: 'https://wikily.gg/path-of-exile-2/quests/the-sovereign-of-silas' }, NINJA],
   },
   {
     id: 'exchange-flipping',
     title: 'Currency Exchange flipping',
-    tier: 2,
-    mechanic: 'Market (no combat)',
+    rank: 'extra',
+    mechanic: 'Market',
     icon: 'Exalted Orb',
-    ratings: { cost: 3, difficulty: 3, output: 2 },
-    summary:
-      'Buy a little under the going rate and sell a little over it on the in-game Currency Exchange. Small margins, but it runs while you map and scales with your capital.',
-    needs: ['Starting capital: a few divines makes it worth the time', 'Gold for exchange fees'],
-    cost: 'Capital tied up in orders, plus gold fees.',
-    output: 'A few percent per completed flip on busy markets.',
+    ratings: { difficulty: 3, investment: 3, profit: 2, attention: 4 },
+    why: 'Small margins, but it runs while you map and grows with your capital.',
+    summary: 'Buy a little under the going rate and sell a little over it on busy markets.',
+    build: 'None: a few divines of capital',
+    profitType: 'steady',
+    speed: 'medium',
+    risk: 'low',
+    variants: [{ id: 'any', label: 'Flipping' }],
     steps: [
-      { text: 'Pick busy markets: Divine, Exalted and Chaos Orbs, and popular omens and fragments. Each tile shows its daily volume.' },
-      {
-        text: 'Check the rate and its recent history.',
-        detail: 'Price check any currency (Ctrl+E, or your own hotkey): the app shows its 7-day and 24-hour chart.',
-      },
-      { text: 'Place a buy order a little under the going rate, and a sell order a little over it.' },
-      { text: 'Collect filled orders, re-list, repeat. Count the gold fee in your margin.' },
-      { text: 'Move profit into Divine Orbs regularly.' },
+      { text: 'Pick busy markets: the big orbs, popular omens and fragments.' },
+      { text: 'Check the rate and its history in the app\'s Currency exchange (F9).' },
+      { text: 'Place a buy order a little under the rate and a sell order a little over it.' },
+      { text: 'Count the gold fee in your margin, and move profit into divines.' },
     ],
-    sell: [
-      { name: 'Divine Orb' },
-      { name: 'Exalted Orb' },
-      { name: 'Chaos Orb' },
-      { name: 'Orb of Annulment' },
-      { name: 'Omen of Whittling' },
-      { name: 'Omen of Light' },
+    loot: [{ name: 'Divine Orb' }, { name: 'Exalted Orb' }, { name: 'Chaos Orb' }, { name: 'Orb of Annulment' }, { name: 'Omen of Whittling' }],
+    links: [],
+    tips: ['Launch weeks swing hour to hour: keep orders small until rates settle.'],
+    pitfalls: ['Don\'t flip thin markets: your order sits while the price moves away.'],
+    sources: [CC_EARLY, NINJA],
+  },
+  {
+    id: 'conquerors-castles',
+    title: 'Castles and commanders',
+    rank: 'extra',
+    mechanic: 'Conquerors of Wraeclast',
+    icon: 'Sovereign Iron',
+    ratings: { difficulty: 2, investment: 2, profit: 3, attention: 4 },
+    why: 'Not rated yet: castle treasuries and held-castle rarity look strong but are untested.',
+    summary: 'Commanders clear maps for you, and every castle you take has a treasury of Forgemarks.',
+    build: 'Any; sieges need "The Blood Lord\'s Promise" done',
+    profitType: 'mixed',
+    speed: 'medium',
+    risk: 'low',
+    variants: [{ id: 'any', label: 'Castles' }],
+    steps: [
+      { text: 'Build your stronghold with Varric and pick a faction.' },
+      { text: 'Send commanders to maps with your spare waystones.' },
+      { text: 'Siege an enemy castle, clear it and open the treasury rooms.' },
+      { text: 'Sell Perfect and Greater Forgemarks and Bloodvials.' },
+    ],
+    loot: [
+      { name: 'Sovereign Iron', jackpot: true },
+      { name: 'Undying Hide' },
+      { name: 'Eternal Gold' },
+      { name: 'Auric Gold' },
+      { name: 'Sanguine Iron' },
+      { name: 'Bloodvial of Sevira' },
     ],
     links: [],
-    tips: [
-      'Exalted Orbs lost much of their divine value in the first month of past leagues. Buy exalts when you need them rather than saving in them.',
-      'Launch week is volatile: rates swing hour to hour, so keep orders small until they settle.',
-    ],
-    pitfalls: [
-      'Don\'t flip thin markets. If an item trades a few times a day, your order sits while the price moves away.',
-      'Trade site bulk listings are full of 1:1 placeholders and troll prices. Trust the exchange rate, not one listing.',
-    ],
-    sources: [EARLY_FARM, NINJA],
+    tips: ['Greater Forgemarks drop from area level 65 and Perfect ones from 75.'],
+    pitfalls: ['If you use a Forgemark yourself, mark your worst mod: the marked one is replaced.'],
+    sources: [CC_TIERS, { label: 'Fractured reforging (ConquestCapped)', url: 'https://conquestcapped.com/guides/path-of-exile-2/fractured-reforging/' }, NINJA],
   },
+];
 
-  // ---------------------------------------------------------------- Tier 3
+/** "Best farm for your situation" (ConquestCapped's picks, 13 Dec 2026). */
+export const SITUATIONS: Situation[] = [
   {
-    id: 'grand-expeditions',
-    title: 'Grand Expeditions with logbooks',
-    tier: 3,
-    mechanic: 'Expedition',
-    icon: 'Aldur\'s Legacy',
-    ratings: { cost: 3, difficulty: 3, output: 4 },
-    summary:
-      'Spend Expedition Logbooks to reveal Grand Expeditions, stack strong runes on the remnants inside, and finish on the big runed remnant. Aldur\'s Legacy runes and Perfect Flux are the jackpots.',
-    needs: [
-      'Expedition tree well along: stacking runes needs "Double or Nothing: Double", after the pinnacle kill',
-      'A build for juiced T15/T16 maps',
-    ],
-    cost: 'Logbooks (farmed or bought), Irradiated Tablets and juiced waystones; optionally Aldur\'s Saga.',
-    output: 'Aldur\'s Legacy runes, Perfect Flux, augments, runes and currency.',
-    setups: [
-      {
-        label: 'Low budget',
-        lines: [
-          'No Aldur\'s Saga',
-          'Waystone: T15/T16 + Item Rarity, Monster Rarity and Effectiveness',
-          'Irradiated Tablet 1: 2 additional random modifiers + Item Rarity',
-          'Irradiated Tablets 2-3: Monster Rarity + Effectiveness',
-        ],
-      },
-      {
-        label: 'High budget',
-        lines: [
-          'Aldur\'s Saga',
-          'Irradiated Tablet 1: 2 additional random modifiers + Item Rarity + Effectiveness',
-          'Irradiated Tablet 2: 2 additional random modifiers + Monster Rarity',
-          'Irradiated Tablet 3: 2 additional random modifiers + Effectiveness',
-        ],
-      },
-    ],
-    steps: [
-      { text: 'Farm logbooks with the Alch-and-go Expedition guide, or buy them with the button below.' },
-      {
-        text: 'Use a logbook to reveal maps on the Atlas. The number of Rumours decides how many Grand Expeditions you get.',
-        detail: 'Switch "Expanding Territory" to Expeditions while you do this, and back to Remnants afterwards.',
-      },
-      {
-        text: 'Add Aldur\'s Saga for extra modifiers if your budget allows.',
-        detail: 'The other Sagas (Medved\'s, Vorana\'s, Uhtred\'s, Olroth\'s) guarantee a boss map in place of a Grand Expedition; use them only when you want that boss.',
-      },
-      { text: 'Inside, path through as many remnants as you can. Take the best runes early and reroll bad choices with Liquid Verisium.' },
-      { text: 'Stack as many strong runes as you can, then hit the biggest runed remnant at the end for the payout.' },
-      {
-        text: 'On the Runes of Aldur reward page, press Ctrl+Q.',
-        detail: 'The app prices every reward row from the Currency Exchange and outlines the most valuable one.',
-      },
-    ],
-    atlas: [
-      {
-        tree: 'Expedition tree',
-        subtree: 'Expedition',
-        note: 'picks from the 0.5.5 guide; every node is still on the 1.0 tree',
-        nodes: [
-          { name: 'Steady Development: Remnants' },
-          { name: 'Sown Seeds', why: 'logbooks' },
-          { name: 'Strategic Advantage: Speed' },
-          { name: 'Expanding Territory: Remnants', why: 'switch to Expeditions when using a logbook' },
-          { name: 'Calculated Investment: Power' },
-          { name: 'Feeling Lucky?', why: 'unlocks Liquid Verisium at the vendor' },
-          { name: 'Double or Nothing: Double', why: 'stacks runes; after the pinnacle kill' },
-          { name: 'Cultivate the Sea', why: 'ocean and island maps also count as another biome' },
-        ],
-      },
-    ],
-    sell: [
-      { name: 'Aldur\'s Legacy' },
-      { name: 'Perfect Flux' },
-      { name: 'Emergent Vigour' },
-      { name: 'Emergent Possibility' },
-      { name: 'Carved Majesty' },
-      { name: 'Greater Rune of Leadership' },
-      { name: 'Void Flux' },
-      { name: 'Liquid Verisium' },
-    ],
-    buy: [{ name: 'Expedition Logbook' }, { name: 'Aldur\'s Saga' }, { name: 'Liquid Verisium' }],
-    links: [
-      {
-        label: 'Irradiated Tablets with Item Rarity',
-        icon: 'Aldur\'s Legacy',
-        search: { type: 'Irradiated Tablet', stats: [{ id: STAT.mapRarity }] },
-      },
-      {
-        label: 'Irradiated Tablets with Monster Rarity',
-        search: { type: 'Irradiated Tablet', stats: [{ id: STAT.monsterRarity }] },
-      },
-    ],
-    tips: [
-      'Rune priority from 0.5.5: S+ Opulent; S Power, Death, Bond and Oath; A Time and Rebirth; then purple runes, then blue.',
-      'Expedition\'s pinnacle boss still gives its full Atlas points in 1.0; the other league bosses dropped to 3.',
-    ],
-    pitfalls: [
-      'Since 1.0 Aldur\'s Legacy runes are socket-bound and can\'t go into the unique they came from.',
-      'The 0.5.5 "Cultivate the Sea: Desert" pick leaned on biome nodes from the old core tree, which 1.0 rebuilt. Check which biome is best now.',
-    ],
-    sources: [SCORPIUS, PATCH_NOTES, NINJA],
+    id: 'budget',
+    label: 'Small budget',
+    text: 'Expedition chest runs and Abyssal chests need almost nothing.',
+    picks: [{ guide: 'grand-expedition', variant: 'chests' }, { guide: 'abyss', variant: 'chests' }],
   },
   {
-    id: 'anomaly-lineage',
-    title: 'Anomaly maps for Lineage support gems',
-    tier: 3,
-    mechanic: 'Atlas anomalies',
-    icon: 'Rakiata\'s Flow',
-    ratings: { cost: 3, difficulty: 4, output: 4 },
-    summary:
-      'Special Atlas maps each have a chance to drop a specific Lineage support gem worth many divines. Unlock them, juice them for map-boss loot, and don\'t die: since 1.0 they fail on death and can\'t be repeated.',
-    needs: ['A safe build: one death and the map is gone', 'Waystone sustain'],
-    cost: 'Two Overseer Tablets and a Mastered Domain (unique Irradiated Tablet), plus T15/T16 waystones.',
-    output: 'Lineage support gems (a lottery) and waystones.',
-    steps: [
-      {
-        text: 'Find the anomalies on the Atlas and unlock them.',
-        detail:
-          'Jade Isles: activate a Karui Beacon in a nearby map. Sacred Reservoir: activate three Temporal Tethers nearby. Derelict Mansion: activate the Hengestones nearby. Sealed Vault: find an Idol of Estazunti in a connected map.',
-      },
-      { text: 'Roll the waystone for Waystone drop chance, and leave off any mod that can kill you.' },
-      {
-        text: 'Slot two Overseer Tablets and a Mastered Domain.',
-        detail: 'Tablet mods to look for: Monster Rarity, Effectiveness, and above all "increased Quantity of Waystones dropped by Map Bosses".',
-      },
-      { text: 'Run the map carefully and kill the boss.' },
-      {
-        text: 'Each anomaly has its own gem.',
-        detail: 'Jade Isles: Rakiata\'s Flow. Sacred Reservoir: Garukhan\'s Resolve. Derelict Mansion: Rigwald\'s Ferocity. Sealed Vault: Atalui\'s Bloodletting.',
-      },
-      { text: 'Sell Lineage gems on the Currency Exchange.' },
-    ],
-    atlas: [
-      {
-        tree: 'Atlas tree',
-        subtree: 'Main',
-        note: 'Forest Mastery is from the 0.5.5 guide, Divine Power from the 1.0 tree. The 0.5.5 guide also took Jado\'s Unforeseen Threats and Untold Histories; they aren\'t on the 1.0 Atlas tree, so look for them with the Atlas masters',
-        nodes: [
-          { name: 'Forest Mastery: Lineage Gems', why: 'Mastered Domain makes the map count as Forest' },
-          { name: 'Divine Power', why: '15% chance anomaly bosses drop an extra Lineage Support' },
-        ],
-      },
-    ],
-    sell: [
-      { name: 'Atalui\'s Bloodletting', note: 'Sealed Vault' },
-      { name: 'Rakiata\'s Flow', note: 'Jade Isles' },
-      { name: 'Rigwald\'s Ferocity', note: 'Derelict Mansion' },
-      { name: 'Garukhan\'s Resolve', note: 'Sacred Reservoir' },
-      { name: 'Idol of Estazunti', note: 'opens the Sealed Vault' },
-    ],
-    links: [
-      {
-        label: 'Overseer Tablets: more waystones from map bosses',
-        icon: 'Rakiata\'s Flow',
-        search: { type: 'Overseer Tablet', stats: [{ id: STAT.bossWaystones }] },
-      },
-      {
-        label: 'Mastered Domain (unique Irradiated Tablet)',
-        search: { name: 'Mastered Domain', type: 'Irradiated Tablet', unique: true },
-      },
-    ],
-    tips: ['Since 1.0 The Patriarch Halls and The Matriarch Halls follow the same fail-on-death rule. Their drops aren\'t covered here yet.'],
-    pitfalls: [
-      'Since 1.0 The Jade Isles, Sacred Reservoir, Derelict Mansion, Sealed Vault, The Patriarch Halls and The Matriarch Halls can be failed, and can\'t be repeated after a death.',
-      'Nothing is guaranteed: treat it as a lottery and keep your costs low.',
-    ],
-    sources: [SCORPIUS, PATCH_NOTES, NINJA],
+    id: 'new',
+    label: 'New to endgame',
+    text: 'Forgiving farms that teach you the Atlas.',
+    picks: [{ guide: 'abyss', variant: 'chests' }, { guide: 'grand-expedition', variant: 'chests' }],
   },
   {
-    id: 'vaal-temple',
-    title: 'Vaal Temple: rush Atziri',
-    tier: 3,
-    mechanic: 'Vaal Temple',
-    icon: 'Atziri\'s Communion',
-    ratings: { cost: 3, difficulty: 4, output: 4 },
-    summary:
-      'Farm Temple crystals in ordinary maps, then lay out your Vaal Temple so the path runs straight to Atziri. Her Lineage gem, Atziri\'s Communion, is one of the most valuable drops in the game, and the temple\'s Vaal currency sells well too.',
-    needs: ['A build that kills the Architect and Atziri', 'Incursion tree points'],
-    cost: 'Temple Tablets and alch-and-go T15/T16 corrupted waystones for crystal farming.',
-    output: 'Atziri\'s Communion, theses, soul cores and Vaal crafting currency.',
-    steps: [
-      {
-        text: 'Farm Temple crystals in normal maps.',
-        detail: 'Any T15/T16 corrupted waystone and any Temple Tablets. Alch and go: juicing crystal maps isn\'t worth it.',
-      },
-      { text: 'Place pathing rooms through the middle tiles toward Atziri. Don\'t connect other rooms straight to the middle path.' },
-      { text: 'Put other rooms on the left and right tiles, without spreading too far either way.' },
-      {
-        text: 'Path to the Architect and kill him for the Royal Access Chamber.',
-        detail: 'Then place his other room as far left or right as you can. That limits where he can spawn next.',
-      },
-      { text: 'Keep placing pathing rooms toward Atziri, with spare rooms around the middle as sacrificial rooms.' },
-      {
-        text: 'Connect the Architect, the Royal Access Chamber and Atziri, then run the temple.',
-        detail: 'Done right, you meet Atziri about every other run.',
-      },
-    ],
-    atlas: [
-      {
-        tree: 'Incursion tree (Vaal Temple)',
-        subtree: 'Incursion',
-        note: 'picks from the 0.5.5 guide; every node is still on the 1.0 tree',
-        nodes: [
-          { name: 'Training and Preparation', why: 'higher temple level' },
-          { name: 'Stolen Authority', why: 'a chance at Medallions' },
-          { name: 'Protected Treasures', why: 'toward the Architect node' },
-          { name: 'Offerings to the Queen' },
-          { name: 'Military Reinforcements' },
-          { name: 'Patrolling Legions' },
-          { name: 'Loyal Gatekeepers', why: 'all the Vaal Beacon nodes' },
-          { name: 'Expanded Designs', why: 'when you\'re ready for the Architect' },
-          { name: 'Atziri\'s Assets: Heirlooms' },
-        ],
-      },
-    ],
-    sell: [
-      { name: 'Atziri\'s Communion' },
-      { name: 'Jiquani\'s Thesis' },
-      { name: 'Guatelitzi\'s Thesis' },
-      { name: 'Quipolatl\'s Thesis' },
-      { name: 'Jiquani\'s Soul Core of Radiance' },
-      { name: 'Opiloti\'s Soul Core of Assault' },
-      { name: 'Vaal Cultivation Orb' },
-      { name: 'Vaal Blacksmith\'s Infuser' },
-      { name: 'Architect\'s Orb' },
-      { name: 'Crystallised Corruption' },
-    ],
-    links: [
-      {
-        label: 'Temple Tablets',
-        note: 'Any will do for crystal farming: cheapest first',
-        icon: 'Vaal Cultivation Orb',
-        search: { type: 'Temple Tablet' },
-      },
-    ],
-    tips: ['Several 0.4 and 0.5 guides called the Temple the most lucrative farm, but only with a strict layout like the one above.'],
-    pitfalls: [
-      'Room names are 0.5.5\'s. Check them in 1.0 before you plan a layout.',
-      'Since 1.0 an item can hold only one Soul Core of Quipolatl.',
-    ],
-    sources: [SCORPIUS, PATCH_NOTES, NINJA],
-  },
-
-  // ---------------------------------------------------------------- Tier 4
-  {
-    id: 'pinnacle-bosses',
-    title: 'Pinnacle bosses: run your own keys',
-    tier: 4,
-    mechanic: 'Pinnacle bosses',
-    icon: 'Simulacrum',
-    ratings: { cost: 4, difficulty: 5, output: 5 },
-    summary:
-      'Once your build kills them safely, pinnacle bosses turn the keys you farm into league tree points, chase uniques and Reliquary Keys. Until then, sell the keys instead (Tier 1).',
-    needs: ['A build that kills the boss without dying', 'The boss\'s key or fragments'],
-    cost: 'The key\'s market price: see "What you need".',
-    output: 'League tree points (3 per league boss since 1.0), chase uniques and Reliquary Keys.',
-    steps: [
-      {
-        text: 'Pick a boss and get its key.',
-        detail:
-          'Simulacrum (Delirium), Breachstone (Xesht, Breach), An Audience with the King (The King in the Mists, Ritual), Faded, Weathered and Ancient Crisis Fragments (The Arbiter of Ash), Kulemak\'s Invitation (Abyss), Cowardly, Deadly and Victorious Fate (The Trialmaster), Sevira\'s three Signets (Sevira, Sovereign of Silas).',
-      },
-      { text: 'Kill each league boss once early: the first kills give the league tree points that unlock its best nodes.' },
-      { text: 'Learn the fight before you spend an expensive key. A death usually costs the attempt.' },
-      { text: 'Sell drops you won\'t use. Reliquary Keys named after the bosses often sell for many divines.' },
-      { text: 'Keep score: if what you get back averages less than the key\'s price, sell keys instead.' },
-    ],
-    sell: [
-      { name: 'Azmeri Reliquary Key' },
-      { name: 'Zarokh\'s Reliquary Key: Against the Darkness' },
-      { name: 'The Arbiter\'s Reliquary Key' },
-      { name: 'The Trialmaster\'s Reliquary Key' },
-      { name: 'Xesht\'s Reliquary Key' },
-      { name: 'Ritualistic Reliquary Key' },
-    ],
-    buy: [
-      { name: 'Simulacrum' },
-      { name: 'Breachstone' },
-      { name: 'An Audience with the King' },
-      { name: 'Faded Crisis Fragment' },
-      { name: 'Weathered Crisis Fragment' },
-      { name: 'Ancient Crisis Fragment' },
-      { name: 'Kulemak\'s Invitation' },
-      { name: 'Cowardly Fate' },
-      { name: 'Deadly Fate' },
-      { name: 'Victorious Fate' },
-      { name: 'Sevira\'s First Signet' },
-      { name: 'Sevira\'s Second Signet' },
-      { name: 'Sevira\'s Third Signet' },
-    ],
-    links: [],
-    tips: ['Practice on the cheaper keys first: compare prices under "What you need".'],
-    pitfalls: ['Since 1.0 a league pinnacle boss gives 3 league tree points, down from 6. Expedition\'s is unchanged.'],
-    sources: [PATCH_NOTES, { label: 'The Currency Meta (maxroll, archived)', url: 'https://maxroll.gg/poe2/meta/currency-meta' }, NINJA],
+    id: 'ssf',
+    label: 'Solo self-found',
+    text: 'Abyss drops currency and gear you can use yourself, no trading needed.',
+    picks: [{ guide: 'abyss', variant: 'chests' }],
   },
   {
-    id: 'ritual-belts',
-    title: 'Ritual: chase Headhunter and Mageblood',
-    tier: 4,
-    mechanic: 'Ritual',
-    icon: 'Head of the King',
-    ratings: { cost: 5, difficulty: 3, output: 5 },
-    summary:
-      'The big-budget Ritual farm rerolls as many altar windows as it can afford, looking for the belts only Ritual sells. Tainted rituals carry more belts, so the whole setup leans on them.',
-    needs: ['Ritual tree finished, pinnacle nodes included', 'Divines to spend on tablets and Head of the King'],
-    cost: 'Head of the King, city maps, and four Ritual Tablets with 3 additional rerolls.',
-    output: 'Headhunter or Mageblood (rare), plus a steady stream of omens.',
-    setups: [
-      {
-        label: 'Omen-hunting',
-        lines: [
-          'Head of the King, city maps, T15/T16 corrupted with as much Pack Size as you can',
-          'Tablets 1-2: 3 additional rerolls + increased chance to be Omens',
-          'Tablet 3: 3 additional rerolls + reduced reroll cost',
-          'Tablet 4: Freedom of Faith',
-        ],
-      },
-      {
-        label: 'Balanced',
-        lines: [
-          'Head of the King, city maps, T15/T16 corrupted with as much Pack Size as you can',
-          'Tablet 1: 3 additional rerolls + reduced deferring cost',
-          'Tablet 2: 3 additional rerolls + reduced reroll cost',
-          'Tablet 3: 3 additional rerolls + increased chance to be Omens',
-          'Tablet 4: Freedom of Faith',
-        ],
-      },
+    id: 'juiced',
+    label: 'Juiced maps',
+    text: 'Stacked Grand Expeditions, Rite chains and deep Delirium, once the build is strong.',
+    picks: [
+      { guide: 'abyss', variant: 'deli-200' },
+      { guide: 'grand-expedition', variant: 'chaining' },
+      { guide: 'ritual', variant: 'rite' },
+      { guide: 'delirium-boss-rush' },
     ],
-    steps: [
-      {
-        text: 'Take "Traveller\'s Woe: Tainted" and "Spreading Darkness" on the Ritual tree.',
-        detail: 'Tainted rituals hold more belts; Spreading Darkness makes a ritual 50% likely to offer what it lists.',
-      },
-      { text: 'Run city maps with Head of the King and four tablets (see Setups).' },
-      { text: 'Reroll every window you can afford and defer anything valuable.' },
-      { text: 'Buy Headhunter or Mageblood the moment one shows up; sell omens to keep the farm funded.' },
-    ],
-    sell: [
-      { name: 'Omen of Chance' },
-      { name: 'Omen of Whittling' },
-      { name: 'Omen of Sinistral Annulment' },
-      { name: 'Omen of Dextral Annulment' },
-    ],
-    buy: [{ name: 'Head of the King' }],
-    links: [
-      { label: 'Headhunter listings', note: 'What the chase is worth today', search: { name: 'Headhunter', type: 'Heavy Belt', unique: true } },
-      { label: 'Mageblood listings', search: { name: 'Mageblood', type: 'Utility Belt', unique: true } },
-      {
-        label: 'Ritual Tablets with an extra reroll',
-        icon: 'Omen of Whittling',
-        search: { type: 'Ritual Tablet', stats: [{ id: STAT.ritualExtraReroll }] },
-      },
-      { label: 'Freedom of Faith (unique Ritual Tablet)', search: { name: 'Freedom of Faith', type: 'Ritual Tablet', unique: true } },
-    ],
-    tips: ['Watch for Sacred Flame and Rathpith Globe in the favours too.', '"Invigorated Sacrifices: Attrition" makes ritual monsters stronger for more tribute.'],
-    pitfalls: ['Belts are rare. Budget for many dry maps, and stop if omen sales stop covering the tablets.'],
-    sources: [SCORPIUS, NINJA],
+  },
+  {
+    id: 'party',
+    label: 'Party play',
+    text: 'Simulacrums and juiced Grand Expeditions scale best with friends.',
+    picks: [{ guide: 'delirium-boss-rush' }, { guide: 'grand-expedition', variant: 'chaining' }],
   },
 ];
 
@@ -1152,8 +1310,9 @@ export function guideItemNames(guides: FarmGuide[] = GUIDES): string[] {
   const names = new Set<string>();
   for (const g of guides) {
     names.add(g.icon);
-    for (const i of g.sell) names.add(i.name);
+    for (const i of g.loot) names.add(i.name);
     for (const i of g.buy ?? []) names.add(i.name);
+    for (const v of g.variants) for (const i of v.bring ?? []) names.add(i.name);
     for (const c of g.combines ?? []) {
       names.add(c.from);
       names.add(c.to);
@@ -1166,4 +1325,31 @@ export function guideItemNames(guides: FarmGuide[] = GUIDES): string[] {
   }
   for (const c of ['Divine Orb', 'Exalted Orb', 'Chaos Orb']) names.add(c);
   return [...names];
+}
+
+/**
+ * A guide's trade search by key: "link-<i>" for guide.links, or
+ * "<variant id>-tablet-<i>" for a tablet's search. The window and main use
+ * the same keys, so the renderer never sends a query of its own.
+ */
+export function guideSearch(guide: FarmGuide, key: string): TradeLinkSpec | undefined {
+  const link = /^link-(\d+)$/.exec(key);
+  if (link) return guide.links[Number(link[1])];
+  const tablet = /^(.+)-tablet-(\d+)$/.exec(key);
+  if (tablet) {
+    const t = guide.variants.find((v) => v.id === tablet[1])?.tablets?.[Number(tablet[2])];
+    if (t?.search) return { label: t.unique ?? t.type, search: t.search };
+  }
+  return undefined;
+}
+
+/** A variant with the guide's own steps and ratings filled in where it has none. */
+export function resolveVariant(guide: FarmGuide, id?: string): Variant & { ratings: Ratings; steps: GuideStep[] } {
+  const v = guide.variants.find((x) => x.id === id) ?? guide.variants[0]!;
+  return { ...v, ratings: v.ratings ?? guide.ratings, steps: v.steps ?? guide.steps };
+}
+
+/** Every video the guides link to, for main to check an id against. */
+export function guideVideoIds(guides: FarmGuide[] = GUIDES): Set<string> {
+  return new Set(guides.flatMap((g) => (g.videos ?? []).map((v) => v.id)));
 }

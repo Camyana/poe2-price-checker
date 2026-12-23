@@ -28,6 +28,10 @@ export const FD_IPC = {
   voicePacks: 'filter-designer:voice-packs',
   voiceClip: 'filter-designer:voice-clip',
   installVoice: 'filter-designer:install-voice',
+  // Your own drop sounds
+  soundFiles: 'filter-designer:sound-files',
+  soundFile: 'filter-designer:sound-file',
+  addSound: 'filter-designer:add-sound',
   // Currency tab
   market: 'filter-designer:market',
   // Simple mode: a first filter for players who have none
@@ -69,6 +73,13 @@ export interface SaveResult {
 /** Sound clips (.mp3/.wav) sitting next to the filters, where CustomAlertSound looks for them. */
 export interface TtsClipListing {
   folder: string;
+  files: string[];
+}
+
+/** Every sound file a filter can play: the .mp3 and .wav files in the filter folder and the folders in it. */
+export interface SoundFileListing {
+  folder: string;
+  /** Paths from the filter folder, with "/" ("sounds/air horn.mp3"), as a filter names them. */
   files: string[];
 }
 
@@ -201,6 +212,12 @@ export interface FilterDesignerBridge {
   /** Copies a pack into the game's filter folder (only missing or changed files; never deletes). */
   /** With scale "sample", only the pack's sample clips (and reactions) are copied. */
   installVoice(pack: string, scale?: VoiceScale): Promise<InstallVoiceResult>;
+  /** Finds the sound files in the filter folder and the folders in it. */
+  soundFiles(): Promise<SoundFileListing>;
+  /** Reads one of them, for a preview. */
+  soundFile(path: string): Promise<Uint8Array>;
+  /** Copies a sound into the filter folder's sounds folder and returns its path there. */
+  addSound(name: string, bytes: Uint8Array): Promise<string>;
   /** Currency Exchange prices (cached for a few minutes unless `refresh`). */
   market(refresh?: boolean): Promise<MarketData>;
   /** Downloads NeverSink's filter into the game's filter folder and returns it. */

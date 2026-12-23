@@ -686,6 +686,151 @@ test('sounds: one sound for a whole tier', async () => {
   expect(saved()).toMatch(/\$tier->s [^\n]*\n(?:\t[^\n]*\n)*?\tPlayAlertSound 5 /);
 });
 
+/** Fills the filter folder like a player's: a loose sound, a voice's reaction, a clip named after an item, a sound pack. */
+function addPlayerSounds(): void {
+  mkdirSync(join(filterDir, 'my pack/loud'), { recursive: true });
+  for (const f of ['gong.wav', '_Woah Jackpot.wav', 'Divine Orb.wav', 'my pack/loud/air raid.wav']) writeFileSync(join(filterDir, f), tone());
+}
+
+const pickerGroups = (page: Page) => page.locator('.sp-group > summary').allTextContents();
+
+test('sounds: a sound file from the PoE folder for a whole tier, and back', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await openSimple(join(fixtures, 'currency-tiers.filter'));
+  addPlayerSounds();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.locator('.s-rail-btn[data-page="sounds"]').click();
+  const own = page.locator('.s-sound-own[data-tier="s"]');
+  const select = page.locator('.s-sound-select[data-tier="s"]');
+  const picker = page.locator('#sound-picker');
+
+  // Every sound file already there is found, in folders too; clips named after items get a group of their own.
+  await own.click();
+  await expect(picker.locator('h2')).toHaveText('Sound for S tier');
+  await expect.poll(() => pickerGroups(page)).toEqual(['In your PoE folder2', 'my pack/loud1', 'Item names in your PoE folder1']);
+  await page.locator('#sp-search').fill('raid');
+  await expect(picker.locator('.sp-row')).toHaveText(['air raid']);
+  await picker.locator('.sp-row').click();
+  await expect(picker.locator('.sp-row.active')).toHaveAttribute('data-file', 'my pack/loud/air raid.wav');
+  await expect.poll(() => page.evaluate(() => (window as any).__designerPreview.lastPlayed)).toEqual({ id: 'my pack/loud/air raid.wav', source: 'clip' });
+  await page.locator('#sp-volume').fill('200');
+  await shot(page, 'sounds-picker-tier');
+  await page.locator('#sp-use').click();
+  await expect(picker).toHaveCount(0);
+  await expect(select.locator('option:checked')).toHaveText('air raid');
+  await expect(page.locator('#status')).toContainText('S tier plays air raid');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  // The tier's alert stays as what plays if the file is ever gone.
+  expect(saved()).toMatch(/\$tier->s [^\n]*\n(?:\t[^\n]*\n)*?\tPlayAlertSound \d+[^\n]*\n(?:\t[^\n]*\n)*?\tCustomAlertSoundOptional "my pack\/loud\/air raid.wav" 200\n/);
+
+  // A reaction clip is copied under a plain name: lines playing "_…" follow the chosen voice.
+  await own.click();
+  await picker.locator('.sp-row[data-file="_Woah Jackpot.wav"]').click();
+  await page.locator('#sp-use').click();
+  await expect(select.locator('option:checked')).toHaveText('Woah Jackpot');
+  expect(existsSync(join(filterDir, 'sounds/Woah Jackpot.wav'))).toBe(true);
+
+  // Back to what the filter played by itself.
+  await own.click();
+  await picker.locator('.sp-chip[data-sound="default"]').click();
+  await page.locator('#sp-use').click();
+  await expect(select.locator('option:checked')).toHaveText(/^Sound \d+$|^Mixed$/);
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  expect(saved()).not.toMatch(/@sound|CustomAlertSoundOptional/);
+});
+
+test('sounds: an item and a unique with their own sound, added from a file', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await openSimple(join(fixtures, 'currency-tiers.filter'));
+  const before = saved();
+  const files = mkdtempSync(join(tmpdir(), 'poe2pc-sounds-'));
+  writeFileSync(join(files, 'air horn.wav'), tone(200, 660));
+  writeFileSync(join(files, 'fake.mp3'), 'not a sound');
+  const picker = page.locator('#sound-picker');
+
+  // Items page: a sound for one item, whatever tier it is in.
+  await page.locator('.s-rail-btn[data-page="items"]').click();
+  await page.locator('#s-search').fill('divine orb');
+  await page.locator('.s-result[data-item="Divine Orb"]').click();
+  await expect(page.locator('#item-sound')).toContainText('As its tier');
+  await page.locator('#item-sound-choose').click();
+  await expect(picker.locator('h2')).toHaveText('Sound for Divine Orb');
+  await expect(picker.locator('.sp-empty')).toBeVisible();
+  await page.locator('#sp-files').setInputFiles([join(files, 'fake.mp3'), join(files, 'air horn.wav')]);
+  await expect(page.locator('#sp-error')).toHaveText('fake.mp3: that isn\'t a sound this app can play.');
+  await expect(picker.locator('.sp-row.active')).toHaveAttribute('data-file', 'sounds/air horn.wav');
+  await page.locator('#sp-use').click();
+  await expect(page.locator('#item-sound .item-sound-name')).toHaveText('air horn');
+  expect(readdirSync(join(filterDir, 'sounds'))).toEqual(['air horn.wav']);
+  await shot(page, 'sounds-item');
+
+  // It follows the item to another tier, and a hidden item says why it is quiet.
+  await page.locator('#s-looks .s-look[data-look="b"]').click();
+  await expect(page.locator('#item-sound .item-sound-name')).toHaveText('air horn');
+  await page.locator('#s-looks .s-look[data-look="hide"]').click();
+  await expect(page.locator('#item-sound .sound-warn')).toHaveText('The filter hides it, so its sound won\'t play.');
+  await page.locator('#s-override-reset').click();
+  await expect(page.locator('#item-sound .sound-warn')).toHaveCount(0);
+
+  // Sounds page: a game sound for a unique, found by its name and set for its base.
+  await page.locator('.s-rail-btn[data-page="sounds"]').click();
+  await expect(page.locator('#item-sound-rows .item-sound-row')).toHaveCount(1);
+  await page.locator('#item-sound-search').fill('redbeak');
+  await page.locator('#item-sound-results .s-result[data-item="Shortsword"]').click();
+  await expect(picker.locator('h2')).toHaveText('Sound for every unique Shortsword');
+  await picker.locator('.sp-chip[data-sound="6"]').click();
+  await page.locator('#sp-use').click();
+  await expect(page.locator('#item-sound-rows .item-sound-row')).toHaveCount(2);
+  await shot(page, 'sounds-page');
+
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  const text = saved();
+  expect(text).toContain('# @sound "Divine Orb" "sounds/air horn.wav" 300');
+  expect(text).toContain('# @sound unique "Shortsword" alert 6 300');
+  expect(text).toMatch(/# \[SOUND\] Divine Orb [^\n]*\n(?:\t[^\n]*\n)*?\tBaseType == "Divine Orb"\n(?:\t[^\n]*\n)*?\tCustomAlertSoundOptional "sounds\/air horn.wav" 300\n/);
+  expect(text).toMatch(/# \[SOUND\] Unique Shortsword [^\n]*\n(?:\t[^\n]*\n)*?\tPlayAlertSound 6 300\n/);
+
+  // The written rules come off when the filter is opened again; the picks stay, and clear without a trace.
+  await page.reload();
+  await expect(page.locator('#item-sound-rows .item-sound-row')).toHaveCount(2);
+  await expect(page.locator('#save')).toHaveText('Saved');
+  for (let i = 0; i < 2; i++) await page.locator('.item-sound-row [title="Back to its tier\'s sound"]').first().click();
+  await expect(page.locator('.item-sound-row')).toHaveCount(0);
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  expect(saved()).toBe(before);
+});
+
+test('advanced: own sound files in the tier panel, a rule and an item', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await openSimple(join(fixtures, 'currency-tiers.filter'));
+  addPlayerSounds();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.locator('#mode-toggle').click();
+  const tier = page.locator('#tier-overrides');
+  const picker = page.locator('#sound-picker');
+  await tier.locator('.sound-choose').click();
+  await picker.locator('.sp-row[data-file="gong.wav"]').dblclick();
+  await expect(tier.locator('.sound-file')).toHaveText('gong');
+
+  // One rule of that tier back to a game sound: the file would play over it.
+  await page.locator('.tier').first().click();
+  await expect(page.locator('#rule-sound-file .sound-file')).toHaveText('gong');
+  await page.locator('#sound-id').selectOption('4');
+  await expect(page.locator('#rule-sound-file .sound-file')).toHaveText('None');
+
+  await page.locator('#search').fill('exalted orb');
+  await page.locator('.result', { hasText: 'Exalted Orb' }).first().click();
+  await page.locator('#item-sound-choose').click();
+  await picker.locator('.sp-chip[data-sound="none"]').click();
+  await page.locator('#sp-use').click();
+  await expect(page.locator('#item-sound .item-sound-name')).toHaveText('Silent');
+  await shot(page, 'sounds-advanced');
+});
+
 test('setup: a Voice step switches spoken names on and picks the voice for every filter', async () => {
   test.skip(!!realFilter, 'Assertions target the bundled fixture.');
   const page = await launch(join(fixtures, 'currency-tiers.filter'), makeVoices());

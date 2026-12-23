@@ -2,6 +2,22 @@ export { DropMatcher, findDrops, normName, SAME_DROP_MS, SHADOW_MS, type Drop } 
 export { MapRunTracker, type MapClip, type MapDrop, type MapRunRecord, type RunChange } from './map-runs';
 export { RitualReader, type RitualBuy } from './ritual';
 export {
+  DROP_SEEN_MS,
+  montageDrop,
+  montageJoinArgs,
+  montageLength,
+  montageMegabytes,
+  montageRun,
+  MONTAGE_SECONDS,
+  MONTAGE_SIZES,
+  montageSnaps,
+  snapArgs,
+  snapTitle,
+  type MontageOptions,
+  type MontageSnap,
+  type SnapEncode,
+} from './montage';
+export {
   buildWatchList,
   cleanWatchSettings,
   dayStart,

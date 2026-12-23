@@ -15,6 +15,8 @@ export interface AtlasNode {
   /** Game art path without extension, e.g. "Art/2DArt/SkillIcons/passives/AtlasTrees/ExpeditionNotable5". */
   icon?: string;
   stats: string[];
+  /** Costs no point (the unique map nodes on the main Atlas). */
+  free?: boolean;
 }
 
 /** [from, to] or [from, to, arc]: arc is a curve's radius, its sign the SVG sweep (positive = clockwise). */
@@ -58,12 +60,24 @@ export function findAtlasNode(tree: AtlasTree, name: string): number | undefined
 export interface AtlasRoute {
   /** Every node to allocate, root included. */
   allocated: Set<number>;
-  /** Points spent: the allocated nodes less the free root. */
+  /** Points spent: the allocated nodes less the root and free nodes. */
   points: number;
   /** Picks the tree couldn't reach (not on it). */
   missing: string[];
   /** The picks in order, with their node ids. */
   picks: { name: string; id: number }[];
+  /** For each pick, the nodes it allocated (itself and the path to it), in order. */
+  steps: number[][];
+}
+
+/** Points the nodes cost: the root and free nodes cost nothing. */
+export function atlasPoints(tree: AtlasTree, ids: Iterable<number>): number {
+  let points = 0;
+  for (const id of ids) {
+    const n = tree.nodes[id];
+    if (n && n.kind !== 'root' && !n.free) points++;
+  }
+  return points;
 }
 
 /**
@@ -79,14 +93,18 @@ export function routeAtlas(tree: AtlasTree, picks: string[]): AtlasRoute {
   const allocated = new Set<number>([tree.root]);
   const missing: string[] = [];
   const found: AtlasRoute['picks'] = [];
+  const steps: number[][] = [];
   for (const name of picks) {
     const id = findAtlasNode(tree, name);
     if (id === undefined) {
       missing.push(name);
       continue;
     }
-    found.push({ name, id });
-    if (allocated.has(id)) continue;
+    if (allocated.has(id)) {
+      found.push({ name, id });
+      steps.push([]);
+      continue;
+    }
     // Breadth-first from the target until we touch the allocated set.
     const from = new Map<number, number>([[id, id]]);
     const queue = [id];
@@ -107,10 +125,14 @@ export function routeAtlas(tree: AtlasTree, picks: string[]): AtlasRoute {
       missing.push(name);
       continue;
     }
+    const added: number[] = [];
     for (let at = from.get(joined)!; ; at = from.get(at)!) {
       allocated.add(at);
+      added.push(at);
       if (at === id) break;
     }
+    found.push({ name, id });
+    steps.push(added);
   }
-  return { allocated, points: allocated.size - 1, missing, picks: found };
+  return { allocated, points: atlasPoints(tree, allocated), missing, picks: found, steps };
 }

@@ -45,7 +45,7 @@ export interface OverlayFont {
 /** Limits for the sliders, and for hand-edited config.json values. */
 export const TEXT_SCALE = { min: 0.8, max: 1.4, step: 0.05 } as const;
 export const OPACITY = { min: 0.6, max: 1, step: 0.01 } as const;
-/** The price check overlay's zoom (config overlay.scale); 1 is DEFAULT_CONFIG's. */
+/** The zoom of the price check (config overlay.scale) and of the crafting simulator (crafting.scale); 1 is DEFAULT_CONFIG's. */
 export const OVERLAY_SCALE = { min: 0.6, max: 1.5, step: 0.05, default: 1 } as const;
 
 /**
@@ -322,7 +322,7 @@ export function normalizeAppearance(input: Partial<AppearanceSettings> | undefin
   };
 }
 
-/** overlay.scale for the Appearance window's slider: inside its limits, on its step. */
+/** overlay.scale or crafting.scale, for their sliders: inside the limits, on a step. */
 export function normalizeOverlayScale(value: unknown): number {
   return Number(snap(clamp(value, OVERLAY_SCALE.min, OVERLAY_SCALE.max, OVERLAY_SCALE.default), OVERLAY_SCALE.step).toFixed(2));
 }
@@ -353,10 +353,10 @@ export function appearanceCss(input: Partial<AppearanceSettings> | undefined): s
 
 /**
  * The overlay pages (dist/renderer/...): the price check, mod tiers, screen
- * check and campaign guide. The ordinary windows (designer, guides, sales,
+ * check, biome panel, crafting simulator and campaign guide. The ordinary windows (designer, guides, sales,
  * Appearance) have their own look and are left alone.
  */
-const OVERLAY_PAGE = /\/renderer\/(?:(?:tiers|reveal|guide)\/)?index\.html(?:[?#].*)?$/;
+const OVERLAY_PAGE = /\/renderer\/(?:(?:tiers|reveal|biomes|crafting|guide)\/)?index\.html(?:[?#].*)?$/;
 
 export function isOverlayPage(url: string): boolean {
   return url.startsWith('file:') && OVERLAY_PAGE.test(url.replace(/\\/g, '/'));

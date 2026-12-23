@@ -8,9 +8,12 @@ import { MONEY_IPC, type MoneyGuidesBridge } from '../shared/money-guides-ipc';
 
 const bridge: MoneyGuidesBridge = {
   load: (refresh) => ipcRenderer.invoke(MONEY_IPC.load, refresh === true),
-  openLink: (guideId, index) => ipcRenderer.invoke(MONEY_IPC.openLink, guideId, index),
-  openItem: (name) => ipcRenderer.invoke(MONEY_IPC.openItem, name),
+  openSearch: (guideId, key, where) => ipcRenderer.invoke(MONEY_IPC.openSearch, guideId, key, where),
+  openItem: (name, where) => ipcRenderer.invoke(MONEY_IPC.openItem, name, where),
+  openChart: (name) => ipcRenderer.invoke(MONEY_IPC.openChart, name),
   openSource: (url) => ipcRenderer.invoke(MONEY_IPC.openSource, url),
+  openVideo: (id) => ipcRenderer.invoke(MONEY_IPC.openVideo, id),
+  copy: (text) => ipcRenderer.invoke(MONEY_IPC.copy, text),
   openFilterDesigner: () => ipcRenderer.invoke(MONEY_IPC.openFilterDesigner),
 };
 

@@ -29,8 +29,17 @@ export function acceleratorModifiers(accelerator: string): Set<ModifierKey> {
  * apps, so a hotkey set to it needs extra care (see main/index.ts).
  */
 export function isFindKey(accelerator: string): boolean {
+  return isPlainCtrl(accelerator, 'f');
+}
+
+/** Plain Ctrl+T, which opens a new tab in every browser: lent out only while the game is in front. */
+export function isNewTabKey(accelerator: string): boolean {
+  return isPlainCtrl(accelerator, 't');
+}
+
+function isPlainCtrl(accelerator: string, letter: string): boolean {
   const [modifier = '', key, ...rest] = accelerator.split('+').map((part) => part.trim().toLowerCase());
-  return rest.length === 0 && key === 'f' && MODIFIER_NAMES[modifier] === 'Ctrl';
+  return rest.length === 0 && key === letter && MODIFIER_NAMES[modifier] === 'Ctrl';
 }
 
 /**

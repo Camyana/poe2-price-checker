@@ -220,10 +220,12 @@ up (currency exchange, loot filter designer, money making guides, My
 sales and Map history), and **Settings**: **Keybinds**, **Overlay appearance** and
 **General** (see [Settings](#settings)). The price check, screen check and
 campaign guide work over the game with their keys, all listed on the
-Keybinds page. Hover a tile for what it does. The list is text only, and
-while a page is open it shrinks to each tile's initials (CE for the currency
-exchange, LFD for the loot filter designer and so on); **Dashboard** (D) at
-the top goes back to your session. The apps' hotkeys and tray items open them
+Keybinds page. Hover a tile for what it does. The list is text only.
+**Collapse** at its foot shrinks it to each tile's initials (CE for the
+currency exchange, LFD for the loot filter designer and so on) and
+**Expand** brings the names back; it stays the way you leave it, also after
+a restart, and opening a page never changes it. **Dashboard** (D) at the
+top goes back to your session. The apps' hotkeys and tray items open them
 there too, and each keeps its place when you switch between them. Maps show
 their waystone, and the character card shows your class or ascendancy's
 painting from the passive tree. The app ships none of this art: waystone
@@ -301,7 +303,8 @@ Currency tab, where Hide's price is E's minimum. Each tier shows how its
 currency drops: the label, beam, map icon and sound, named after the most
 traded currency at that price, "as B" when the filter has that tier
 switched off, and struck out when the strictness hides it) and **Sounds**
-(one alert sound per tier, spoken names on or off). **Advanced** at the top
+(a sound per tier, a sound for a single item, spoken names on or off; "Your own
+sounds" below). **Advanced** at the top
 right opens the full editor below on the same filter, and **Simple** goes
 back; the app remembers which you used last. The pencil by the filter's name
 (Home, and the wizard's last step) renames the file, which is the name the
@@ -420,6 +423,33 @@ at it too. The preview volume only changes what you hear in the app.
 **TTS** checkbox. It is the same setting as the S, A, B… chips on the Voice
 page: a tier with it unticked keeps its alert sound.
 
+**Your own sounds.** Any drop can play a sound file instead of one of the
+game's 16 alerts. **Own sound** on a tier's row on the Sounds page sets it for
+the whole tier; **Item sounds** below the tiers takes one item or unique, and
+so does the Sound line on the Items page. Advanced has the same in the Whole
+tier panel, on a rule ("Your own sound") and on an item. The picker lists every
+`.mp3` and `.wav` already in the filter folder and up to four folders down
+(loose files, other folders, clips named after items, voices), plays one when
+it is clicked, and has a search, the game's alerts, Silent and the volume in
+game. **Add sound files…**, or dropping files on it, copies them into `sounds\`
+in the filter folder and never replaces one that is there.
+
+- A tier's file is a `CustomAlertSoundOptional` line over each rule's own alert,
+  which the game plays if the file goes missing. A rule that already played a
+  file keeps it in a `# @sound was` comment, so **Filter's own** brings back what
+  was there. Rules the loot level hides or switches off get the sound too, for
+  when they show. Items that say their name still do, unless the picker's
+  "Play it for the items here that say their name too" is ticked.
+- An item's sound is a `# @sound` comment above the first rule. Each save writes
+  a `[SOUND]` rule above every rule that shows the item: that rule, narrowed to
+  the item, with its sound. So the item keeps its tier's look, the sound follows
+  it to another tier, and a hidden item stays hidden and silent. It plays
+  instead of the spoken name.
+- A unique's sound is its base's: a filter can't tell uniques on one base apart.
+
+Code: `rule-sounds.ts`, `item-sounds.ts` and `sound-files.ts` in
+`src/core/filter/`, and `src/renderer/filter-designer/sound-view.ts`.
+
 **Preview volume.** One slider sets how loud the designer's previews play
 (alert sounds, spoken names, voice packs), including one already playing: in
 the top bar in both modes, and on the Voice and Sounds pages and the wizard's
@@ -498,35 +528,60 @@ each level can be shown, hidden or styled by itself.
 
 ### Money making guides
 
-Press **Ctrl+O** or pick **Money making guides** from the tray menu (`npm run
-guides` starts the app with it open). While a price check is on screen, Ctrl+O
-opens that check's trade search as before; press it with no check showing to
-get the guides. It holds 14 farming strategies for PoE2 1.0, sorted into four
-tiers (Starter, Budget mapper, Invested, Endgame chase) and rated 1 to 5 for
-cost, difficulty and output. Each guide has step-by-step instructions, setups
-by budget, the league tree nodes to take, what to sell, tips, pitfalls, what
-changed in 1.0 and its sources.
+Press **Ctrl+O**, pick **Money making guides** on the dashboard or from the
+tray menu (`npm run guides` starts the app with it open). While a price check
+is on screen, Ctrl+O opens that check's trade search as before; press it with
+no check showing to get the guides.
 
-Every item shows its art and today's Currency Exchange price (poe.ninja, with
-the 7-day change). Click an item to open its bulk exchange offers on the trade
-site; the **Trade searches** buttons open item searches (tablets with the right
-mods, the unique tablets, Headhunter and Mageblood). Searches post through the
-price checker's trade client, so they share its rate limiter, and open the
-results in your browser. **Combine for profit** compares 300 splinters with
-the Simulacrum or Breachstone they make.
+It opens on a **farming tier list** for PoE2 1.0: the farms ranked S to C
+(Grand Expedition, Abyss omens, boss rush, Ritual, Breach, Delirium, both
+Trials, Atziri's Temple), each row with its four rating bars (profit,
+investment, difficulty, management) and the priciest thing it drops at
+today's price. **Best for you** chips (small budget, new to endgame, SSF,
+juiced maps, party) light up the farms that suit you and open the right
+version. Below: market tricks that aren't farms, and today's drop prices.
 
-The guides live in `src/core/farming/guides.ts` (checked 14 Dec 2026, three
-days into 1.0). Where no 1.0 guide existed yet, setups and Atlas tree picks
-come from 0.5.5 guides and say so. `test/farming.test.ts` checks every item,
-base type and stat id against trade data saved that day
-(`test/fixtures/farming-names.json`), and every Atlas pick against the trees.
+Each farm's page keeps the text short and puts the tools first:
 
-Each guide with Atlas picks draws its tree: the real 1.0 main Atlas or
-mechanic tree, the picks numbered in order and the cheapest route between
-them lit, with each node's text on hover. The trees come from the game files
-via the RePoE export (`node scripts/build-atlas-data.mjs` rebuilds
-`src/core/farming/atlas-tree.json` after a patch); node art loads from
-poe2db's CDN.
+- **Versions** as tabs (Abyss: maxroll's 200% Delirium cities, without
+  Delirium, or budget Abyssal chests; Grand Expedition: chest runs, Fubgun's
+  juiced chaining, or logbook farming), each with its own set-up and trees.
+- **Set-up**: the waystone to roll, with stash search strings to copy
+  (monster rarity 55%+), biomes; the tablets drawn like the items, must-have
+  mods in green and nice-to-have in blue, each with **Find on trade** and a
+  **Stash search** button that opens searches to copy (the tablet with every
+  must-have, and with them plus any nice-to-have), pasted in the stash or map
+  device search; what to
+  bring; and the Atlas master's panel laid out as in game (four rows of
+  three), the four passives to take lit, and how to meet the master. Hover a passive for its game text and why the farm takes it.
+- **Atlas trees**: the real 1.0 trees as a levelling path. Step through the
+  picks with the slider (or click one in the list) to see the tree and the
+  points spent at that step; wheel to zoom, drag to pan, search a node by
+  name or text, or show only the key picks. Hover a node for its text. A
+  number on a node is the option to take there, numbered as the game numbers
+  them (Balance of Power **3** is Ulaman). Hover a choice node to see its
+  options with their text, numbered and laid out as in game, the one to take
+  lit.
+- **How to run it**, a few numbered steps, with buttons to the loot filter
+  designer or a linked farm.
+- **Loot**: the chase drop first, then what else sells, at today's Currency
+  Exchange price with the 7-day change; click one for its offers, or the
+  chart button for its history on the Currency exchange page. Trade searches
+  for the farm's uniques and bases, and what to combine before selling.
+- **Videos** from 1.0, opened on YouTube, and short **Tips** / **Watch out**.
+
+**Searches open in** (top bar) picks where trade searches go: your browser,
+or the app's own Trade market page. Searches post through the price checker's
+trade client, so they share its rate limiter.
+
+The guides live in `src/core/farming/guides.ts` (checked 22 Dec 2026, from
+ConquestCapped's 1.0 tier list and farm guides and maxroll's 1.0 strategies,
+each page citing its sources). `test/farming.test.ts` checks every item, base
+type and stat id against saved trade data, and every Atlas pick against the
+1.0 trees. The trees come from the game files via the RePoE export (`node
+scripts/build-atlas-data.mjs` rebuilds `src/core/farming/atlas-tree.json`
+after a patch); node, tablet and waystone art loads from poe2db's CDN, video
+thumbnails from YouTube.
 
 ### Trade market (work in progress)
 
@@ -697,7 +752,22 @@ Highlights, play it or show it in File Explorer to share. An Original clip
 starts at the keyframe before the start you picked, up to 2 seconds early.
 Clips are only made when you ask, from the footage already recorded, and never
 deleted by the app. A drop in the map you are still running can be clipped
-too (Make clip then cuts the usual 30 seconds at once). **Turn off** stops the reading and
+too (Make clip then cuts the usual 30 seconds at once).
+
+**Montage** on the page makes one video of the drops: a short snap of each,
+from just before it lands to just after, one after another. Pick the maps
+(**This map**, **Today**, **Last 7 days**, **Starred**, or tick them one by
+one), which drops (**All noted**, **1 div or more**, **5 div or more**), how
+long each snap is (1 to 3 seconds; drops close together share one), the size
+(**Full size**, **1080p**, **720p 30 fps**) and whether each drop's name and
+worth are written on it. The line under it says how many drops, how long and
+how big it will be; **Make montage** cuts them one at a time at idle priority,
+so a game being played keeps its frames (about 4 seconds a drop at 1080p),
+and **Stop** stops it. It is saved in the Clips folder, with **Open** and
+**Show in folder** on the line that says so. The panel keeps your last
+choices.
+
+**Turn off** stops the reading and
 recording and keeps the history. **Recording** on the page changes the
 recording settings (quality, frame rate, sound, how long videos are kept,
 clip length) without going through the setup again; they apply from the
@@ -812,10 +882,24 @@ hotkey, Esc, or after a minute.
   each line is matched to the closest of the 20 known rumours; when even
   that can't tell (only "fall..." was read), the tag lists the rumours it
   could be. A rumour a later patch adds shows "Not recognised".
+- **A map on the Atlas:** hover it so its tooltip shows ("Biome: Ocean"),
+  then press Ctrl+Q. A panel beside it lists the biomes the map counts as and
+  what your Atlas passives do there: the biome's Adept and Mastery, a city's
+  passives, and the bonuses of a second biome when you have Cultivate the Sea
+  (oceans and islands) or a History passive (cities). Passives that would
+  help but that you haven't marked are named under "Not taken". The game
+  doesn't tell other programs which passives you have, so the first time the
+  panel asks: click the ones you have, and for a choice passive the option
+  number your tree shows. The picker stays open until you press **Done**, so
+  you can open your Atlas tree in the game and drag the panel aside by its
+  title bar. Your picks are saved; **Edit my passives** changes them later.
+  The panel closes when the pointer leaves it and the map; Ctrl+Q over
+  another map shows that one.
 
-The whole screen is read first to look for Island Rumours or a reward list;
-if there's neither, the middle of the screen is read again for reveal
-options. When nothing is found, a short message says so.
+The whole screen is read first to look for Island Rumours, a map's tooltip or
+a reward list; if there's none, the middle of the screen is read again for
+reveal options, then the area around the pointer for a map. When nothing is
+found, a short message says so.
 
 Only the list itself is priced: the rows that line up on one edge and follow
 each other down the screen. The same item name somewhere else (a tooltip,
@@ -848,6 +932,63 @@ are community-tested numbers from Early Access and may change in 1.0.
 > blocking them by default. `package.json` already allows the ones this
 > project needs (`allowScripts`); if Electron still fails to start, run
 > `npm rebuild electron uiohook-napi`.
+
+### Crafting simulator
+
+Hover a Normal, Magic or Rare item in game and press **Ctrl+T**. An overlay
+opens beside your inventory with a copy of the item, and clicking a currency
+uses it on that copy; nothing happens to the real one. It is three see-through
+panels: the currencies, the item with what it can roll, and the history.
+
+- **Currencies:** every basic orb with its Greater and Perfect kinds in rows, the
+  essences and alloys that work on the item, abyssal bones with the Well of
+  Souls' three choices, Forgemarks and Bloodvials, and the omens that change
+  them. One that can't be used is dimmed; point at it to see why.
+- **What can roll:** point at a currency and the list below shows the chance
+  of every modifier it could add to the item as it is now. Click a stat for
+  its tiers, with item level, weight and chance. Below them, on the same side,
+  is what only the Well of Souls, essences and alloys, or Bloodvials give (the
+  coloured buttons go there). **Corruption** has the Vaal Orb's enchantments.
+- **Setting it by hand:** the **+** beside a modifier or a tier puts it on the
+  item, for free. Click a modifier on the item to change its value, tier or
+  whether it's fractured, or to replace it with the next one you pick; the ✕
+  takes it off. Click the item level to change that and the rarity.
+- **History:** every step with its cost, what it removed and what it added.
+  Click a step to go back to it (or forth again, until you use something
+  else). The arrow at its top folds it away.
+- **Undo** and **Redo** move one step, **My item** starts over from the
+  hovered item and **Blank** from its base with nothing on it. The line under
+  the currencies adds up what you used, at poe.ninja's prices.
+
+Special modifiers have a look of their own: runes for a desecrated one that
+isn't revealed yet and green once it is, light blue for crafted, tan for
+fractured, red for Bloodforged.
+
+The slider in its title bar sets its size, 60% to 150%, apart from the price
+check's; click the percentage for 100%.
+
+Closing it (Esc, or Ctrl+T again) keeps the craft: press Ctrl+T over the same
+item, or over nothing, to carry on.
+
+Two things to know about the numbers. The game's files say which modifiers an
+item can roll but not how often, so the **weights are the community's
+estimates** (poe2db). Some are missing, and jewels, swords, axes, daggers,
+claws, flails, traps, flasks and charms have none at all: those get a
+stand-in from similar modifiers, marked `~`. The simulator also has to guess
+the odds of a Vaal Orb and how often desecrated modifiers turn up at the Well
+of Souls, which nobody has published. Quality, catalysts, sockets and runes
+aren't simulated.
+
+Ctrl+T is only taken while the game or this app is in front, so a browser
+keeps its new tab key. The game sees it too: with a skill in the T slot of
+the second skill bar, pick another key on the Keybinds page.
+
+The modifier pools are `src/core/crafting/craft-data.json`, built from
+[CraftedExile](https://github.com/XtremeBOSSNL/crafted-exile)'s data (MIT, see
+`src/core/crafting/CRAFTED-EXILE-LICENSE.txt`; item data (c) Grinding Gear
+Games). After a game patch, run `npm run craft-data` to rebuild it. The
+currencies' pictures are the game's own, loaded from poe2db, the trade site or
+poe.ninja; the app ships none of them.
 
 ### Build an installer
 
@@ -952,16 +1093,20 @@ General > **Open**) opens it; save it, then choose **Reload settings file**
 | `overlay.position` | `inventory` | `inventory` docks the overlay to the left of the in-game inventory at full height; `cursor` floats it beside the mouse. |
 | `overlay.width` / `height` | `500` / `760` | Size before scaling (height only used in `cursor` mode). The Min and Max column beside a trade search's tooltip is added to this width. |
 | `overlay.scale` | `1` | Zoom for the whole overlay. Settings still on the old default, `0.85`, move to `1` (Dec 15 2026); pick another value, such as `0.9`, to keep it smaller. |
+| `crafting.scale` | `1` | Zoom for the crafting simulator, `0.6` to `1.5`. Its title bar has a slider for it. |
 | `overlay.inventoryWidthRatio` | `0.6163` | Inventory panel width ÷ screen height. Nudge it if the overlay overlaps the panel or leaves a gap. |
 | `appearance.theme` | `tooltip` | Colour theme for every overlay: `tooltip`, `obsidian`, `midnight`, `ember`, `verdant`, `amethyst` or `contrast`. Set it in **Overlay appearance...**. |
 | `appearance.font` | `game` | Item text font: `game` (Fontin SmallCaps if installed, else Marcellus SC), `classic` (Constantia) or `clean` (Segoe UI). |
 | `appearance.textScale` | `1` | Text size for every overlay, `0.8` to `1.4`. The price check keeps its width (use `overlay.scale` to zoom all of it). |
 | `appearance.opacity` | `0.97` | How solid the overlay panels are, `0.6` to `1`. Screen check tags stay solid. |
+| `atlas.passives` | `[]` | The Atlas passives you have that depend on a map's biome, as `"Water Adept"` or `"Water Mastery: Gold"`. Set by the picker on the biome panel (Ctrl+Q over a map). |
+| `atlas.setUp` | `false` | The picker has been through once; until then the biome panel opens on it. |
 | `hotkeys.guideToggle` | `CommandOrControl+Shift+G` | Shows or hides the campaign guide. |
 | `hotkeys.guideNext` / `guidePrev` | `CommandOrControl+Shift+Right` / `Left` | Steps the guide by hand. |
 | `hotkeys.tierCheck` | `F6` | Mod tier checker (copies with Ctrl+Alt+C). Avoid letter keys: the game reads them as movement or skills even with Ctrl/Alt held. Empty string turns it off. |
 | `hotkeys.revealCheck` | `F7` | Tier badges on the Well of Souls reveal screen (screen OCR). Empty string turns it off. |
-| `hotkeys.screenCheck` | `CommandOrControl+Q` | Screen check: reveal tiers, reward list prices or Island Rumours, whichever is on screen. |
+| `hotkeys.craftSim` | `CommandOrControl+T` | Crafting simulator on the hovered item (copies with Ctrl+Alt+C). Plain Ctrl+T is only taken while the game or this app is in front. Empty string turns it off. |
+| `hotkeys.screenCheck` | `CommandOrControl+Q` | Screen check: reveal tiers, reward list prices, Island Rumours or a hovered map's biomes, whichever is on screen. |
 | `hotkeys.moneyGuides` | `CommandOrControl+O` | Opens the money making guides (press again to minimise). While a price check is on screen, Ctrl+O still opens its trade search. Empty string turns it off. |
 | `hotkeys.currencyExchange` | `F9` | Opens the currency exchange lookup (press again to minimise). Empty string turns it off. |
 | `hotkeys.dashboard` | `F10` | Opens the dashboard (press again to minimise). Clicking the tray icon opens it too. Empty string turns the key off. |
@@ -986,6 +1131,7 @@ General > **Open**) opens it; save it, then choose **Reload settings file**
 | `maps.keepDays` / `keepGb` | `14` / `50` | Map videos older than this, or past this much space, are deleted (oldest first). `0` keeps them. Clips are never deleted. |
 | `maps.clipLeadSeconds` / `clipSeconds` | `20` / `30` | A clip picked on the timeline starts this long before the moment and lasts this long, until you drag its ends. |
 | `maps.clipQuality` | `original` | How a clip is saved: `original` (as recorded), `1080p60` (1080p, its own frame rate) or `720p30` (720p at 30 fps, small to share). The clip picker sets it to the last one picked. |
+| `maps.montageSeconds` / `montageQuality` / `montageCaptions` | `2` / `1080p60` / `true` | A montage of drops: seconds of each drop's snap (`1`, `1.5`, `2` or `3`), its size (`original`: the largest of the maps', `1080p60` or `720p30`), and each drop's name and worth written on it. The Montage panel sets them to the last ones used. |
 ## How it works
 
 ```

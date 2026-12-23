@@ -4,19 +4,20 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://web.poecdn.com https://www.pathofexile.com https://assets.poe.ninja https://cdn.poe2db.tw"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://web.poecdn.com https://www.pathofexile.com https://assets.poe.ninja https://cdn.poe2db.tw https://i.ytimg.com"
     />
     <title>Money Making Guides</title>
     <link rel="stylesheet" href="guides.css" />
   </head>
   <body>
     <header class="topbar">
-      <button id="home" class="brand" title="Overview">
+      <button id="home" class="brand" title="Farming tier list">
         <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-name">Money Making Guides</span>
       </button>
       <div id="market" class="market"></div>
-      <input id="search" type="search" placeholder="Search guides or items (Ctrl+F)" autocomplete="off" spellcheck="false" />
+      <div id="open-in" class="open-in"></div>
+      <input id="search" type="search" placeholder="Search farms or items (Ctrl+F)" autocomplete="off" spellcheck="false" />
       <button id="refresh" class="btn ghost" title="Fetch prices again">Refresh prices</button>
     </header>
 

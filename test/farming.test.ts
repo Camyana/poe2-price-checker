@@ -1,18 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import {
   ATLAS,
+  ATLAS_CHOICES,
+  ATLAS_MASTERS,
+  TABLET_MOD_LINES,
+  TABLET_MODS,
+  tabletSearches,
+  MASTER_POINTS,
+  masterPassive,
+  masterPassiveArt,
+  atlasChoice,
+  atlasChoiceNode,
   atlasIconUrl,
+  atlasPoints,
   findAtlasNode,
   routeAtlas,
   type AtlasTree,
   exchangeQuery,
   gemQuery,
   GUIDES,
+  guideArt,
   guideItemNames,
+  guideSearch,
+  guideVideoIds,
   inlineTradeUrl,
   priceGuideItems,
+  RANKS,
+  resolveVariant,
   searchQuery,
-  TIERS,
+  SITUATIONS,
+  type SearchSpec,
 } from '../src/core/farming';
 import type { MarketCatalog } from '../src/core/pricing/currency-market';
 import { StaticIndex } from '../src/core/trade/static-index';
@@ -21,23 +38,51 @@ import { fixtureJson } from './helpers';
 
 const names = fixtureJson<{ exchange: string[]; types: string[] }>('farming-names.json');
 const stats = new Set(fixtureJson<{ result: TradeStatGroup[] }>('live-stats.json').result.flatMap((g) => g.entries.map((e) => e.id)));
+/**
+ * Uniques and bases the trade fixture's type list doesn't carry (it holds
+ * map items and currency), checked by name in RePoE's game data, 22 Dec 2026.
+ */
+const GAME_DATA = new Set(['The Adorned', 'Mahuxotl\'s Machination', 'Diamond', 'Omen Crest Shield', 'Time-Lost Diamond']);
+
+/** Every trade search a guide's buttons run, with the key the window sends for it. */
+function searches(): { guide: string; key: string; search: SearchSpec }[] {
+  const out: { guide: string; key: string; search: SearchSpec }[] = [];
+  for (const g of GUIDES) {
+    g.links.forEach((l, i) => l.search && out.push({ guide: g.id, key: `link-${i}`, search: l.search }));
+    for (const v of g.variants) v.tablets?.forEach((t, i) => t.search && out.push({ guide: g.id, key: `${v.id}-tablet-${i}`, search: t.search }));
+  }
+  return out;
+}
 
 describe('money making guides', () => {
-  it('has unique ids and a guide in every tier', () => {
+  it('has unique ids, every rank in use and ranks in tier list order', () => {
     expect(new Set(GUIDES.map((g) => g.id)).size).toBe(GUIDES.length);
-    for (const tier of TIERS) expect(GUIDES.some((g) => g.tier === tier.id)).toBe(true);
+    expect(RANKS.map((r) => r.id)).toEqual(['S', 'A', 'B', 'C', 'extra']);
+    for (const rank of RANKS) expect(GUIDES.some((g) => g.rank === rank.id), rank.id).toBe(true);
   });
 
-  it('rates every guide 1 to 5 and fills the sections the window shows', () => {
+  it('rates every guide and variant 1 to 5 and fills the sections the window shows', () => {
     for (const g of GUIDES) {
-      for (const score of Object.values(g.ratings)) expect(score >= 1 && score <= 5, `${g.id} rating`).toBe(true);
-      expect(g.steps.length, `${g.id} steps`).toBeGreaterThanOrEqual(3);
-      expect(g.sell.length, `${g.id} sell`).toBeGreaterThan(0);
+      expect(g.variants.length, `${g.id} variants`).toBeGreaterThan(0);
+      expect(new Set(g.variants.map((v) => v.id)).size, `${g.id} variant ids`).toBe(g.variants.length);
+      for (const v of g.variants) {
+        const r = resolveVariant(g, v.id);
+        for (const score of Object.values(r.ratings)) expect(score >= 1 && score <= 5, `${g.id}/${v.id} rating`).toBe(true);
+        expect(r.steps.length, `${g.id}/${v.id} steps`).toBeGreaterThanOrEqual(3);
+      }
+      expect(g.loot.length, `${g.id} loot`).toBeGreaterThan(0);
       expect(g.tips.length, `${g.id} tips`).toBeGreaterThan(0);
       expect(g.pitfalls.length, `${g.id} pitfalls`).toBeGreaterThan(0);
       expect(g.sources.length, `${g.id} sources`).toBeGreaterThan(0);
       for (const s of g.sources) expect(s.url).toMatch(/^https:\/\//);
     }
+  });
+
+  it('falls back to the first variant and the guide\'s own steps', () => {
+    const g = GUIDES.find((x) => x.variants.some((v) => !v.steps))!;
+    const v = g.variants.find((x) => !x.steps)!;
+    expect(resolveVariant(g, v.id).steps).toBe(g.steps);
+    expect(resolveVariant(g, 'no-such-variant').id).toBe(g.variants[0]!.id);
   });
 
   it('gives every trade link a search or an exchange', () => {
@@ -47,20 +92,62 @@ describe('money making guides', () => {
   it('names real items, base types and stats (trade data of 14 Dec 2026)', () => {
     const exchange = new Set(names.exchange);
     const types = new Set(names.types);
-    expect(guideItemNames().filter((n) => !exchange.has(n))).toEqual([]);
+    // An item the window draws is on the exchange (priced, with art) or has game art of its own.
+    expect(guideItemNames().filter((n) => !exchange.has(n) && !guideArt(n))).toEqual([]);
+    for (const { guide, key, search } of searches()) {
+      if (search.type) expect(types.has(search.type) || GAME_DATA.has(search.type), `${guide} ${key}: type ${search.type}`).toBe(true);
+      if (search.name) expect(types.has(search.name) || GAME_DATA.has(search.name), `${guide} ${key}: unique ${search.name}`).toBe(true);
+      for (const f of search.stats ?? []) expect(stats.has(f.id), `${guide} ${key}: stat ${f.id}`).toBe(true);
+    }
+  });
+
+  it('draws every tablet, waystone and bring item with game art', () => {
     for (const g of GUIDES) {
-      for (const l of g.links) {
-        if (l.search?.type) expect(types.has(l.search.type), `${g.id}: type ${l.search.type}`).toBe(true);
-        if (l.search?.name) expect(types.has(l.search.name), `${g.id}: unique ${l.search.name}`).toBe(true);
-        for (const f of l.search?.stats ?? []) expect(stats.has(f.id), `${g.id}: stat ${f.id}`).toBe(true);
+      for (const v of g.variants) {
+        for (const t of v.tablets ?? []) expect(guideArt(t.unique ?? t.type), `${g.id}/${v.id}: ${t.unique ?? t.type}`).toBeDefined();
       }
     }
+    expect(guideArt('Waystone (Tier 15)')).toMatch(/^https:\/\/cdn\.poe2db\.tw\/image\/.+\.webp$/);
+    expect(guideArt('Not An Item')).toBeUndefined();
+  });
+
+  it('finds every button\'s search by the key the window sends, and nothing else', () => {
+    for (const { guide, key, search } of searches()) {
+      expect(guideSearch(GUIDES.find((g) => g.id === guide)!, key)?.search, `${guide} ${key}`).toBe(search);
+    }
+    const g = GUIDES[0]!;
+    expect(guideSearch(g, `link-${g.links.length}`)).toBeUndefined();
+    expect(guideSearch(g, 'nope-tablet-0')).toBeUndefined();
+    expect(guideSearch(g, '../link-0')).toBeUndefined();
   });
 
   it('collects the currencies the window prices in', () => {
     const all = guideItemNames();
     expect(all).toEqual(expect.arrayContaining(['Divine Orb', 'Exalted Orb', 'Chaos Orb']));
     expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('links steps and situations to guides and variants that exist', () => {
+    const ids = new Set(GUIDES.map((g) => g.id));
+    for (const g of GUIDES) {
+      for (const s of [...g.steps, ...g.variants.flatMap((v) => v.steps ?? [])]) if (s.guide) expect(ids.has(s.guide), `${g.id} -> ${s.guide}`).toBe(true);
+    }
+    expect(SITUATIONS.length).toBeGreaterThan(0);
+    for (const s of SITUATIONS) {
+      expect(s.picks.length, s.id).toBeGreaterThan(0);
+      for (const p of s.picks) {
+        const g = GUIDES.find((x) => x.id === p.guide);
+        expect(g, `${s.id}: ${p.guide}`).toBeDefined();
+        if (p.variant) expect(g!.variants.some((v) => v.id === p.variant), `${s.id}: ${p.guide}/${p.variant}`).toBe(true);
+      }
+    }
+  });
+
+  it('links YouTube videos by id only', () => {
+    const ids = guideVideoIds();
+    expect(ids.size).toBeGreaterThan(0);
+    for (const id of ids) expect(id).toMatch(/^[\w-]{11}$/);
+    for (const g of GUIDES) for (const v of g.videos ?? []) expect(v.date, `${g.id} ${v.id}`).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });
 
@@ -167,14 +254,27 @@ describe('Atlas trees', () => {
     }
   });
 
-  it('finds every guide pick on its 1.0 tree', () => {
+  it('finds every guide pick on its 1.0 tree, within the points a player has', () => {
     for (const g of GUIDES) {
-      for (const plan of g.atlas ?? []) {
-        const route = routeAtlas(ATLAS.trees[plan.subtree], plan.nodes.map((n) => n.name));
-        expect(route.missing, `${g.id} ${plan.subtree}`).toEqual([]);
-        expect(route.points).toBeGreaterThan(0);
+      for (const v of g.variants) {
+        for (const plan of v.atlas ?? []) {
+          const where = `${g.id}/${v.id} ${plan.subtree}`;
+          const route = routeAtlas(ATLAS.trees[plan.subtree], plan.nodes.map((n) => n.name));
+          expect(route.missing, where).toEqual([]);
+          expect(route.points, where).toBeGreaterThan(0);
+          // 1.0: 75 paid points on the main Atlas (free nodes cost none).
+          if (plan.subtree === 'Main') expect(route.points, where).toBeLessThanOrEqual(75);
+          expect(new Set(plan.nodes.map((n) => n.name)).size, `${where}: a pick listed twice`).toBe(plan.nodes.length);
+        }
       }
     }
+  });
+
+  it('marks the free nodes of the main Atlas, and counts no points for them', () => {
+    const tree = ATLAS.trees.Main;
+    const free = Object.entries(tree.nodes).filter(([, n]) => n.free).map(([id]) => Number(id));
+    expect(free.length).toBeGreaterThan(0);
+    expect(atlasPoints(tree, [tree.root, ...free])).toBe(0);
   });
 
   it('reads a choice keystone pick by its name', () => {
@@ -182,6 +282,49 @@ describe('Atlas trees', () => {
     expect(findAtlasNode(tree, 'Steady Development: Remnants')).toBe(findAtlasNode(tree, 'Steady Development'));
     expect(findAtlasNode(tree, 'No Such Node')).toBeUndefined();
     expect(atlasIconUrl('Art/X')).toBe('https://cdn.poe2db.tw/image/Art/X.webp');
+  });
+
+  it('numbers every choice a guide takes the way the game numbers the options', () => {
+    for (const g of GUIDES) {
+      for (const v of g.variants) {
+        for (const plan of v.atlas ?? []) {
+          for (const pick of plan.nodes) {
+            if (!pick.name.includes(':')) continue;
+            expect(atlasChoice(plan.subtree, pick.name), `${g.id}/${v.id} ${plan.subtree}: ${pick.name}`).toBeDefined();
+          }
+        }
+      }
+    }
+    // Checked in game, 22 Dec 2026.
+    expect(atlasChoice('Abyss', 'Balance of Power: Ulaman')?.number).toBe(3);
+    expect(atlasChoice('Abyss', 'Vile Treasures: Omens')?.number).toBe(2);
+    const pit = atlasChoice('Abyss', 'Lord of the Pit: Agitation');
+    expect(pit).toMatchObject({ node: 'Lord of the Pit', option: 'Agitation', number: 2 });
+    expect(pit?.options[1]?.lines).toEqual(['Abyssal Monsters have 10% increased Effectiveness for each closed Pit, up to 100%']);
+    expect(atlasChoice('Main', 'Heart of Corruption: Rogue Exiles')?.options[0]?.lines).toEqual(['100% increased chance of Rogue Exiles', 'Rogue Exiles are Corrupted']);
+    expect(atlasChoice('Main', 'the chosen path:  rogue exiles')?.number).toBe(4);
+    expect(atlasChoice('Abyss', 'Balance of Power')).toBeUndefined();
+    expect(atlasChoice('Abyss', 'Balance of Power: Nobody')).toBeUndefined();
+    expect(atlasChoice('Main', 'Balance of Power: Ulaman')).toBeUndefined();
+    // Any choice node shows its options, taken or not.
+    expect(atlasChoiceNode('Breach', 'breeding program')?.options.map((o) => o.lines[0])).toEqual([
+      'Lavish Wombgifts', 'Ornate Wombgifts', 'Banded Wombgifts', 'Signet Wombgifts',
+    ]);
+    expect(atlasChoiceNode('Breach', 'Sole Purpose: Destruction')).toBeUndefined();
+  });
+
+  it('lists options only for choice keystones on each tree', () => {
+    for (const [id, nodes] of Object.entries(ATLAS_CHOICES)) {
+      const tree = ATLAS.trees[id as keyof typeof ATLAS_CHOICES];
+      for (const [name, options] of Object.entries(nodes)) {
+        const node = findAtlasNode(tree, name);
+        expect(node, `${id}: ${name}`).toBeDefined();
+        expect(tree.nodes[node!]?.kind, `${id}: ${name}`).toBe('keystone');
+        expect(options.length, `${id}: ${name}`).toBeGreaterThan(1);
+        expect(new Set(options.map(([o]) => o)).size, `${id}: ${name}`).toBe(options.length);
+        for (const [o, text] of options) expect(text.split('\n').every((l) => l.trim() === l && l.length > 0), `${id}: ${name}: ${o}`).toBe(true);
+      }
+    }
   });
 
   it('routes picks the cheapest way, joining each to what is already taken', () => {
@@ -202,5 +345,119 @@ describe('Atlas trees', () => {
     expect(both.points).toBe(4);
     expect(both.missing).toEqual(['Missing']);
     expect(both.picks.map((p) => p.id)).toEqual([4, 6]);
+    // The levelling path: what each pick added, in order.
+    expect(both.steps.map((s) => [...s].sort())).toEqual([[4, 5], [3, 6]]);
+  });
+
+  it('adds nothing for a pick already on the path, and skips free nodes in the count', () => {
+    const node = (name: string, free = false) => ({ name, kind: 'small' as const, x: 0, y: 0, stats: [], ...(free ? { free } : {}) });
+    const tree: AtlasTree = {
+      root: 1,
+      nodes: { 1: { ...node(''), kind: 'root' }, 2: node('Gift', true), 3: node('Beyond') },
+      links: [[1, 2], [2, 3]],
+    };
+    const route = routeAtlas(tree, ['Beyond', 'Gift']);
+    expect(route.steps).toEqual([[2, 3], []]);
+    expect(route.points).toBe(1);
+  });
+});
+
+describe('Atlas masters', () => {
+  it('lays out each master as the game does: four rows of three, one row per tier', () => {
+    for (const m of Object.values(ATLAS_MASTERS)) {
+      expect(m.rows).toHaveLength(4);
+      const ids = m.rows.flat().map((p) => p.id);
+      expect(new Set(ids).size).toBe(12);
+      m.rows.forEach((row, r) => {
+        expect(row).toHaveLength(3);
+        // Row r holds the passives numbered 3r+1 to 3r+3, in the panel's own order.
+        const nums = row.map((p) => Number(p.id.replace(`${m.name}Keystone`, ''))).sort((a, b) => a - b);
+        expect(nums).toEqual([3 * r + 1, 3 * r + 2, 3 * r + 3]);
+        for (const p of row) {
+          expect(p.lines.length).toBeGreaterThan(0);
+          for (const line of p.lines) expect(line).toBe(line.trim());
+        }
+      });
+    }
+    // The game's Doryani panel (22 Dec 2026): Evolutionary Pressure top left, Stitch the Flesh next to it.
+    expect(masterPassive('Doryani', 'evolutionary pressure')).toMatchObject({ row: 0, col: 0 });
+    expect(masterPassive('Doryani', 'Stitch the Flesh')).toMatchObject({ row: 0, col: 1 });
+    expect(masterPassive('Doryani', 'Volatile Connection')).toMatchObject({ row: 2, col: 2 });
+    expect(masterPassive('Hilda', 'Stitch the Flesh')).toBeUndefined();
+    expect(masterPassiveArt('HildaKeystone8', true)).toBe(
+      'https://cdn.poe2db.tw/image/Art/2DArt/SkillIcons/passives/AtlasMasters/HildaKeystoneActive8.webp',
+    );
+    expect(masterPassiveArt('HildaKeystone8', false)).toMatch(/AtlasMasters\/HildaKeystone8\.webp$/);
+  });
+
+  it('takes only passives the master has, spending every point a player has', () => {
+    for (const g of GUIDES) {
+      for (const v of g.variants) {
+        if (!v.master) continue;
+        const names = v.master.passives.map((p) => p.name);
+        expect(names.length, `${g.id}/${v.id}`).toBe(MASTER_POINTS);
+        expect(new Set(names).size, `${g.id}/${v.id}`).toBe(names.length);
+        for (const name of names) expect(masterPassive(v.master.name, name), `${g.id}/${v.id}: ${name}`).toBeDefined();
+      }
+    }
+  });
+
+  it('gives every farm run in waystone maps a master', () => {
+    for (const g of GUIDES) {
+      for (const v of g.variants) if (v.waystone) expect(v.master, `${g.id}/${v.id}`).toBeDefined();
+    }
+  });
+});
+
+describe('tablet stash searches', () => {
+  // The game's text with numbers in, one line per mod; ^ in a piece ties it to a line's start.
+  const lines = TABLET_MOD_LINES.map((l) => l.replace(/#/g, '25'));
+  const finds = (piece: string, line: string) => new RegExp(piece, 'i').test(line);
+
+  it('finds each mod by a piece of text no other tablet mod has', () => {
+    expect(new Set(TABLET_MOD_LINES).size).toBe(TABLET_MOD_LINES.length);
+    for (const m of TABLET_MODS) {
+      expect(TABLET_MOD_LINES, m.line).toContain(m.line);
+      expect(m.find).not.toMatch(/"/);
+      const hits = lines.filter((l) => finds(m.find, l));
+      expect(hits, m.find).toEqual([m.line.replace(/#/g, '25')]);
+      // Nor a tablet's base type or its uses line.
+      for (const other of ['Abyss Tablet', 'Breach Tablet', 'Delirium Tablet', 'Expedition Tablet', 'Ritual Tablet', 'Irradiated Tablet', 'Overseer Tablet', 'Temple Tablet', 'Uses Remaining: 10']) {
+        expect(finds(m.find, other), `${m.find} in ${other}`).toBe(false);
+      }
+    }
+  });
+
+  it('has a search for every tablet a guide asks for, within the search box\'s 250 characters', () => {
+    for (const g of GUIDES) {
+      for (const v of g.variants) {
+        for (const t of v.tablets ?? []) {
+          const searches = tabletSearches(t);
+          expect(searches.length, `${g.id}/${v.id} ${t.unique ?? t.type}`).toBeGreaterThan(0);
+          for (const s of searches) expect(s.value.length).toBeLessThanOrEqual(250);
+        }
+      }
+    }
+  });
+
+  it('asks for the base and every must-have, then any one nice-to-have', () => {
+    const t = {
+      type: 'Breach Tablet',
+      must: ['Map has 1 additional random Modifier', 'Map has 25-35% increased number of Rare Monsters'],
+      nice: ['Monsters have increased Effectiveness', 'Increased Item Rarity'],
+    };
+    expect(tabletSearches(t)).toEqual([
+      { label: 'Must have', value: '"breach tablet" "random mod" "number of rare"' },
+      { label: 'Must + a nice one', value: '"breach tablet" "random mod" "number of rare" "^monsters have|items found"' },
+    ]);
+    // Each piece must match some line of a tablet that has the mods.
+    const tablet = ['Breach Tablet', 'Map has 1 additional random Modifier', 'Map has 30% increased number of Rare Monsters', 'Monsters have 20% increased Effectiveness'];
+    for (const piece of tabletSearches(t)[1]!.value.match(/"[^"]*"/g)!.map((p) => p.slice(1, -1))) {
+      expect(tablet.some((line) => finds(piece, line)), piece).toBe(true);
+    }
+    expect(tabletSearches({ type: 'Abyss Tablet', unique: 'Unforeseen Consequences' })).toEqual([{ label: 'Find it', value: '"unforeseen consequences"' }]);
+    expect(tabletSearches({ type: 'Temple Tablet' })).toEqual([{ label: 'Any roll', value: '"temple tablet"' }]);
+    // A mod without a search piece gives no search, never a looser one.
+    expect(tabletSearches({ type: 'Breach Tablet', must: ['Something new'] })).toEqual([]);
   });
 });

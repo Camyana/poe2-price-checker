@@ -95,8 +95,10 @@ describe('appearance settings', () => {
     expect(isOverlayPage(`${dist}/index.html`)).toBe(true);
     expect(isOverlayPage(`${dist}/tiers/index.html`)).toBe(true);
     expect(isOverlayPage(`${dist}/reveal/index.html`)).toBe(true);
+    expect(isOverlayPage(`${dist}/biomes/index.html`)).toBe(true);
     expect(isOverlayPage(`${dist}/guide/index.html`)).toBe(true);
     expect(isOverlayPage('file:///C:/Program%20Files/app/resources/app.asar/dist/renderer/index.html')).toBe(true);
+    expect(isOverlayPage(`${dist}/crafting/index.html`)).toBe(true);
     expect(isOverlayPage(`${dist}/filter-designer/index.html`)).toBe(false);
     expect(isOverlayPage(`${dist}/appearance/index.html`)).toBe(false);
     expect(isOverlayPage(`${dist}/money-guides/index.html`)).toBe(false);
@@ -112,6 +114,7 @@ describe('tray hotkeys list', () => {
     expect(hotkeyMenuLines(DEFAULT_CONFIG.hotkeys)).toEqual([
       'Price check: Ctrl+E',
       'Mod tiers: F6',
+      'Crafting simulator: Ctrl+T',
       'Screen check: Ctrl+Q or F7',
       'Loot filter designer: Ctrl+F',
       'Money making guides: Ctrl+O',
@@ -127,7 +130,7 @@ describe('tray hotkeys list', () => {
     const lines = hotkeyMenuLines({ ...DEFAULT_CONFIG.hotkeys, tierCheck: '', revealCheck: '' }, { priceCheck: true });
     expect(lines[0]).toBe('Price check: Ctrl+E (taken by another app)');
     expect(lines[1]).toBe('Mod tiers: off (set in the settings file)');
-    expect(lines[2]).toBe('Screen check: Ctrl+Q');
+    expect(lines[3]).toBe('Screen check: Ctrl+Q');
   });
 
   it('adds a working key to a menu entry', () => {

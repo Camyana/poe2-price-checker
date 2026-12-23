@@ -55,11 +55,14 @@ import {
   readChase,
   readStyle,
   removeOverride,
+  ruleSound,
   ruleState,
   searchCatalog,
   searchUniques,
   setGemLook,
   setOverride,
+  setRuleSound,
+  sharedSound,
   STRICTNESS_LEVELS,
   tierForValue,
   tierLabel,
@@ -112,6 +115,7 @@ import { icon, type IconName } from './icons';
 import { chaseCard } from './chase-view';
 import { styleGrid, styleName, stylePage, styleSupported } from './style-view';
 import { LOOT_SCENES, previewDrops, tierVisibility, type DropResult, type TierVisibility } from '../../core/filter/loot-preview';
+import { itemSoundField, itemSoundList, missingFile, pickRuleSound, soundName, type SoundHost, type SoundItem } from './sound-view';
 import { beam, h, itemLabel, minimapIcon, playAlert, previewVolumeControl, styleBadges, voiceVolumeControl } from './preview';
 
 export type SimplePage = 'home' | 'loot' | 'class' | 'chase' | 'items' | 'prices' | 'sounds' | 'voice' | 'style';
@@ -186,6 +190,8 @@ export interface SimpleHost {
   guessList(name: string): string | undefined;
   groups(): ParentTierGroup[];
   tts: SimpleTts;
+  /** Picking drop sounds (sound-view.ts). */
+  sounds: SoundHost;
   currency: CurrencyHost;
   /** poe.ninja's unique prices and the trade site's unique list; undefined until they first load. */
   uniques(): UniqueData | undefined;
@@ -1144,8 +1150,9 @@ function itemDetail(host: SimpleHost, doc: FilterDocument, name: string): HTMLEl
     options.length ? overrideNote(host, name, over, natural?.label) : null,
   ];
 
+  parts.push(itemSoundField(host.sounds, { item: name }));
   const clip = host.tts.available() ? host.tts.item(name) : undefined;
-  if (clip && host.tts.on()) {
+  if (clip && host.tts.on() && clip.status !== 'ownSound') {
     const say = h('input', { type: 'checkbox', id: 's-item-say', checked: clip.status !== 'muted', disabled: clip.status !== 'spoken' && clip.status !== 'muted' });
     say.addEventListener('change', () => void host.tts.setMuted(name, !say.checked));
     parts.push(
@@ -1190,6 +1197,7 @@ function gemDetail(host: SimpleHost, doc: FilterDocument, gem: LevelledGem): HTM
     looks.length ? looksRow : note('This item has no tiers to pick from.'),
     looks.length ? h('div', { class: 's-note', id: 's-gem-note' }, `Only level ${gem.level} changes.`) : null,
     looks.length ? overrideNote(host, name, over, naturalLabel) : null,
+    itemSoundField(host.sounds, { item: name }),
   );
 }
 
@@ -1345,6 +1353,7 @@ function uniqueDetail(host: SimpleHost, doc: FilterDocument, u: UniqueItem): HTM
     parts.push(h('div', { class: 's-sub' }, `Every unique ${u.base} looks the same`), note('A loot filter sees a unique\'s base, not its name.'), list);
   }
 
+  parts.push(itemSoundField(host.sounds, { item: u.base, unique: true }));
   if (!tiers.length) {
     parts.push(note('This filter has no unique tiers to pick from.'));
     return h('section', { class: 's-detail s-card', id: 's-detail', 'data-unique': uniqueKey(u) }, ...parts);
@@ -1866,25 +1875,30 @@ function soundsPage(host: SimpleHost): HTMLElement {
       ),
     );
   }
+  const items = card(h('div', { class: 's-sub' }, 'Item sounds'), ...itemSoundList(host.sounds, (query) => soundItems(host, query)));
   const groups = host.groups();
   if (!groups.length) {
-    sections.push(card(note('This filter has no S, A, B… tiers.')));
+    sections.push(card(note('This filter has no S, A, B… tiers.')), items);
     return h('div', { class: 's-stack' }, ...sections);
   }
   const rows = h('div', { class: 's-sound-rows', id: 's-sound-rows' });
   for (const g of groups) rows.append(soundRow(host, g));
-  sections.push(card(h('div', { class: 's-card-head' }, h('div', { class: 's-sub' }, 'Tier sounds'), previewVolumeControl('s-sounds-volume')), rows));
+  sections.push(card(h('div', { class: 's-card-head' }, h('div', { class: 's-sub' }, 'Tier sounds'), previewVolumeControl('s-sounds-volume')), rows), items);
   return h('div', { class: 's-stack' }, ...sections);
+}
+
+/** Items and uniques the search finds, to give a sound of their own. */
+function soundItems(host: SimpleHost, query: string): SoundItem[] {
+  const items = searchCatalog(host.catalog(), query, 8).map((i) => ({ label: i.name, target: { item: i.name }, icon: host.itemIcon(i.name) }));
+  const uniques = searchUniques(host.uniques()?.bases ?? [], query, 8).map((u) => ({ label: u.name, target: { item: u.base, unique: true }, icon: uniqueIcon(host, u) }));
+  return [...items, ...uniques];
 }
 
 function soundRow(host: SimpleHost, group: ParentTierGroup): HTMLElement {
   const rules = group.rules.filter((b) => b.enabled);
-  const ids = new Set(rules.map((b) => b.id));
-  const styles = rules.map(readStyle);
-  const sounds = styles.map((s) => (s.alertSound === undefined || s.alertSound === 'none' ? 'none' : s.alertSound.id));
-  const same = sounds.every((s) => s === sounds[0]);
-  const current = same ? (sounds[0] ?? 'none') : '';
-  const firstSound = styles.map((s) => s.alertSound).find((s) => s && s !== 'none') as { id: string; volume?: number } | undefined;
+  // Rules the loot level switched off or hides get the tier's sound too, for when they show.
+  const ids = new Set(group.rules.map((b) => b.id));
+  const { mixed, sound, usual } = sharedSound(group.rules);
   // Show the tier with something everyone knows: common currency, then any currency, then any named item.
   const known = COMMON_ITEMS.map((name) => [name, rules.find((b) => baseTypes(b).includes(name))] as const).find(([, b]) => b);
   const named = rules.filter((b) => baseTypes(b).length);
@@ -1892,34 +1906,36 @@ function soundRow(host: SimpleHost, group: ParentTierGroup): HTMLElement {
   const look = known ? { name: known[0], style: readStyle(known[1]!) } : sample ? ruleSample(sample) : { name: group.label, style: {} };
 
   const select = h('select', { class: 's-sound-select', 'data-tier': group.key, 'aria-label': `${group.label} sound` });
-  if (!same) select.append(h('option', { value: '', selected: true }, 'Mixed'));
-  select.append(h('option', { value: 'none', selected: current === 'none' }, 'Silent'));
-  for (const id of ALERT_SOUND_IDS) select.append(h('option', { value: String(id), selected: current === String(id) }, `Sound ${id}`));
+  if (mixed) select.append(h('option', { value: '', selected: true }, 'Mixed'));
+  if (sound?.file) select.append(h('option', { value: 'file', selected: true }, soundName(sound)));
+  select.append(h('option', { value: 'none', selected: !mixed && !sound }, 'Silent'));
+  for (const id of ALERT_SOUND_IDS) select.append(h('option', { value: String(id), selected: sound?.alert === String(id) }, `Sound ${id}`));
   select.addEventListener('change', () => {
     const v = select.value;
-    if (!v) return;
+    if (!v || v === 'file') return;
     host.edit((d) => {
       for (const b of blocks(d)) {
         if (!ids.has(b.id)) continue;
-        const old = readStyle(b).alertSound;
-        const keep = old && old !== 'none' ? old : undefined;
-        applyStyle(b, { alertSound: v === 'none' ? 'none' : { id: v, volume: keep?.volume ?? 300, positional: keep?.positional } });
+        const old = ruleSound(b);
+        setRuleSound(b, v === 'none' ? { volume: 300 } : { alert: v, volume: old?.alert ? old.volume : 300 });
       }
     });
-    if (v !== 'none') playAlert(v, firstSound?.volume ?? 300);
+    if (v !== 'none') playAlert(v, usual?.alert ? usual.volume : 300);
     host.status(v === 'none' ? `${group.label} is silent.` : `${group.label} plays sound ${v}.`);
   });
 
   const play = h(
     'button',
-    {
-      class: 'btn icon s-sound-play',
-      title: 'Play',
-      disabled: !firstSound,
-      onclick: () => firstSound && playAlert(select.value && select.value !== 'none' ? select.value : firstSound.id, firstSound.volume ?? 300),
-    },
+    { class: 'btn icon s-sound-play', title: usual ? `Play ${soundName(usual)}` : 'Play', disabled: !usual, onclick: () => usual && host.sounds.play(usual) },
     icon('play', 16),
   );
+  const own = h(
+    'button',
+    { class: `btn s-sound-own${sound?.file ? ' on' : ''}`, 'data-tier': group.key, title: `Pick a sound file for all of ${group.label}`, onclick: () => pickRuleSound(host.sounds, group.label, ids, group.key) },
+    icon('folder', 15),
+    'Own sound',
+  );
+  const missing = missingFile(host.sounds, group.rules);
 
   // While names are on: whether this tier says them (the Voice page's tier chips, as a checkbox).
   const tts = host.tts;
@@ -1948,7 +1964,9 @@ function soundRow(host: SimpleHost, group: ParentTierGroup): HTMLElement {
     h('span', { class: 's-sound-look' }, itemLabel(look.style, look.name, 'Show', 0.3)),
     play,
     select,
+    own,
     speak,
+    missing ? h('div', { class: 'sound-warn' }, missing) : null,
   );
 }
 

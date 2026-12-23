@@ -199,6 +199,19 @@ function unstash(line: BlockLine): BlockLine {
   return parsed && LOUD.test(parsed.keyword) ? parsed : line;
 }
 
+/** The rule as it is once shown: a hidden rule's tucked-away sound, beam and minimap lines are back. A copy, for reading. */
+export function asShown(block: FilterBlock): FilterBlock {
+  return block.visibility === 'Hide' ? { ...block, lines: block.lines.map(unstash) } : block;
+}
+
+/** Runs an edit to a rule's sound, beam or minimap icon. On a hidden rule the result stays tucked away, so it counts once the rule shows. */
+export function editAsShown(block: FilterBlock, change: () => void): void {
+  const tuck = block.visibility === 'Hide' && !block.lines.some((l) => LOUD.test(l.keyword));
+  if (tuck) block.lines = block.lines.map(unstash);
+  change();
+  if (tuck) block.lines = block.lines.map((line) => (LOUD.test(line.keyword) ? stash(line) : line));
+}
+
 export interface StrictnessChange {
   block: FilterBlock;
   from: RuleState;

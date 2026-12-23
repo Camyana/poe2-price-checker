@@ -47,19 +47,22 @@ const SPECIFIC_MAX_BASES = 40;
 /** Conditions that depend only on what the item is, decided here. */
 const IDENTITY = new Set(['BaseType', 'Class', 'Rarity']);
 
-function baseTypeMatch(line: BlockLine, item: string): boolean {
+/** Whether a BaseType line lets this item through. */
+export function baseTypeMatch(line: BlockLine, item: string): boolean {
   const op = line.operator;
   const has = op === '==' || op === '!=' ? line.values.includes(item) : line.values.some((v) => item.includes(v));
   return op === '!' || op === '!=' ? !has : has;
 }
 
-function classMatch(line: BlockLine, cls: string): boolean {
+/** Whether a Class line lets this item class through. */
+export function classMatch(line: BlockLine, cls: string): boolean {
   const op = line.operator;
   const has = op === '==' || op === '!=' ? line.values.includes(cls) : line.values.some((v) => cls.includes(v));
   return op === '!' || op === '!=' ? !has : has;
 }
 
-function rarityMatch(line: BlockLine, rarity: ItemRarity): boolean {
+/** Whether a Rarity line lets this rarity through. */
+export function rarityMatch(line: BlockLine, rarity: ItemRarity): boolean {
   const rank = (r: string) => RARITIES.findIndex((x) => x.toLowerCase() === r.toLowerCase());
   const mine = rank(rarity);
   const op = line.operator ?? '==';

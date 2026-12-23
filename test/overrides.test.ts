@@ -65,6 +65,16 @@ describe('your overrides (Items page)', () => {
     expect(serializeFilter(doc)).toBe(before);
   });
 
+  it('taking the last one out of a filter opened again keeps the comments above it', () => {
+    const header = '# NeverSink\'s filter\n# TYPE:  2-SEMI-STRICT\n\n';
+    const text = header + serializeFilter(load()).replace(/^(?:#(?!Show|Hide)[^\n]*\n|\n)+/, '');
+    const doc = parseFilter(text);
+    setOverride(doc, 'Divine Orb', { block: rule(doc, 'currency', 'b'), hide: false });
+    const again = parseFilter(serializeFilter(doc));
+    expect(removeOverride(again, 'Divine Orb')).toBe(true);
+    expect(serializeFilter(again)).toBe(text);
+  });
+
   it('reads back in the rule builder as an ordinary custom rule', () => {
     const doc = load();
     const own = setOverride(doc, 'Vaal Orb', { block: rule(doc, 'currency', 's'), hide: false });

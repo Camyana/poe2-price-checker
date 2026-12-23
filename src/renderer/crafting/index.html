@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The currencies' art: poe2db's copy of the game art (core/crafting/art.ts), the trade site and poe.ninja. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://cdn.poe2db.tw https://assets.poe.ninja https://web.poecdn.com https://www.pathofexile.com"
+    />
+    <title>Crafting simulator</title>
+    <!-- The price checker's theme, then the simulator's own layout. -->
+    <link rel="stylesheet" href="../styles.css" />
+    <link rel="stylesheet" href="crafting.css" />
+  </head>
+  <body>
+    <!-- What the desecration glyphs are drawn with (glyphs.ts). -->
+    <svg class="defs" width="0" height="0" aria-hidden="true">
+      <defs>
+        <linearGradient id="abyss-ink" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="10">
+          <stop offset="0" stop-color="#4f7a10" />
+          <stop offset="0.45" stop-color="#7fb40a" />
+          <stop offset="0.8" stop-color="#c3ee0c" />
+          <stop offset="1" stop-color="#f3ff1c" />
+        </linearGradient>
+        <!-- Eats into the strokes so they look worn, as if burnt in. -->
+        <filter id="abyss-worn" x="-5%" y="-15%" width="110%" height="130%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.42" numOctaves="2" seed="7" result="noise" />
+          <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.2" xChannelSelector="R" yChannelSelector="G" result="rough" />
+          <feColorMatrix in="noise" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 9 0 -3.1" result="holes" />
+          <feComposite in="rough" in2="holes" operator="in" />
+        </filter>
+      </defs>
+    </svg>
+    <div id="sim" class="sim">
+      <aside id="menu" class="panel glass menu">
+        <nav id="rail" class="rail" aria-label="Kinds of currency"></nav>
+        <div class="menu-body">
+          <section id="currencies" class="currencies"></section>
+          <section id="info" class="info"></section>
+          <footer id="footer" class="craft-footer"></footer>
+        </div>
+      </aside>
+      <main id="panel" class="panel glass workbench">
+        <header class="titlebar">
+          <span class="app-title">Crafting simulator</span>
+          <label class="size" title="The simulator's size">
+            <input id="size" type="range" aria-label="Size" />
+          </label>
+          <button id="size-value" class="size-value" title="Back to 100%"></button>
+          <span id="tools" class="tools"></span>
+          <button id="close" class="icon-button" title="Close (Esc). Your craft is kept." aria-label="Close">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+        </header>
+        <div id="message" class="message"></div>
+        <section id="item" class="item"></section>
+        <section id="rolls" class="rolls"></section>
+      </main>
+      <aside id="history" class="panel glass steps-panel" aria-label="History"></aside>
+    </div>
+    <script src="crafting.js"></script>
+  </body>
+</html>

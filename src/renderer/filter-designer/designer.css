@@ -418,6 +418,64 @@ input:disabled, select:disabled { opacity: 0.4; }
 .rb-error { color: var(--danger); font-size: 12px; min-height: 16px; margin-top: 10px; }
 .rb-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 
+/* Drop sounds the player picks (sound-view.ts) ---------------------------- */
+.sound-picker {
+  width: min(680px, 94vw); height: min(720px, 90vh); padding: 18px 20px; flex-direction: column; gap: 12px;
+  background: var(--panel-solid); color: var(--text); border: 1px solid var(--gold-line); border-radius: 14px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+.sound-picker[open] { display: flex; }
+.sound-picker.dropping { border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft), 0 20px 60px rgba(0, 0, 0, 0.6); }
+.sound-picker::backdrop { background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(2px); }
+.sp-head { display: flex; align-items: center; gap: 14px; }
+.sp-head h2 { flex: 1; min-width: 0; font-family: var(--serif); color: var(--gold); margin: 0; font-size: 20px; }
+.sp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sp-chip {
+  min-width: 34px; padding: 6px 9px; border-radius: 8px; cursor: pointer; font-variant-numeric: tabular-nums;
+  background: rgba(0, 0, 0, 0.3); border: 1px solid var(--line-strong);
+}
+.sp-chip:hover, .sp-chip:focus-visible { border-color: var(--gold-line); }
+.sp-chip.active { background: var(--gold-soft); border-color: var(--gold); color: var(--gold); font-weight: 600; }
+.sp-tools { display: flex; gap: 10px; }
+.sp-tools input[type='search'] { flex: 1; min-width: 0; padding: 9px 12px; }
+.sp-tools .btn { display: inline-flex; align-items: center; gap: 7px; }
+.sp-list { flex: 1; min-height: 0; overflow: auto; padding: 4px 8px; border-radius: 10px; background: rgba(0, 0, 0, 0.3); }
+.sp-group > summary {
+  position: sticky; top: -4px; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 8px 4px; cursor: pointer; list-style: none;
+  background: #111013; color: var(--gold); font-size: 13px; font-weight: 600;
+}
+.sp-group > summary::before { content: '▸'; width: 10px; }
+.sp-group[open] > summary::before { content: '▾'; }
+.sp-count { color: var(--muted); font-weight: 400; font-size: 12px; }
+.sp-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 3px 8px; padding-bottom: 8px; }
+.sp-row {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border-radius: 7px; cursor: pointer; text-align: left;
+  background: none; border: 1px solid transparent;
+}
+.sp-row .ico { flex: none; color: var(--muted); }
+.sp-row:hover, .sp-row:focus-visible { background: rgba(255, 255, 255, 0.05); }
+.sp-row:hover .ico, .sp-row.active .ico { color: var(--gold); }
+.sp-row.active { background: var(--gold-soft); border-color: var(--gold-line); }
+.sp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-more { grid-column: 1 / -1; padding: 4px 8px; font-size: 12px; }
+.sp-empty { padding: 28px 16px; text-align: center; color: var(--muted); }
+.sp-error { color: var(--danger); font-size: 13px; }
+.sp-error:empty { display: none; }
+.sp-extra { font-size: 13px; }
+.sp-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.sp-gap { flex: 1; }
+.sp-foot .voice-volume input[type='range'] { width: 180px; }
+.sp-head .preview-volume input[type='range'] { width: 80px; }
+
+/* An item's Sound line, and the file on a tier's rules */
+.item-sound { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.item-sound-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.item-sound-text > span { overflow: hidden; text-overflow: ellipsis; }
+.item-sound-text .muted { font-size: 12px; }
+.item-sound.own .item-sound-name { color: var(--gold); font-weight: 600; }
+.sound-warn { flex-basis: 100%; color: #ffb27a; font-size: 12px; }
+.sound-file { min-width: 0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* Item view: every rule an item can land on ------------------------------ */
 .item-head-main { align-items: center; flex-wrap: wrap; }
 .item-head-main .item-icon { width: 34px; height: 34px; }

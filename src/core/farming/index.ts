@@ -3,3 +3,7 @@ export * from './guides';
 export * from './links';
 export * from './market';
 export * from './atlas';
+export * from './art';
+export * from './atlas-choices';
+export * from './atlas-masters';
+export * from './tablet-search';

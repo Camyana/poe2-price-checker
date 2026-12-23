@@ -4,7 +4,7 @@
  * spoken names and voice packs, the sidebar, the tier and item views and the
  * inspector. Simple mode and its setup wizard are in simple-view.ts; the
  * Build, Chase, Currency and Style pages in build-view.ts, chase-view.ts,
- * currency-view.ts and style-view.ts; item labels and sound playback in
+ * currency-view.ts and style-view.ts; picking drop sounds in sound-view.ts; item labels and sound playback in
  * preview.ts. Parsing and every edit go through src/core/filter. Files,
  * game sounds and prices come from src/main/filter-designer.ts over
  * `window.filterDesigner`.
@@ -58,6 +58,7 @@ import {
   scaledFiles,
   clampVolume,
   MAX_ALERT_VOLUME,
+  MAX_SOUND_BYTES,
   voiceClipPath,
   voiceClips,
   withVoiceReactions,
@@ -65,6 +66,7 @@ import {
   type VoiceScale,
   tierLabel,
   tierTag,
+  setRuleSound,
   addCustomRule,
   deleteCustomRule,
   filterClasses,
@@ -78,8 +80,12 @@ import {
   type ItemRarity,
   type ItemRule,
   type RuleSpec,
-  withoutTts,
+  withoutGenerated,
   withTts,
+  withItemSounds,
+  itemSounds,
+  groupSounds,
+  type SoundGroup,
   type CatalogItem,
   type FilterBlock,
   type FilterDocument,
@@ -131,6 +137,7 @@ import { chaseCard } from './chase-view';
 // Simple mode: setup wizard and plain pages for new players
 import { icon as uiIcon } from './icons';
 import { closeWizardIfOpen, openWizard, renderSimple, setupPending, showPage, simplePage, type SimpleHost } from './simple-view';
+import { itemSoundField, ruleSoundRow, type SoundHost } from './sound-view';
 import { beam, clearClips, h, hasGameSounds, itemLabel, loadGameSounds, minimapIcon, playAlert, playClip, styleBadges } from './preview';
 
 declare global {
@@ -180,6 +187,8 @@ interface State {
     /** Voice packs the app ships (the filter folder's own clips are the "original" voice). */
     packs: VoicePackInfo[];
   };
+  /** Sound files in the filter folder and the folders in it; unset until first read. */
+  sounds?: { files: string[]; known: Set<string> };
   undo: string[];
   redo: string[];
   /** Consecutive edits with the same key (e.g. dragging a slider) make one undo step. */
@@ -240,8 +249,8 @@ const state: State = {
 function loadDocument(file: LoadedFilter): void {
   state.file = file;
   state.diskText = file.text;
-  // Spoken-name rules are generated, not edited: they come off here and are written fresh on save.
-  state.doc = parseFilter(withoutTts(file.text));
+  // Rules for spoken names and item sounds are generated, not edited: they come off here and are written fresh on save.
+  state.doc = parseFilter(withoutGenerated(file.text));
   state.savedText = serializeFilter(state.doc);
   // Items the game renamed stop the whole filter loading; swap them now and leave the file unsaved.
   const renamed = migrateRenamedBases(state.doc);
@@ -648,6 +657,30 @@ async function refreshTtsClips(): Promise<void> {
   renderAll({ inspector: false });
 }
 
+// ---------------------------------------------------------------------------
+// Sound files a rule can play (sound-view.ts): everything in the filter folder
+
+async function refreshSoundFiles(): Promise<void> {
+  const listing = await api.soundFiles().catch(() => null);
+  if (!listing || listing.files.join('|') === state.sounds?.files.join('|')) return;
+  const first = !state.sounds;
+  state.sounds = { files: listing.files, known: new Set(listing.files.map((f) => f.toLowerCase())) };
+  // Only a pick whose file came or went changes what is drawn.
+  if (state.doc && !(first && !currentText().includes('CustomAlertSoundOptional') && !itemSounds(state.doc).length)) renderAll({ inspector: false });
+}
+
+let soundGroupsCache: { files: string[]; catalog: CatalogItem[]; packs: VoicePackInfo[]; groups: SoundGroup[] } | undefined;
+
+function soundGroups(): SoundGroup[] {
+  const files = state.sounds?.files ?? [];
+  const { catalog } = state;
+  const { packs } = state.tts;
+  if (soundGroupsCache?.files !== files || soundGroupsCache.catalog !== catalog || soundGroupsCache.packs !== packs) {
+    soundGroupsCache = { files, catalog, packs, groups: groupSounds(files, catalog.map((i) => i.name), new Map(packs.map((p) => [p.id, p.name]))) };
+  }
+  return soundGroupsCache.groups;
+}
+
 function matchTtsClips(): void {
   const voice = currentVoice();
   const match = voiceClips(voice, voiceFiles(voice), state.catalog.map((i) => i.name));
@@ -804,7 +837,7 @@ function voiceItemsAt(id: string, scale: VoiceScale): number {
   let n = voiceCountCache.counts.get(at);
   if (n === undefined) {
     const clips = voiceClips(id, voiceFiles(id, scale), state.catalog.map((i) => i.name)).clips;
-    n = planTts(state.doc, clips, new Set(state.tts.settings.muted), { offTiers: offTiers() }).filter((e) => e.status === 'spoken').length;
+    n = planTts(state.doc, clips, new Set(state.tts.settings.muted), { offTiers: offTiers(), ownSounds: ownSounds(state.doc) }).filter((e) => e.status === 'spoken').length;
     voiceCountCache.counts.set(at, n);
   }
   return n;
@@ -896,7 +929,7 @@ function ttsPlan(): { plan: TtsPlanEntry[]; byItem: Map<string, TtsPlanEntry> } 
   if (!state.doc || !ttsAvailable()) return { plan: [], byItem: new Map() };
   const key = ttsKey();
   if (!planCache || planCache.version !== state.version || planCache.key !== key) {
-    const plan = planTts(state.doc, state.tts.clips, new Set(state.tts.settings.muted), { offTiers: offTiers() });
+    const plan = planTts(state.doc, state.tts.clips, new Set(state.tts.settings.muted), { offTiers: offTiers(), ownSounds: ownSounds(state.doc) });
     planCache = { version: state.version, key, plan, byItem: new Map(plan.map((p) => [p.item, p])) };
   }
   return planCache;
@@ -904,10 +937,14 @@ function ttsPlan(): { plan: TtsPlanEntry[]; byItem: Map<string, TtsPlanEntry> } 
 
 let outputCache: { version: number; key: string; out: { text: string; rules: number; items: number } } | undefined;
 
+/** Items with a sound picked for them, which plays instead of their name. */
+const ownSounds = (doc: FilterDocument): Set<string> => new Set(itemSounds(doc).flatMap((s) => (s.unique ? [] : [s.item])));
+
 /**
- * The text Save writes: the rules, plus fresh spoken-name rules while those
- * are on, with reaction sounds in the chosen voice. Off, reactions go back to
- * the filter folder's own clips where it has them.
+ * The text Save writes: the rules, plus fresh rules for the sounds picked for
+ * single items, and for spoken names while those are on, with reaction sounds
+ * in the chosen voice. Off, reactions go back to the filter folder's own clips
+ * where it has them.
  */
 function output(): { text: string; rules: number; items: number } {
   const text = currentText();
@@ -916,13 +953,17 @@ function output(): { text: string; rules: number; items: number } {
   if (!outputCache || outputCache.version !== state.version || outputCache.key !== key) {
     let out: { text: string; rules: number; items: number };
     if (!on) {
-      out = { text: text.includes(`${VOICES_FOLDER}/`) ? withVoiceReactions(text, ORIGINAL_VOICE, state.tts.files) : text, rules: 0, items: 0 };
+      const plain = text.includes(`${VOICES_FOLDER}/`) ? withVoiceReactions(text, ORIGINAL_VOICE, state.tts.files) : text;
+      out = { text: withItemSounds(plain).text, rules: 0, items: 0 };
     } else {
       const voice = currentVoice();
       const volume = voiceVolume();
-      out = withTts(withVoiceReactions(text, voice, voiceFiles(voice), volume), state.tts.clips, new Set(state.tts.settings.muted), {
+      // Item sounds go in after the reactions are in the voice: a picked file stays the one picked.
+      const sounds = withItemSounds(withVoiceReactions(text, voice, voiceFiles(voice), volume));
+      out = withTts(sounds.text, state.tts.clips, new Set(state.tts.settings.muted), {
         offTiers: offTiers(),
         volume,
+        ownSounds: state.doc ? ownSounds(state.doc) : undefined,
       });
     }
     outputCache = { version: state.version, key, out };
@@ -931,7 +972,7 @@ function output(): { text: string; rules: number; items: number } {
 }
 
 function ttsCounts(): Record<TtsStatus, number> {
-  const counts: Record<TtsStatus, number> = { spoken: 0, muted: 0, tierOff: 0, quiet: 0, hidden: 0, unlisted: 0 };
+  const counts: Record<TtsStatus, number> = { spoken: 0, muted: 0, ownSound: 0, tierOff: 0, quiet: 0, hidden: 0, unlisted: 0 };
   for (const entry of ttsPlan().plan) counts[entry.status]++;
   return counts;
 }
@@ -1709,7 +1750,8 @@ function overridesPanel(group: ParentTierGroup): HTMLElement {
     each((b) => {
       const old = readStyle(b).alertSound;
       const keep = old && old !== 'none' ? old : undefined;
-      applyStyle(b, { alertSound: v === 'None' ? 'none' : { id: v, volume: keep?.volume ?? Number(volume.value), positional: keep?.positional } });
+      // A sound file would play over the alert picked here.
+      setRuleSound(b, v === 'None' ? { volume: MAX_ALERT_VOLUME } : { alert: v, volume: keep?.volume ?? Number(volume.value) });
     });
     if (/^\d+$/.test(v)) playAlert(v, Number(volume.value));
   });
@@ -1726,6 +1768,7 @@ function overridesPanel(group: ParentTierGroup): HTMLElement {
     onclick: () => /^\d+$/.test(sndSelect.value) && playAlert(sndSelect.value, Number(volume.value)),
   }, '▶'));
   field('Alert volume', volume, volumeValue);
+  field('Your own sound', ...ruleSoundRow(soundHost, group.label, rules, group.key));
 
   // Light beam
   const effects = styles.map((st) => st.effect);
@@ -2295,6 +2338,7 @@ function itemRuleRow(name: string, rule: ItemRule): HTMLElement {
 const TTS_GROUPS: { status: TtsStatus | 'unknown'; title: string; hint: string }[] = [
   { status: 'spoken', title: 'Saying their name', hint: 'The clip plays instead of the tier\'s alert sound. Switch one off to keep its tier sound.' },
   { status: 'muted', title: 'Switched off', hint: 'These keep their tier\'s alert sound.' },
+  { status: 'ownSound', title: 'Own sound', hint: 'You picked a sound for these, which plays instead of their name.' },
   { status: 'tierOff', title: 'Tier switched off', hint: 'Spoken names are off for their tier (S, A…), so they keep its alert sound. Switch the tier back on in its tier view.' },
   { status: 'quiet', title: 'On a silent tier', hint: 'Their tier plays no alert sound, so they stay quiet. Move one to a louder tier to hear its name.' },
   { status: 'hidden', title: 'Hidden by the filter', hint: 'Hidden items make no sound.' },
@@ -2581,6 +2625,41 @@ const currencyHost: CurrencyHost = {
 // ---------------------------------------------------------------------------
 // Simple mode (simple-view.ts): what it needs from the designer
 
+/** Copies one of the player's sounds into the game's sounds folder; throws when it wouldn't play. */
+async function addSound(name: string, bytes: Uint8Array): Promise<string> {
+  if (!(await preview.isPlayable(bytes))) throw new Error('that isn\'t a sound this app can play.');
+  const path = await api.addSound(name, bytes).catch((err: Error) => {
+    // Electron puts "Error invoking remote method '…': Error: " in front.
+    throw new Error(err.message.replace(/^.*Error: /, ''));
+  });
+  await refreshSoundFiles();
+  return path;
+}
+
+/** Reads a sound a rule names: from the filter folder, or a voice pack the next save copies there. */
+const loadSound = (path: string): Promise<Uint8Array> => api.soundFile(path).catch(() => loadClip(path));
+
+const soundHost: SoundHost = {
+  doc: () => state.doc,
+  edit: (change) => edit(change),
+  status,
+  groups: soundGroups,
+  has: (file) => !state.sounds || state.sounds.known.has(file.toLowerCase()),
+  play: (sound) => {
+    if (sound.file) void playClip(sound.file, () => loadSound(sound.file!), sound.volume).then((ok) => ok || status(`Could not play ${sound.file}.`, true));
+    else if (sound.alert) playAlert(sound.alert, sound.volume);
+  },
+  add: async (file) => {
+    if (file.size > MAX_SOUND_BYTES) throw new Error('that file is over 20 MB.');
+    return addSound(file.name, new Uint8Array(await file.arrayBuffer()));
+  },
+  forRules: async (file) => (isReactionClip(clipFileName(file)) ? addSound(clipFileName(file), await loadSound(file)) : file),
+  speaks: (item) => ttsOn() && ttsPlan().byItem.get(item)?.status === 'spoken',
+  speaking: (rules) => (ttsOn() ? ttsPlan().plan.filter((e) => e.status === 'spoken' && e.rules.some((r) => rules.some((b) => b.id === r.id))).length : 0),
+  setTierSpeaks: setTierTts,
+  itemIcon: icon,
+};
+
 let simpleRenderQueued = false;
 /** Redraws simple mode once the current call is done (prices start loading while a page draws). */
 function queueSimpleRender(): void {
@@ -2648,6 +2727,7 @@ const simpleHost: SimpleHost = {
     voiceVolumeHint,
     setVoiceVolume,
   },
+  sounds: soundHost,
   currency: { ...currencyHost, rerender: queueSimpleRender },
   uniques: uniqueData,
   uniqueGroups,
@@ -2771,6 +2851,7 @@ function itemSection(name: string): HTMLElement {
 
   const spoken = ttsField(name);
   if (spoken) section.append(spoken);
+  section.append(h('div', { class: 'field-label' }, 'Sound'), itemSoundField(soundHost, { item: name }));
 
   // Move-to picker: tiers that list items by name, current tier list first.
   const select = h('select', { id: 'move-target' });
@@ -2825,6 +2906,7 @@ function uniqueSection(base: string, unique: string): HTMLElement {
       h('div', {}, h('h2', { class: 'unique-name' }, unique), h('div', { class: 'muted' }, `Unique ${base}`)),
     ),
   );
+  section.append(h('div', { class: 'field-label' }, `Sound of every unique ${base}`), itemSoundField(soundHost, { item: base, unique: true }));
   const tiers = uniqueTierRules(doc);
   if (!tiers.length) return section;
   const rule = placeUnique(doc, base).block;
@@ -2876,6 +2958,7 @@ function ttsField(name: string): HTMLElement | null {
       ? `Says its name instead of the tier's alert sound${entry.rules.length > 1 ? ` (in ${entry.rules.length} rules)` : ''}.`
       : 'Spoken names are off for this filter.',
     muted: 'Switched off: it keeps the tier\'s alert sound.',
+    ownSound: 'It has a sound of its own, which plays instead.',
     tierOff: `Spoken names are off for ${entry.rules[0] ? (PARENT_TIER_NAMES[parentTierOf(entry.rules[0])!] ?? 'its tier') : 'its tier'}, so it keeps the tier's alert sound.`,
     quiet: 'Its tier plays no alert sound, so it stays quiet.',
     hidden: 'The filter hides it, so it makes no sound.',
@@ -3055,7 +3138,8 @@ function styleSection(block: FilterBlock): HTMLElement {
     return { alertSound: v === '' ? undefined : v === 'None' ? 'none' : { id: v, volume: Number(volume.value), positional: positional.checked } };
   };
   sndSelect.addEventListener('change', () => {
-    apply(soundPatch());
+    // A sound file on the rule would play over the alert picked here.
+    apply({ ...soundPatch(), customSound: undefined });
     if (/^\d+$/.test(sndSelect.value)) playAlert(sndSelect.value, Number(volume.value));
   });
   positional.addEventListener('change', () => apply(soundPatch()));
@@ -3081,8 +3165,7 @@ function styleSection(block: FilterBlock): HTMLElement {
       hasGameSounds() ? null : h('button', { class: 'btn ghost small', onclick: () => void findGame() }, 'Find PoE2…'),
     ),
   );
-  const custom = style.customSound;
-  if (custom && custom !== 'none') section.append(h('div', { class: 'conditions' }, `Custom sound file: ${custom.file}`));
+  section.append(h('div', { class: 'field-label' }, 'Your own sound'), h('div', { class: 'row', id: 'rule-sound-file' }, ...ruleSoundRow(soundHost, tierLabel(block), [block])));
   if (ttsOn()) {
     const speaking = ttsPlan().plan.filter((e) => e.status === 'spoken' && e.rules.includes(block)).map((e) => e.item);
     if (speaking.length) {
@@ -3227,7 +3310,10 @@ async function init(): Promise<void> {
   $('tts-voice').addEventListener('change', (e) => void setVoice((e.target as HTMLSelectElement).value));
   // One preview volume for every sound the designer plays (also on the Voice and Sounds pages).
   $('preview-volume-slot').replaceWith(preview.previewVolumeControl('preview-volume'));
-  window.addEventListener('focus', () => void refreshTtsClips());
+  window.addEventListener('focus', () => {
+    void refreshTtsClips();
+    void refreshSoundFiles();
+  });
   $('category-filter').addEventListener('input', renderCategories);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && state.mode === 'simple' && closeWizardIfOpen(simpleHost)) {
@@ -3273,6 +3359,7 @@ async function init(): Promise<void> {
 
   // The game's alert sounds and the trade site's item list arrive in the background.
   api.alertSounds().then(applySounds).catch(() => undefined);
+  void refreshSoundFiles();
   (window as unknown as { __designerPreview: typeof preview }).__designerPreview = preview;
 
   api

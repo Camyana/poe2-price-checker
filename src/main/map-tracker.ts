@@ -21,9 +21,12 @@ import {
   isClipQuality,
   isValueUnit,
   MapRunTracker,
+  MONTAGE_SECONDS,
+  montageSnaps,
   parseClipItem,
   RitualReader,
   safeName,
+  snapTitle,
   totals,
   trimRuns,
   type ClipQuality,
@@ -31,13 +34,15 @@ import {
   type MapDrop,
   type MapFootage,
   type MapRunRecord,
+  type MontageSnap,
   type MediaKind,
   type WatchList,
   type WatchSettings,
 } from '../core/maps';
 import type { OcrLine } from '../core/mods/reveal';
 import type { MarketCatalog } from '../core/pricing/currency-market';
-import type { ClipPick, FfmpegStatus, FilterTierInfo, MapsPreview, MapsSettings, MapsState } from '../shared/dashboard-ipc';
+import { formatAmount, priceIn, UNIT_SHORT as PRICE_UNITS } from '../core/pricing/exchange-lookup';
+import type { ClipPick, FfmpegStatus, FilterTierInfo, MapsPreview, MapsSettings, MapsState, MontagePick } from '../shared/dashboard-ipc';
 import { findClientLog } from './client-log';
 import { bundledFfmpeg, checkFfmpeg, findFfmpeg, isFfmpegInfo, type FfmpegInfo, type FfmpegProblem } from './ffmpeg';
 import { isFilterTier, type FilterTier } from './filter-tier';
@@ -130,6 +135,10 @@ export class MapTracker {
   private saveTimer: NodeJS.Timeout | null = null;
   private clipping: string | null = null;
   private note: MapsState['note'] = null;
+  /** The montage being made: snaps cut, of how many. */
+  private montaging: { done: number; total: number } | null = null;
+  /** The last montage made, for the note's Open and Show in folder. */
+  private lastMontage: string | null = null;
   private readonly file: string;
   /** Called (debounced) when what the page shows changed. */
   onChange?: () => void;
@@ -634,6 +643,77 @@ export class MapTracker {
     this.changed();
   }
 
+  /**
+   * The montage panel (MontageRequest, from the page: checked): makes a
+   * montage of the drops in the maps picked (core/maps/montage.ts), stops the
+   * one being made, or opens the last one made or shows it in Explorer.
+   */
+  montage(request: unknown): void {
+    const r = (request && typeof request === 'object' ? request : {}) as { make?: unknown; act?: unknown };
+    if (r.act === 'cancel') this.recorder.cancelMontage();
+    else if (r.act === 'open' || r.act === 'folder') {
+      const path = this.lastMontage;
+      if (!path || !existsSync(path)) {
+        this.note = { text: 'That file is gone.', ok: false };
+        this.changed();
+      } else if (r.act === 'folder') shell.showItemInFolder(path);
+      else void shell.openPath(path);
+    } else {
+      const pick = montagePick(r.make);
+      if (pick) void this.makeMontage(pick);
+    }
+  }
+
+  private async makeMontage(pick: MontagePick): Promise<void> {
+    if (this.montaging) return;
+    const c = this.opts.config();
+    c.montageSeconds = pick.seconds;
+    c.montageQuality = pick.quality;
+    c.montageCaptions = pick.captions;
+    this.opts.save();
+    const ids = new Set(pick.runIds);
+    const snaps = montageSnaps(this.runs.filter((r) => ids.has(r.id)), { seconds: pick.seconds, minValue: pick.minValue });
+    if (!snaps.length) {
+      this.note = { text: 'Those maps have no drops on video.', ok: false };
+      this.changed();
+      return;
+    }
+    const maps = new Set(snaps.map((s) => s.runId)).size;
+    const drops = snaps.reduce((n, s) => n + s.drops.length, 0);
+    const title = `${maps === 1 ? `${snaps[0]!.map} - Montage` : `Montage - ${maps} maps`}, ${drops} ${drops === 1 ? 'drop' : 'drops'}`;
+    this.montaging = { done: 0, total: snaps.length };
+    this.note = null;
+    this.changed();
+    try {
+      const path = await this.recorder.montage(
+        snaps,
+        { quality: pick.quality, title, ...(pick.captions ? { captions: (snap: MontageSnap) => this.snapCaption(snap) } : {}) },
+        (done, total) => {
+          this.montaging = { done, total };
+          this.changed();
+        },
+      );
+      this.lastMontage = path;
+      this.note = { text: `Montage saved: ${path}`, ok: true, montage: true };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message !== 'cancelled') log.warn('Map history: montage failed', err);
+      this.note = message === 'cancelled' ? { text: 'Montage stopped.', ok: false } : { text: `The montage could not be made: ${message}`, ok: false };
+    } finally {
+      this.montaging = null;
+      this.changed();
+    }
+  }
+
+  /** A snap's caption: what dropped, then its worth and the map ("1 div \u00b7 Vaal City"). */
+  private snapCaption(snap: MontageSnap): { title: string; sub: string } {
+    const divine = snap.drops.reduce((sum, d) => sum + (d.value ?? 0) * Math.max(1, d.count), 0);
+    const rates = this.watch?.rates;
+    const price = divine > 0 && rates ? priceIn(divine, 'auto', rates) : undefined;
+    const worth = price ? `${formatAmount(price.amount)} ${PRICE_UNITS[price.currency]}` : divine > 0 ? `${formatAmount(divine)} div` : '';
+    return { title: snapTitle(snap), sub: worth ? `${worth}  \u00b7  ${snap.map}` : snap.map };
+  }
+
   /** Cuts the clip picked on a finished run's timeline (ClipPick). */
   async clipAt(runId: unknown, pick: unknown): Promise<void> {
     const run = this.findRun(runId);
@@ -820,6 +900,9 @@ export class MapTracker {
       clipLeadSeconds: c.clipLeadSeconds,
       clipSeconds: c.clipSeconds,
       clipQuality: isClipQuality(c.clipQuality) ? c.clipQuality : 'original',
+      montageSeconds: (MONTAGE_SECONDS as readonly number[]).includes(c.montageSeconds) ? c.montageSeconds : 2,
+      montageQuality: isClipQuality(c.montageQuality) ? c.montageQuality : '1080p60',
+      montageCaptions: c.montageCaptions,
     };
     return {
       enabled: c.enabled,
@@ -835,6 +918,7 @@ export class MapTracker {
       ...(this.watch?.rates ? { rates: this.watch.rates } : {}),
       ffmpeg: this.ffmpegStatus(),
       clipping: this.clipping,
+      montage: this.montaging,
       note: this.note,
     };
   }
@@ -951,4 +1035,14 @@ function applyRecording(c: AppConfig['maps'], v: Partial<MapsSettings>): void {
   c.clipLeadSeconds = n(v.clipLeadSeconds, 0, 120, c.clipLeadSeconds);
   c.clipSeconds = n(v.clipSeconds, 5, 300, c.clipSeconds);
   if (isClipQuality(v.clipQuality)) c.clipQuality = v.clipQuality;
+}
+
+/** A montage picked on the page, checked: null when it isn't one. */
+function montagePick(v: unknown): MontagePick | null {
+  if (!v || typeof v !== 'object') return null;
+  const p = v as Partial<Record<keyof MontagePick, unknown>>;
+  const ids = Array.isArray(p.runIds) ? p.runIds.filter((id): id is string => typeof id === 'string').slice(0, 2000) : [];
+  if (!ids.length || !(MONTAGE_SECONDS as readonly unknown[]).includes(p.seconds) || !isClipQuality(p.quality)) return null;
+  const min = typeof p.minValue === 'number' && Number.isFinite(p.minValue) ? Math.min(1e6, Math.max(0, p.minValue)) : 0;
+  return { runIds: ids, seconds: p.seconds as number, quality: p.quality, minValue: min, captions: p.captions === true };
 }

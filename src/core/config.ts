@@ -27,8 +27,9 @@ export interface AppConfig {
     /** Reads the Well of Souls reveal options off the screen and shows their tiers. */
     revealCheck: string;
     /**
-     * Reads the screen: tier badges on a Well of Souls reveal, or prices
-     * beside a reward list such as the Runes of Aldur page.
+     * Reads the screen: tier badges on a Well of Souls reveal, prices beside
+     * a reward list such as the Runes of Aldur page, or what a hovered map's
+     * biomes do for it.
      */
     screenCheck: string;
     /**
@@ -36,6 +37,12 @@ export interface AppConfig {
      * on screen, Ctrl+O still opens its trade search instead.
      */
     moneyGuides: string;
+    /**
+     * Opens the crafting simulator on the hovered item. Plain Ctrl+T is only
+     * grabbed while the game or this app is in front, so a browser keeps its
+     * new tab key.
+     */
+    craftSim: string;
     /** Opens (or minimises) the currency exchange lookup window. */
     currencyExchange: string;
     /** Opens (or minimises) the dashboard: every feature, and this play session's stats. */
@@ -111,6 +118,11 @@ export interface AppConfig {
      */
     hideWhenUnfocused: boolean;
   };
+  /** The crafting simulator (Ctrl+T). */
+  crafting: {
+    /** Its zoom, from the slider in its title bar: 0.9 = 90%. */
+    scale: number;
+  };
   /**
    * How every overlay looks (price check, mod tiers, screen check tags,
    * campaign guide): set in the Appearance window (tray menu). theme: a
@@ -119,6 +131,17 @@ export interface AppConfig {
    * solid the panels are (0.6 to 1).
    */
   appearance: AppearanceSettings;
+  /** The Atlas passives the player has, for the biome panel (Ctrl+Q over a map; src/main/biome-panel.ts). */
+  atlas: {
+    /**
+     * Those that depend on a map's biome, as the panel's picker marks them:
+     * "Water Adept", or "Water Mastery: Gold" for one with options
+     * (src/core/atlas/map-biomes.ts).
+     */
+    passives: string[];
+    /** The picker has been through once; until then the panel opens on it. */
+    setUp: boolean;
+  };
   /** The sale tracker window (src/main/sales-tracker.ts). */
   sales: {
     /** The player's trade account as the trade site shows it ("Name#1234"). Empty = not set up. */
@@ -210,6 +233,12 @@ export interface AppConfig {
      * '720p30' (encoded smaller, to share). The clip picker remembers the last one.
      */
     clipQuality: string;
+    /** A montage of drops: seconds of each drop's snap (1, 1.5, 2 or 3). The montage panel remembers the last ones. */
+    montageSeconds: number;
+    /** ...its size: 'original' (the maps' own size), '1080p60' or '720p30'. */
+    montageQuality: string;
+    /** ...and each drop's name and worth written on its snap. */
+    montageCaptions: boolean;
   };
 }
 
@@ -232,6 +261,9 @@ export const DEFAULT_CONFIG: AppConfig = {
     // Since 2026-12-14. Ctrl+O on the price overlay keeps opening the
     // trade search: main hands the key to the overlay while one is shown.
     moneyGuides: 'CommandOrControl+O',
+    // Since 2026-12-22, the player's pick. A letter, so the game sees it too:
+    // a skill in the T slot of its second skill bar fires as well.
+    craftSim: 'CommandOrControl+T',
     // Since 2026-12-18. The game binds F1 (performance overlay) and F8 (screenshot) by default; F9 is free.
     currencyExchange: 'F9',
     // Since 2026-12-18, also free in the game's default keys.
@@ -259,7 +291,14 @@ export const DEFAULT_CONFIG: AppConfig = {
     inventoryWidthRatio: 0.6163,
     hideWhenUnfocused: true,
   },
+  crafting: {
+    scale: 1,
+  },
   appearance: { ...DEFAULT_APPEARANCE },
+  atlas: {
+    passives: [],
+    setUp: false,
+  },
   sales: {
     account: '',
     overnight: true,
@@ -300,6 +339,9 @@ export const DEFAULT_CONFIG: AppConfig = {
     clipLeadSeconds: 20,
     clipSeconds: 30,
     clipQuality: 'original',
+    montageSeconds: 2,
+    montageQuality: '1080p60',
+    montageCaptions: true,
   },
 };
 

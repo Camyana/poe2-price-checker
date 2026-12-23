@@ -1,0 +1,148 @@
+/*
+ * Biome panel (Ctrl+Q over a map on the Atlas). The look comes from the price
+ * checker's ../styles.css; this file lays out the panel and gives each biome
+ * its colour.
+ */
+
+html, body { height: 100%; }
+
+.titlebar { height: auto; min-height: 36px; padding: 5px 6px 5px 12px; }
+.map-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--serif);
+  font-size: calc(18px * var(--text-scale));
+  line-height: 1.2;
+  color: var(--gold-1);
+}
+[data-view='picker'] .map-name { font-size: calc(16px * var(--text-scale)); color: var(--text); }
+
+.content { gap: 8px; padding: 10px 10px 4px; }
+
+/* ---------- Biomes: a coloured name, the same on the card and in the picker ---------- */
+
+.b-water { --biome: #5fb4e8; }
+.b-mountain { --biome: #b9b3a8; }
+.b-grass { --biome: #9ccc5a; }
+.b-forest { --biome: #55b57a; }
+.b-swamp { --biome: #a8a45c; }
+.b-desert { --biome: #e0b566; }
+.b-ocean, .b-island { --biome: #56c8c0; }
+.b-ezomyte-city, .b-faridun-city, .b-vaal-city { --biome: var(--gold-1); }
+
+.biome {
+  font-family: var(--serif);
+  font-size: calc(16px * var(--text-scale));
+  line-height: 1.2;
+  color: var(--biome, var(--text));
+}
+
+.section { padding: 8px 10px 9px; display: grid; gap: 7px; }
+.section-head, .group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.from { color: var(--label); font-size: calc(12px * var(--text-scale)); }
+
+.passive-art {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--frame);
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+.passive-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+.effect { display: flex; gap: 9px; }
+.effect .passive-art { border-color: var(--frame-hi); }
+.effect-body { min-width: 0; }
+.effect-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; color: var(--text); font-size: calc(14px * var(--text-scale)); font-weight: 600; }
+.option-name { color: var(--accent-strong); }
+.effect-line { margin-top: 3px; color: var(--mod-on); font-size: calc(13px * var(--text-scale)); line-height: 1.35; }
+.missing { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); line-height: 1.35; }
+
+/* The number the game shows on a choice passive. */
+.option-number {
+  flex: none;
+  min-width: calc(16px * var(--text-scale));
+  padding: 0 4px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  color: var(--accent);
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 700;
+  line-height: calc(14px * var(--text-scale));
+  text-align: center;
+}
+
+/* ---------- Picker ---------- */
+
+.group { padding: 6px 8px; }
+.group-head { color: var(--text); font-size: calc(13px * var(--text-scale)); font-weight: 600; padding: 0 2px 5px; }
+.group-rows { display: grid; gap: 4px; }
+/* A biome's two passives share a row with its name. */
+.group.terrain { display: grid; grid-template-columns: calc(84px * var(--text-scale)) minmax(0, 1fr); align-items: center; }
+.group.terrain .group-head { padding: 0 2px; }
+.group.terrain .group-rows { grid-template-columns: calc(84px * var(--text-scale)) minmax(0, 1fr); align-items: center; }
+.group.cities .group-rows { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.group.cities .pick.choice { grid-column: 1 / -1; }
+
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 3px 7px 3px 4px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: calc(12.5px * var(--text-scale));
+  text-align: left;
+}
+.pick .passive-art { width: 26px; height: 26px; filter: grayscale(1) brightness(0.65); }
+.pick.on { color: var(--text); }
+.pick.on .passive-art { filter: none; border-color: var(--accent); }
+button.pick, .option { cursor: pointer; }
+button.pick { border-color: var(--control-edge); }
+button.pick:hover, .option:hover { border-color: var(--frame-hi); color: var(--text); }
+button.pick.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.pick-name { min-width: 0; line-height: 1.2; }
+.group.terrain .pick-name { flex: none; }
+.group.extra .pick-name { flex: 0 0 calc(150px * var(--text-scale)); }
+.group.cities .pick.choice .pick-name { flex: 0 0 calc(150px * var(--text-scale)); }
+
+.options { display: flex; flex-wrap: wrap; gap: 4px; }
+.option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 5px;
+  border: 1px solid var(--control-edge);
+  border-radius: 3px;
+  background: var(--bg-sunken);
+  color: var(--biome, var(--soft-text));
+  font: inherit;
+  font-size: calc(12.5px * var(--text-scale));
+}
+.option .option-number { color: var(--muted); }
+.option.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text); }
+.option.on .option-number { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+
+/* ---------- Footer ---------- */
+
+.biome-footer { flex: none; display: flex; align-items: center; gap: 10px; padding: 7px 10px 9px; }
+.hint { color: var(--muted); font-size: calc(12px * var(--text-scale)); }
+.panel-button {
+  flex: none;
+  padding: 4px 12px;
+  border: 1px solid var(--control-edge);
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--button-1), var(--button-2));
+  color: var(--soft-text);
+  font: inherit;
+  font-size: calc(13px * var(--text-scale));
+  cursor: pointer;
+}
+.panel-button:hover { border-color: var(--frame-hi); background: linear-gradient(180deg, var(--button-hover-1), var(--button-hover-2)); color: var(--text); }
+.panel-button.primary { border-color: var(--accent); color: var(--accent-strong); }

@@ -184,7 +184,7 @@ export function av1Quality(quality: number): number {
 }
 
 /** ffmpeg's video encoder arguments for one encoder, quality and bitrate cap. */
-function videoArgs(encoder: VideoEncoder | Av1Encoder, quality: number, maxMbps: number): string[] {
+export function videoArgs(encoder: VideoEncoder | Av1Encoder, quality: number, maxMbps: number): string[] {
   const q = String(Math.round(quality));
   const max = Math.round(maxMbps);
   const rate = max > 0 ? ['-maxrate', `${max}M`, '-bufsize', `${max * 2}M`] : [];

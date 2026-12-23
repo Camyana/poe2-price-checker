@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { catalogFromTradeStatic, type CatalogItem } from '../core/filter/catalog';
 import { filterDisplayName, filterFileName } from '../core/filter/file-names';
+import { isSoundPath, MAX_SOUND_BYTES, soundFileName, SOUNDS_FOLDER } from '../core/filter/sound-files';
 import { clampVolume, isTtsClipFile } from '../core/filter/tts';
 import { uniqueBasesFromTrade, type UniqueBase } from '../core/filter/unlisted-uniques';
 import { isVoiceId, isVoiceScale, scaledFiles, voiceClipPath, type VoicePackInfo, type VoiceScale } from '../core/filter/voices';
@@ -18,6 +19,7 @@ import {
   type MarketData,
   type ReloadInGameResult,
   type SaveResult,
+  type SoundFileListing,
   type TtsClipListing,
   type TtsSettings,
   type UniqueData,
@@ -65,6 +67,10 @@ function isRepoRoot(dir: string): boolean {
     return false;
   }
 }
+
+/** How deep the search for sound files goes below the filter folder, and how many it lists at most. */
+const SOUND_FOLDER_DEPTH = 4;
+const MAX_SOUND_FILES = 20_000;
 
 /** Clips a pack folder holds besides its spoken names: the card previews. */
 const isPreviewFile = (name: string) => name.toLowerCase().startsWith('preview-');
@@ -118,6 +124,9 @@ export class FilterDesigner {
     ipcMain.handle(FD_IPC.voicePacks, () => this.voicePacks());
     ipcMain.handle(FD_IPC.voiceClip, (_e, pack: string, file: string) => this.voiceClip(pack, file));
     ipcMain.handle(FD_IPC.installVoice, (_e, pack: string, scale?: unknown) => this.installVoice(pack, isVoiceScale(scale) ? scale : 'full'));
+    ipcMain.handle(FD_IPC.soundFiles, () => this.soundFiles());
+    ipcMain.handle(FD_IPC.soundFile, (_e, path: unknown) => this.soundFile(path));
+    ipcMain.handle(FD_IPC.addSound, (_e, name: unknown, bytes: unknown) => this.addSound(name, bytes));
     ipcMain.handle(FD_IPC.market, (_e, refresh?: boolean) =>
       this.loadMarket ? this.loadMarket(refresh === true) : { items: [], source: 'none', warning: 'No price source is set up.' },
     );
@@ -447,6 +456,53 @@ export class FilterDesigner {
     }
     if (copied) log.info(`Voice pack ${id}: copied ${copied} of ${files.length} clips into ${root}`);
     return { copied, total: files.length, folder: dirname(join(root, ...voiceClipPath(id, files[0]!).split('/'))) };
+  }
+
+  // --- Your own drop sounds ---------------------------------------------------
+
+  private async soundFiles(): Promise<SoundFileListing> {
+    const folder = gameFilterFolder();
+    const files: string[] = [];
+    const walk = async (dir: string, prefix: string, depth: number): Promise<void> => {
+      const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+      for (const e of entries) {
+        if (files.length >= MAX_SOUND_FILES) return;
+        const path = prefix + e.name;
+        if (e.isFile() && isSoundPath(path)) files.push(path);
+        else if (e.isDirectory() && depth < SOUND_FOLDER_DEPTH && !e.name.startsWith('.')) await walk(join(dir, e.name), `${path}/`, depth + 1);
+      }
+    };
+    await walk(folder, '', 0);
+    return { folder, files: files.sort((a, b) => a.localeCompare(b)) };
+  }
+
+  private async soundFile(path: unknown): Promise<Uint8Array> {
+    if (!isSoundPath(path)) throw new Error('Not a sound file in the filter folder.');
+    const full = join(gameFilterFolder(), ...path.split('/'));
+    if ((await stat(full)).size > MAX_SOUND_BYTES) throw new Error('That file is too long to preview.');
+    return new Uint8Array(await readFile(full));
+  }
+
+  /** Never replaces a sound: the same file twice is the one already there, another one by that name gets a number. */
+  private async addSound(name: unknown, bytes: unknown): Promise<string> {
+    const wanted = typeof name === 'string' ? soundFileName(name) : undefined;
+    if (!wanted || !(bytes instanceof Uint8Array)) throw new Error('Only .mp3 and .wav files work as drop sounds.');
+    if (!bytes.length || bytes.length > MAX_SOUND_BYTES) throw new Error(bytes.length ? 'That file is over 20 MB.' : 'That file is empty.');
+    const dir = join(gameFilterFolder(), SOUNDS_FOLDER);
+    await mkdir(dir, { recursive: true });
+    const ext = extname(wanted);
+    const base = basename(wanted, ext);
+    for (let i = 1; ; i++) {
+      const file = i === 1 ? wanted : `${base} (${i})${ext}`;
+      const to = join(dir, file);
+      if (existsSync(to)) {
+        if ((await readFile(to)).equals(bytes)) return `${SOUNDS_FOLDER}/${file}`;
+        continue;
+      }
+      await writeFile(to, bytes, { flag: 'wx' });
+      log.info(`Added drop sound ${to}`);
+      return `${SOUNDS_FOLDER}/${file}`;
+    }
   }
 
   private async catalog(): Promise<CatalogItem[]> {

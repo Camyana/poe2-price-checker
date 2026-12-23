@@ -9,6 +9,8 @@ await rm('dist', { recursive: true, force: true });
 await mkdir('dist/renderer/guide', { recursive: true });
 await mkdir('dist/renderer/tiers', { recursive: true });
 await mkdir('dist/renderer/reveal', { recursive: true });
+await mkdir('dist/renderer/biomes', { recursive: true });
+await mkdir('dist/renderer/crafting', { recursive: true });
 await mkdir('dist/renderer/money-guides', { recursive: true });
 await mkdir('dist/renderer/currency-exchange', { recursive: true });
 await mkdir('dist/renderer/sales', { recursive: true });
@@ -86,6 +88,36 @@ await Promise.all([
     ...common,
     entryPoints: ['src/renderer/reveal/reveal.ts'],
     outfile: 'dist/renderer/reveal/reveal.js',
+    platform: 'browser',
+    format: 'iife',
+  }),
+  build({
+    ...common,
+    entryPoints: ['src/preload/biomes.ts'],
+    outfile: 'dist/preload/biomes.js',
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron'],
+  }),
+  build({
+    ...common,
+    entryPoints: ['src/renderer/biomes/biomes.ts'],
+    outfile: 'dist/renderer/biomes/biomes.js',
+    platform: 'browser',
+    format: 'iife',
+  }),
+  build({
+    ...common,
+    entryPoints: ['src/preload/crafting.ts'],
+    outfile: 'dist/preload/crafting.js',
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron'],
+  }),
+  build({
+    ...common,
+    entryPoints: ['src/renderer/crafting/crafting.ts'],
+    outfile: 'dist/renderer/crafting/crafting.js',
     platform: 'browser',
     format: 'iife',
   }),
@@ -234,6 +266,12 @@ await cp('src/renderer/tiers/index.html', 'dist/renderer/tiers/index.html');
 await cp('src/renderer/tiers/tiers.css', 'dist/renderer/tiers/tiers.css');
 await cp('src/renderer/reveal/index.html', 'dist/renderer/reveal/index.html');
 await cp('src/renderer/reveal/reveal.css', 'dist/renderer/reveal/reveal.css');
+await cp('src/renderer/biomes/index.html', 'dist/renderer/biomes/index.html');
+await cp('src/renderer/biomes/biomes.css', 'dist/renderer/biomes/biomes.css');
+await cp('src/renderer/crafting/index.html', 'dist/renderer/crafting/index.html');
+await cp('src/renderer/crafting/crafting.css', 'dist/renderer/crafting/crafting.css');
+// Its data's licence asks for the notice in every copy.
+await cp('src/core/crafting/CRAFTED-EXILE-LICENSE.txt', 'dist/renderer/crafting/CRAFTED-EXILE-LICENSE.txt');
 await cp('src/renderer/money-guides/index.html', 'dist/renderer/money-guides/index.html');
 await cp('src/renderer/money-guides/guides.css', 'dist/renderer/money-guides/guides.css');
 await cp('src/renderer/currency-exchange/index.html', 'dist/renderer/currency-exchange/index.html');

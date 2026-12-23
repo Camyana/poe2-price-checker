@@ -61,6 +61,8 @@ export const DASHBOARD_IPC = {
   mapsDeleteVideo: 'dashboard:maps-delete-video',
   /** invoke(runId): ends the map being run now (its video stops and is joined). */
   mapsEnd: 'dashboard:maps-end',
+  /** invoke(MontageRequest): makes a montage of drops, stops it, or opens the last one. */
+  mapsMontage: 'dashboard:maps-montage',
   /** invoke('restart' | 'later'): restarts into the downloaded update, or closes the update banner for that version. */
   appUpdate: 'dashboard:app-update',
   /** main -> renderer: fresh state (new log lines, every few seconds while open). */
@@ -126,7 +128,27 @@ export interface MapsSettings {
   clipSeconds: number;
   /** How the last clip was saved (CLIP_QUALITIES in core/maps): the picker starts on it. */
   clipQuality: ClipQuality;
+  /** The montage panel starts on the last montage's choices. */
+  montageSeconds: number;
+  montageQuality: ClipQuality;
+  montageCaptions: boolean;
 }
+
+/** A montage of drops, as picked in its panel (core/maps/montage.ts). */
+export interface MontagePick {
+  /** The maps whose drops it shows. */
+  runIds: string[];
+  /** Seconds of each drop (MONTAGE_SECONDS). */
+  seconds: number;
+  quality: ClipQuality;
+  /** Only drops worth this much or more (divine); 0 for every drop noted. */
+  minValue: number;
+  /** Each drop's name and worth written on it. */
+  captions: boolean;
+}
+
+/** What the montage panel asks: make one, stop the one being made, or open the last one made. */
+export type MontageRequest = { make: MontagePick } | { act: 'cancel' | 'open' | 'folder' };
 
 /** A clip picked on the player's timeline: seconds into the map's video, and how to save it. */
 export interface ClipPick {
@@ -194,8 +216,11 @@ export interface MapsState {
   ffmpeg: FfmpegStatus;
   /** The clip being cut: `${runId}#${drop}`. */
   clipping: string | null;
+  /** The montage being made: snaps cut so far, of how many. */
+  montage: { done: number; total: number } | null;
   /** The last clip's outcome; `clip`: the clip just saved, for its Open and Show in folder buttons (target as mapsOpen takes it). */
-  note: { text: string; ok: boolean; clip?: { runId: string; target: number | string } } | null;
+  /** `montage`: the montage just made, for the same buttons (mapsMontage open and folder). */
+  note: { text: string; ok: boolean; clip?: { runId: string; target: number | string }; montage?: true } | null;
 }
 
 /** The content area an app's page fills, in window pixels. */
@@ -204,8 +229,6 @@ export interface PageArea {
   y: number;
   width: number;
   height: number;
-  /** Measured with the narrow rail (an app's page on show); main only uses these. */
-  narrow?: boolean;
 }
 
 /** What the window's preload exposes as `window.dashboard`. */
@@ -235,6 +258,7 @@ export interface DashboardBridge {
   mapsClipAt(runId: string, pick: ClipPick): Promise<DashboardState>;
   mapsDeleteVideo(runId: string): Promise<DashboardState>;
   mapsEnd(runId: string): Promise<DashboardState>;
+  mapsMontage(request: MontageRequest): Promise<DashboardState>;
   appUpdate(action: 'restart' | 'later'): Promise<DashboardState>;
   setArea(area: PageArea): void;
   onUpdate(listener: (state: DashboardState) => void): void;

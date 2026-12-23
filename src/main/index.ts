@@ -21,7 +21,7 @@ import type { UpdateState } from '../core/update-status';
 import { RateLimiter } from '../core/trade/rate-limiter';
 import { TradeApi } from '../core/trade/trade-api';
 import { IPC } from '../shared/ipc';
-import { acceleratorModifiers, isFindKey } from '../core/copy-keys';
+import { acceleratorModifiers, isFindKey, isNewTabKey } from '../core/copy-keys';
 import { CampaignGuideOverlay, label } from './campaign-guide';
 import { ConfigStore } from './config-store';
 import { DEFAULT_CONFIG } from '../core/config';
@@ -52,6 +52,8 @@ import { PriceCheckService } from './price-check-service';
 import { isSignedIn, openSignIn, poeFetch, signOut } from './poe-account';
 import { loggedFetch } from './check-log';
 import type { OcrLine } from '../core/mods/reveal';
+import { BiomePanel } from './biome-panel';
+import { CraftOverlay } from './craft-overlay';
 import { RevealOverlay } from './reveal-overlay';
 import { SalesTracker } from './sales-tracker';
 import { TierChecker } from './tier-checker';
@@ -139,14 +141,18 @@ async function start(): Promise<void> {
   // Escape is only grabbed while a popup (price overlay or tier panel) is open, so the game keeps it otherwise.
   let tiers: TierChecker | null = null;
   let reveal: RevealOverlay | null = null;
+  let biomes: BiomePanel | null = null;
+  let craft: CraftOverlay | null = null;
   /** The window in front, while the foreground watcher runs; undefined when it doesn't. */
   let lastForeground: ForegroundWindow | undefined;
   const syncCloseKey = () => {
-    if (overlay.visible || tiers?.visible || reveal?.visible) {
+    if (overlay.visible || tiers?.visible || reveal?.visible || biomes?.visible || craft?.visible) {
       hotkeys.set('close', store.get().hotkeys.closeOverlay, () => {
         overlay.hide();
         tiers?.hide();
         reveal?.hide();
+        biomes?.hide();
+        craft?.hide();
       });
     } else hotkeys.clear('close');
   };
@@ -154,16 +160,33 @@ async function start(): Promise<void> {
   tiers = new TierChecker(() => label(store.get().hotkeys.tierCheck), syncCloseKey);
   // Reward lists are priced with their own checker so the price overlay's state is left alone.
   let rewardChecker: PriceChecker | null = null;
+  const screenCheckKey = () => label(store.get().hotkeys.screenCheck || store.get().hotkeys.revealCheck);
+  biomes = new BiomePanel(store, screenCheckKey, syncCloseKey);
   reveal = new RevealOverlay(
-    () => label(store.get().hotkeys.screenCheck || store.get().hotkeys.revealCheck),
+    screenCheckKey,
     () => tiers!.lastItem,
     syncCloseKey,
     () => (rewardChecker ??= createChecker(store)).context(),
     () => (lastForeground ? isGameWindow(lastForeground) : undefined),
+    biomes,
   );
   // Copies with Ctrl+Alt+C only while Alt doesn't pin tooltips in the game.
   const gameKeys = new GameKeyBindings();
   const service = new PriceCheckService(overlay, createChecker(store), () => !gameKeys.altPinsPopups(), new LastPrices(lastPricesFile()));
+  // Currency prices and art come through the overlay's checker (same league and caches).
+  craft = new CraftOverlay(
+    () => store.get().overlay,
+    {
+      get: () => store.get().crafting.scale,
+      set: (scale) => {
+        store.get().crafting.scale = scale;
+        store.save();
+      },
+    },
+    () => label(store.get().hotkeys.craftSim),
+    () => service.context(),
+    syncCloseKey,
+  );
   // "Reload in game" types /reloaditemfilter in the game's chat. e2e runs never
   // type into a real window: they only note which filter asked.
   const filterReloads: string[] = [];
@@ -179,7 +202,12 @@ async function start(): Promise<void> {
     designerUniquePrices(() => service.context()),
   );
   const guide = new CampaignGuideOverlay(store);
-  const moneyGuides = new MoneyGuides(() => service.context(), () => void designer.open());
+  // The guides hand trade searches to the Trade market page and charts to the
+  // Currency exchange page; both are made below, before anything can call these.
+  const moneyGuides = new MoneyGuides(() => service.context(), () => void designer.open(), {
+    openMarket: (url) => void tradeMarket.open(url),
+    openExchange: (name) => void currencyExchange.open(name),
+  });
   // Looks up any Currency Exchange item through the overlay's checker (same league and poe.ninja cache).
   // e2e runs note the trade pages it would open instead of opening a browser.
   const tradeLinks: string[] = [];
@@ -383,6 +411,21 @@ async function start(): Promise<void> {
     return hotkeys.set('filterDesigner', key, onDesignerKey);
   };
 
+  /** The same for the crafting simulator's key: Ctrl+T is a browser's new tab. */
+  const syncCraftKey = (): boolean => {
+    const key = store.get().hotkeys.craftSim;
+    if (isNewTabKey(key) && !gameOrAppInFront) {
+      hotkeys.clear('craftSim');
+      return true;
+    }
+    return hotkeys.set('craftSim', key, () => {
+      // It opens where the price check does.
+      overlay.hide();
+      tiers!.hide();
+      craft!.toggle(acceleratorModifiers(key)).catch((err) => log.error(err));
+    });
+  };
+
   const onForeground = (fg: ForegroundWindow) => {
     lastForeground = fg;
     const allowed = overlaysAllowed(fg, process.pid);
@@ -391,6 +434,7 @@ async function start(): Promise<void> {
     if (allowed !== gameOrAppInFront) {
       gameOrAppInFront = allowed;
       syncDesignerKey();
+      syncCraftKey();
     }
   };
   let foregroundOk = !e2e;
@@ -398,9 +442,11 @@ async function start(): Promise<void> {
     const config = store.get();
     const gate = foregroundOk && config.overlay.hideWhenUnfocused;
     overlayGate.setEnabled(gate);
-    // Ctrl+F as the designer's key needs the foreground too, gate or not, and
-    // so does the Map history (it reads the screen only while the game is in front).
-    if (gate || (foregroundOk && (isFindKey(config.hotkeys.filterDesigner) || config.maps.enabled))) {
+    // Ctrl+F as the designer's key and Ctrl+T as the simulator's need the
+    // foreground too, gate or not, and so does the Map history (it reads the
+    // screen only while the game is in front).
+    const lentKey = isFindKey(config.hotkeys.filterDesigner) || isNewTabKey(config.hotkeys.craftSim);
+    if (gate || (foregroundOk && (lentKey || config.maps.enabled))) {
       foreground.start();
     } else {
       foreground.stop();
@@ -408,6 +454,7 @@ async function start(): Promise<void> {
       if (!gameOrAppInFront) {
         gameOrAppInFront = true;
         syncDesignerKey();
+        syncCraftKey();
       }
     }
   };
@@ -423,6 +470,7 @@ async function start(): Promise<void> {
   let currencyKeyOk = true;
   let dashboardKeyOk = true;
   let tierKeyOk = true;
+  let craftKeyOk = true;
   let revealKeyOk = true;
   let guideKeysOk = true;
   let rebuildTrayMenu = () => {};
@@ -458,6 +506,7 @@ async function start(): Promise<void> {
     // a Ctrl+click right after the check still has Ctrl in the game.
     const ok = hotkeys.set('priceCheck', config.hotkeys.priceCheck, () => {
       tiers!.hide();
+      craft!.hide();
       service.checkItemUnderCursor(acceleratorModifiers(config.hotkeys.priceCheck)).catch((err) => log.error(err));
     });
     const designerOk = syncDesignerKey();
@@ -476,6 +525,7 @@ async function start(): Promise<void> {
       overlay.hide();
       tiers!.checkItemUnderCursor(acceleratorModifiers(config.hotkeys.tierCheck)).catch((err) => log.error(err));
     });
+    craftKeyOk = syncCraftKey();
     revealKeyOk = [
       hotkeys.set('revealCheck', config.hotkeys.revealCheck, () => {
         reveal!.toggle().catch((err) => log.error(err));
@@ -595,6 +645,7 @@ async function start(): Promise<void> {
     currencyExchange: !currencyKeyOk,
     dashboard: !dashboardKeyOk,
     tierCheck: !tierKeyOk,
+    craftSim: !craftKeyOk,
     screenCheck: !revealKeyOk,
     guide: !guideKeysOk,
   });
@@ -648,6 +699,8 @@ async function start(): Promise<void> {
                 { label: 'Price check', click: () => overlay.openDevTools() },
                 { label: 'Mod tiers', click: () => tiers!.openDevTools() },
                 { label: 'Screen check', click: () => reveal!.openDevTools() },
+                { label: 'Map biomes', click: () => biomes!.openDevTools() },
+                { label: 'Crafting simulator', click: () => craft!.openDevTools() },
                 { label: 'Campaign guide', click: () => guide.openDevTools() },
                 { label: 'Money making guides', click: () => moneyGuides.openDevTools() },
                 { label: 'Currency exchange', click: () => currencyExchange.openDevTools() },
@@ -741,9 +794,13 @@ async function start(): Promise<void> {
       },
       checkTiers: (text: string) => tiers!.checkText(text),
       tierState: () => tiers!.state,
+      /** Opens the crafting simulator on an item's text, or as its key does over nothing. */
+      craftText: (text?: string) => craft!.show(text),
       revealLines: (lines: OcrLine[]) => reveal!.showLines(lines),
       rewardLines: (lines: OcrLine[]) => reveal!.showRewards(lines),
       rumourLines: (lines: OcrLine[]) => reveal!.showRumours(lines),
+      atlasMapLines: (lines: OcrLine[]) => reveal!.showMap(lines),
+      biomeState: () => biomes!.state,
       revealBusy: (cursor?: { x: number; y: number }) => reveal!.showBusy(undefined, cursor),
       revealState: () => reveal!.state,
       /**
@@ -787,6 +844,8 @@ async function start(): Promise<void> {
     guide.destroy();
     tiers!.destroy();
     reveal!.destroy();
+    biomes!.destroy();
+    craft!.destroy();
     sales.destroy();
     sessionTracker.stop();
     mapTracker.stop();

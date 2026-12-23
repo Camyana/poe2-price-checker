@@ -17,6 +17,7 @@
     "market": "npm run build && node scripts/electron-dev.mjs . --trade-market",
     "dashboard": "npm run build && node scripts/electron-dev.mjs . --dashboard",
     "mod-data": "node scripts/build-mod-data.mjs",
+    "craft-data": "node scripts/build-craft-data.mjs",
     "stat-sweep": "node scripts/stat-sweep.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

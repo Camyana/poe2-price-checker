@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The passives' art comes from poe2db's CDN, as in the money making guides. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://cdn.poe2db.tw"
+    />
+    <title>Map biomes</title>
+    <!-- The price checker's theme, then the biome panel's own layout. -->
+    <link rel="stylesheet" href="../styles.css" />
+    <link rel="stylesheet" href="biomes.css" />
+  </head>
+  <body>
+    <main id="panel" class="panel">
+      <header id="titlebar" class="titlebar">
+        <div id="title" class="map-name"></div>
+        <button id="close" class="icon-button" title="Close (Esc)" aria-label="Close">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </button>
+      </header>
+      <section id="content" class="content"></section>
+      <footer id="footer" class="biome-footer"></footer>
+    </main>
+    <script src="biomes.js"></script>
+  </body>
+</html>

@@ -25,7 +25,7 @@ export const ABYSS_RULES = {
 };
 
 /** One mod as found on the item: its lines plus what the advanced header said. */
-interface ModBlock {
+export interface ModBlock {
   lines: string[];
   values: number[][];
   source: ModSource;
@@ -55,7 +55,7 @@ function parseHeader(inner: string): Pick<ModBlock, 'type' | 'affix' | 'gameTier
  * "{ ... Modifier ... }" header starts a block; with plain Ctrl+C text every
  * line is its own block and hybrid mods are joined later.
  */
-function modBlocks(text: string, item: ParsedItem): { blocks: ModBlock[]; advanced: boolean; unrevealed: number } {
+export function modBlocks(text: string, item: ParsedItem): { blocks: ModBlock[]; advanced: boolean; unrevealed: number } {
   const sections = splitSections(text);
   const blocks: ModBlock[] = [];
   const plain: ModBlock[] = [];

@@ -1,4 +1,5 @@
 import type { Box, OcrLine } from '../mods/reveal';
+import { editDistance, squash } from '../text-distance';
 
 /**
  * Island Rumours: hovering an Uncharted Waters node on the Atlas shows a
@@ -72,23 +73,6 @@ export interface RumourPanel {
   /** Where the panel's text starts and ends across the screen: its tags go beside it. */
   left: number;
   right: number;
-}
-
-/** Lowercase letters and digits only: OCR splits and joins words. */
-function squash(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9]/g, '');
-}
-
-function editDistance(a: string, b: string): number {
-  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const cur = [i];
-    for (let j = 1; j <= b.length; j++) {
-      cur.push(Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)));
-    }
-    prev = cur;
-  }
-  return prev[b.length]!;
 }
 
 /** Whether `text` reads as `word` give or take `slack` letters. */

@@ -148,7 +148,7 @@ test('shows the play session from Client.txt and opens the features', async () =
   await expect(page.locator('.char-stats .stat').last().locator('.stat-value')).toHaveText('50m');
   await expect(page.locator('.progress-meta')).toContainText('to level 88');
 
-  // The rail is text only: names, no icons or art (initials wait for the narrow rail).
+  // The rail is text only: names, no icons or art (initials only once it is collapsed).
   await expect(page.locator('.tile img, .tile svg')).toHaveCount(0);
   await expect(page.locator('[data-feature="home"] .tile-name')).toHaveText('Dashboard');
   await expect(page.locator('.tile-short').first()).toBeHidden();
@@ -170,7 +170,7 @@ test('shows the play session from Client.txt and opens the features', async () =
   await page.locator('[data-feature="moneyGuides"]').click();
   await expect.poll(() => app.windows().some((w) => w.url().includes('/money-guides/'))).toBe(true);
 
-  // Apps open inside this window: the rail narrows to initials and the app fills the rest.
+  // Apps open inside this window beside the rail, which stays as it was (expanded).
   const mainWindow = () =>
     app.evaluate(({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((b) => b.webContents.getURL().includes('/dashboard/'))!;
@@ -178,24 +178,48 @@ test('shows the play session from Client.txt and opens the features', async () =
       return { windows: BrowserWindow.getAllWindows().length, title: w.getTitle(), views: views.map((v) => ({ ...v.getBounds(), visible: v.getVisible() })) };
     });
   await expect.poll(async () => (await mainWindow()).title).toBe('Money Making Guides - PoE2 Price Checker');
-  await expect(page.locator('body')).toHaveClass(/narrow/);
+  await expect(page.locator('body')).toHaveClass(/paged/);
+  await expect(page.locator('body')).not.toHaveClass(/collapsed/);
+  await expect(page.locator('#session-card')).toBeHidden();
   await expect(page.locator('#page-name')).toHaveText('Money making guides');
   await expect(page.locator('[data-feature="moneyGuides"]')).toHaveClass(/active/);
+  await expect(page.locator('[data-feature="moneyGuides"] .tile-name')).toBeVisible();
+  await expect(page.locator('.tile-short:visible')).toHaveCount(0);
+  const toggle = page.locator('#rail-toggle');
+  await expect(toggle).toHaveText('Collapse');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  let area = await page.locator('#page-area').boundingBox();
+  expect(Math.round(area!.x)).toBeGreaterThan(200);
+  await expect.poll(async () => (await mainWindow()).views[0]).toMatchObject({ x: Math.round(area!.x), y: Math.round(area!.y), visible: true });
+  await page.screenshot({ path: join(root, 'e2e/screenshots', 'dashboard-app-expanded.png') });
+  // The button collapses the rail to initials, and the app's page widens to fill the room.
+  await toggle.click();
+  await expect(page.locator('body')).toHaveClass(/collapsed/);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toHaveAttribute('aria-label', 'Expand the menu');
   await expect(page.locator('.tile-short:visible')).toHaveText(['D', 'TM', 'POB', 'CE', 'LFD', 'MMG', 'MS', 'MH', 'K', 'OA', 'G']);
   await expect(page.locator('.tile-name:visible')).toHaveCount(0);
   await expect(page.locator('[data-feature="moneyGuides"]')).toHaveAttribute('aria-label', 'Money making guides (Ctrl+O)');
+  area = await page.locator('#page-area').boundingBox();
+  expect(Math.round(area!.x)).toBe(64);
+  await expect.poll(async () => (await mainWindow()).views[0]).toMatchObject({ x: 64, y: Math.round(area!.y), width: Math.round(area!.width), visible: true });
   await page.screenshot({ path: join(root, 'e2e/screenshots', 'dashboard-narrow.png') });
-  const area = await page.locator('#page-area').boundingBox();
-  await expect.poll(async () => (await mainWindow()).views[0]).toMatchObject({ x: Math.round(area!.x), y: Math.round(area!.y), visible: true });
+  // It stays collapsed when another page opens, and is remembered for next time.
+  expect(await page.evaluate(() => localStorage.getItem('dashboard.railCollapsed'))).toBe('1');
   expect((await mainWindow()).windows).toBe(1);
   // A second app is another page in the same window.
   await page.locator('[data-feature="currencyExchange"]').click();
   await expect.poll(async () => (await mainWindow()).title).toBe('Currency Exchange - PoE2 Price Checker');
   await expect.poll(async () => (await mainWindow()).views.map((v) => v.visible)).toEqual([false, true]);
   expect((await mainWindow()).windows).toBe(1);
-  // And back to the dashboard.
+  await expect(page.locator('body')).toHaveClass(/collapsed/);
+  // And back to the dashboard: the rail is still collapsed until it is expanded again.
   await page.locator('[data-feature="home"]').click();
-  await expect(page.locator('body')).not.toHaveClass(/narrow/);
+  await expect(page.locator('body')).not.toHaveClass(/paged/);
+  await expect(page.locator('body')).toHaveClass(/collapsed/);
+  await toggle.click();
+  await expect(page.locator('body')).not.toHaveClass(/collapsed/);
+  expect(await page.evaluate(() => localStorage.getItem('dashboard.railCollapsed'))).toBe('0');
   await expect.poll(async () => (await mainWindow()).views.map((v) => v.visible)).toEqual([false, false]);
   expect((await mainWindow()).title).toBe('PoE2 Price Checker');
   await expect(page.locator('.char-name')).toBeVisible();
@@ -240,14 +264,15 @@ test('changes hotkeys on the Keybinds page and shows the general settings', asyn
   const title = () =>
     app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((b) => b.webContents.getURL().includes('/dashboard/'))!.getTitle());
 
-  // Keybinds takes the dashboard's place, with the narrow rail.
+  // Keybinds takes the dashboard's place; the rail stays expanded.
   await page.locator('[data-feature="keybinds"]').click();
-  await expect(page.locator('body')).toHaveClass(/narrow/);
+  await expect(page.locator('body')).toHaveClass(/paged/);
+  await expect(page.locator('body')).not.toHaveClass(/collapsed/);
   await expect(page.locator('#settings-view')).toBeVisible();
   await expect(page.locator('#session-card')).toBeHidden();
   await expect.poll(title).toBe('Keybinds - PoE2 Price Checker');
   await expect(page.locator('.binds h2')).toHaveText(['In game', 'Windows']);
-  await expect(page.locator('.bind')).toHaveCount(12);
+  await expect(page.locator('.bind')).toHaveCount(13);
   const row = (id: string) => page.locator(`.bind[data-key="${id}"]`);
   await expect(row('priceCheck').locator('.keycap')).toHaveText('Ctrl+E');
   await expect(row('priceCheck').locator('.icon-btn.reset')).toHaveCount(0);
@@ -345,7 +370,7 @@ test('shows a banner at the bottom while an update downloads and once it is read
 
   // An app's page ends above the banner, so it never covers it.
   await page.locator('[data-feature="moneyGuides"]').click();
-  await expect(page.locator('body')).toHaveClass(/narrow/);
+  await expect(page.locator('body')).toHaveClass(/paged/);
   await expect(banner).toBeVisible();
   const pageBottom = () =>
     app.evaluate(({ BrowserWindow }) => {

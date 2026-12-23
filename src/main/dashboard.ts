@@ -14,8 +14,8 @@ import type { SessionTracker } from './session-tracker';
 const REFRESH_MS = 5000;
 /** How long to wait before asking for the item art again after the trade site couldn't be reached. */
 const ART_RETRY_MS = 5 * 60_000;
-/** Where an app's page goes before the window says (dashboard.css: the narrow rail and the top bar). */
-const RAIL_NARROW = 64;
+/** Where an app's page goes before the window says (dashboard.css: the expanded rail and the top bar). */
+const RAIL_WIDTH = 232;
 const TOPBAR = 64;
 const TITLE = 'PoE2 Price Checker';
 /** How long the Keybinds page waits for a key press before giving up. */
@@ -59,13 +59,13 @@ function keyPress(value: unknown): KeyPress | null {
 }
 
 /** A page area from the renderer, checked (it comes from a web page). */
-function pageArea(value: unknown): (PageArea & { narrow: boolean }) | null {
+function pageArea(value: unknown): PageArea | null {
   if (!value || typeof value !== 'object') return null;
   const v = value as Record<string, unknown>;
   const n = (k: string) => (typeof v[k] === 'number' && Number.isFinite(v[k]) ? Math.round(v[k] as number) : NaN);
   const area = { x: n('x'), y: n('y'), width: n('width'), height: n('height') };
   if (Object.values(area).some((x) => Number.isNaN(x) || x < 0) || area.width < 1 || area.height < 1) return null;
-  return { ...area, narrow: v.narrow === true };
+  return area;
 }
 
 /**
@@ -86,7 +86,7 @@ export class DashboardWindow implements PageHost, PageShell {
   private capturing: HotkeyId | null = null;
   private captureTimer: NodeJS.Timeout | null = null;
   private keyNote: DashboardState['keyNote'] = null;
-  /** The content area with the narrow rail, as the window last reported it. */
+  /** The content area beside the rail, as the window last reported it. */
   private area: PageArea | null = null;
   private art: Record<string, string> = {};
   private artLoading = false;
@@ -247,6 +247,11 @@ export class DashboardWindow implements PageHost, PageShell {
       }
       return this.state();
     });
+    ipcMain.handle(DASHBOARD_IPC.mapsMontage, async (_e, request: unknown) => {
+      // Making one answers at once; the page hears as each snap is cut.
+      this.maps?.montage(request);
+      return this.state();
+    });
     ipcMain.handle(DASHBOARD_IPC.mapsEnd, async (_e, runId: unknown) => {
       this.maps?.endMap(runId);
       return this.state();
@@ -265,8 +270,8 @@ export class DashboardWindow implements PageHost, PageShell {
 
     ipcMain.on(DASHBOARD_IPC.area, (e, value: unknown) => {
       const area = pageArea(value);
-      if (!area || !this.win || this.win.isDestroyed() || e.sender !== this.win.webContents || !area.narrow) return;
-      this.area = { x: area.x, y: area.y, width: area.width, height: area.height };
+      if (!area || !this.win || this.win.isDestroyed() || e.sender !== this.win.webContents) return;
+      this.area = area;
       this.layout();
     });
     this.tracker.onChange = () => void this.push();
@@ -369,7 +374,7 @@ export class DashboardWindow implements PageHost, PageShell {
     let area = this.area;
     if (!area) {
       const { width, height } = win.getContentBounds();
-      area = { x: RAIL_NARROW, y: TOPBAR, width: Math.max(1, width - RAIL_NARROW), height: Math.max(1, height - TOPBAR) };
+      area = { x: RAIL_WIDTH, y: TOPBAR, width: Math.max(1, width - RAIL_WIDTH), height: Math.max(1, height - TOPBAR) };
     }
     for (const [id, p] of this.pages) {
       if (p.isDestroyed()) continue;

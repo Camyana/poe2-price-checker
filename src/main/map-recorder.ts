@@ -1,6 +1,7 @@
 import { app } from 'electron';
-import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFile, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { constants as osConstants, setPriority } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   chapterFile,
@@ -11,13 +12,17 @@ import {
   fileStamp,
   footageAt,
   joinArgs,
+  montageJoinArgs,
   recordArgs,
   safeName,
+  snapArgs,
   thumbArgs,
   type ClipEncode,
   type ClipQuality,
   type FootagePart,
   type MapFootage,
+  type MontageSnap,
+  type SnapEncode,
 } from '../core/maps';
 import type { FfmpegInfo } from './ffmpeg';
 import { log } from './logger';
@@ -83,6 +88,23 @@ async function videoLength(ffmpeg: string, file: string): Promise<number | undef
   return m ? Math.round((Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])) * 1000) : undefined;
 }
 
+/** A video's picture size, frame rate and whether it has sound, from ffmpeg's own report. */
+async function videoInfo(ffmpeg: string, file: string): Promise<{ height: number; fps: number; audio: boolean } | undefined> {
+  const { out } = await run(ffmpeg, ['-hide_banner', '-i', file], 20_000);
+  const video = /Stream #\S+.*?Video: .*?, (\d{2,5})x(\d{2,5})[^\n]*/.exec(out);
+  if (!video) return undefined;
+  const fps = /(\d+(?:\.\d+)?) fps/.exec(video[0]);
+  return { height: Number(video[2]), fps: fps ? Number(fps[1]) : 60, audio: /Stream #\S+.*?Audio: /.test(out) };
+}
+
+/** The bold and regular Segoe UI that captions are written in (every Windows 10 and 11 has them). */
+function captionFonts(): { bold: string; regular: string } | undefined {
+  const dir = join(process.env.WINDIR ?? 'C:\\Windows', 'Fonts');
+  const bold = join(dir, 'segoeuib.ttf');
+  const regular = join(dir, 'segoeui.ttf');
+  return existsSync(bold) && existsSync(regular) ? { bold, regular } : undefined;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -97,6 +119,8 @@ function sleep(ms: number): Promise<void> {
  */
 export class MapRecorder {
   private current: Recording | null = null;
+  /** The montage being made. */
+  private montageRun: { cancelled: boolean; child: ChildProcess | null } | null = null;
   /** Starts, stops and joins run one at a time, in order. */
   private chain: Promise<unknown> = Promise.resolve();
   private failedAt = 0;
@@ -362,6 +386,134 @@ export class MapRecorder {
       log.info(`Map history: clip ${out}`);
       return out;
     })();
+  }
+
+  /**
+   * Makes a montage of drops (core/maps/montage.ts): each snap is encoded on
+   * its own in a work folder, H.264 at one size and frame rate, then they're
+   * joined without encoding again into the clips folder. One snap at a time,
+   * at idle priority, so a game being played keeps its frames (the player felt
+   * ffmpeg's lag while playing before).
+   * `progress` hears after each snap; cancelMontage stops it between snaps
+   * (and the one being cut). Captions need Segoe UI and ffmpeg's drawtext:
+   * without either, the snaps go without.
+   */
+  async montage(
+    snaps: readonly MontageSnap[],
+    o: { quality: ClipQuality; title: string; captions?: (snap: MontageSnap) => { title: string; sub: string } },
+    progress: (done: number, total: number) => void,
+  ): Promise<string> {
+    const info = this.ffmpeg();
+    if (!info) throw new Error('ffmpeg is needed to make a montage.');
+    if (this.montageRun) throw new Error('A montage is being made already.');
+    const job = { cancelled: false, child: null as ChildProcess | null };
+    this.montageRun = job;
+    const work = join(app.getPath('temp'), `poe2pc-montage-${process.pid}-${Date.now()}`);
+    try {
+      // One size and frame rate for every snap: the size picked, else the largest recorded.
+      const sources = new Map<string, Awaited<ReturnType<typeof videoInfo>>>();
+      for (const snap of snaps) {
+        const file = join(snap.dir, snap.video);
+        if (!sources.has(file)) sources.set(file, existsSync(file) ? await videoInfo(info.path, file) : undefined);
+      }
+      const known = [...sources.values()].filter((v) => !!v);
+      if (!known.length) throw new Error("Those maps' videos aren't there any more.");
+      const settings = this.settings();
+      const preset = clipQualityPreset(o.quality);
+      const height = preset.height ?? Math.min(2160, Math.max(...known.map((v) => v.height)));
+      const fps = preset.fps ?? Math.min(60, Math.max(30, ...known.map((v) => Math.round(v.fps))));
+      const encode: Omit<SnapEncode, 'audio' | 'caption'> = {
+        encoder: info.encoder,
+        quality: preset.quality ?? settings.quality,
+        maxMbps: preset.maxMbps ?? settings.maxMbps,
+        width: (height * 16) / 9,
+        height,
+        fps,
+      };
+      mkdirSync(work, { recursive: true });
+      const fonts = o.captions ? captionFonts() : undefined;
+      let captions = !!fonts;
+      if (fonts) {
+        copyFileSync(fonts.bold, join(work, 'bold.ttf'));
+        copyFileSync(fonts.regular, join(work, 'regular.ttf'));
+      }
+      const files: string[] = [];
+      for (const [i, snap] of snaps.entries()) {
+        if (job.cancelled) throw new Error('cancelled');
+        const source = join(snap.dir, snap.video);
+        const src = sources.get(source);
+        if (!src) continue;
+        const file = `snap${String(i + 1).padStart(4, '0')}.mp4`;
+        const cut = async (withCaption: boolean) => {
+          let caption: SnapEncode['caption'];
+          if (withCaption && o.captions) {
+            const text = o.captions(snap);
+            writeFileSync(join(work, `title${i}.txt`), text.title);
+            writeFileSync(join(work, `sub${i}.txt`), text.sub);
+            caption = { title: `title${i}.txt`, sub: `sub${i}.txt`, bold: 'bold.ttf', regular: 'regular.ttf' };
+          }
+          const args = snapArgs(source, snap.from, snap.seconds, file, { ...encode, audio: src.audio, ...(caption ? { caption } : {}) });
+          return this.runMontageStep(job, info.path, args, work);
+        };
+        let result = await cut(captions);
+        if (result.code !== 0 && captions && !job.cancelled) {
+          // An ffmpeg without drawtext (one the player picked): the rest go without captions.
+          log.warn(`Map history: montage captions failed, going on without: ${result.out.trim().split('\n').pop() ?? ''}`);
+          captions = false;
+          result = await cut(false);
+        }
+        if (job.cancelled) throw new Error('cancelled');
+        if (result.code !== 0 || !existsSync(join(work, file))) {
+          throw new Error(`ffmpeg could not cut a snap of ${snap.map}: ${result.out.trim().split('\n').pop() ?? ''}`);
+        }
+        files.push(join(work, file));
+        progress(i + 1, snaps.length);
+      }
+      if (!files.length) throw new Error("Those maps' videos aren't there any more.");
+      const list = join(work, 'list.txt');
+      writeFileSync(list, concatList(files));
+      const dir = this.clipsDir();
+      mkdirSync(dir, { recursive: true });
+      const base = `${fileStamp(Date.now())} ${safeName(o.title)}`;
+      let out = join(dir, `${base}.mp4`);
+      for (let i = 2; existsSync(out); i++) out = join(dir, `${base} (${i}).mp4`);
+      const joined = await this.runMontageStep(job, info.path, montageJoinArgs(list, out), work);
+      if (job.cancelled) throw new Error('cancelled');
+      if (joined.code !== 0 || !existsSync(out)) throw new Error(`ffmpeg could not join the montage: ${joined.out.trim().split('\n').pop() ?? ''}`);
+      log.info(`Map history: montage ${out} (${files.length} snaps)`);
+      return out;
+    } finally {
+      this.montageRun = null;
+      try {
+        rmSync(work, { recursive: true, force: true });
+      } catch (err) {
+        log.warn(`Map history: could not delete the montage's work folder ${work}`, err);
+      }
+    }
+  }
+
+  /** Stops the montage being made, if one is. */
+  cancelMontage(): void {
+    const job = this.montageRun;
+    if (!job) return;
+    job.cancelled = true;
+    job.child?.kill();
+  }
+
+  /** One ffmpeg of a montage: idle priority (any program in use goes first), in the work folder, stoppable. */
+  private runMontageStep(job: { child: ChildProcess | null }, file: string, args: string[], cwd: string): Promise<{ code: number; out: string }> {
+    return new Promise((resolve) => {
+      const child = execFile(file, args, { cwd, windowsHide: true, timeout: 120_000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+        job.child = null;
+        resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, out: `${stdout}${stderr}` });
+      });
+      job.child = child;
+      try {
+        if (child.pid) setPriority(child.pid, osConstants.priority.PRIORITY_LOW);
+      } catch {
+        // gone already
+      }
+    });
   }
 
   /**

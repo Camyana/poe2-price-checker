@@ -12,7 +12,7 @@ export function keyLabel(accelerator: string): string {
 type Hotkeys = AppConfig['hotkeys'];
 
 /** Which features' keys could not be registered (another app owns them). Missing = fine. */
-export type HotkeyProblems = Partial<Record<'priceCheck' | 'filterDesigner' | 'moneyGuides' | 'currencyExchange' | 'dashboard' | 'tierCheck' | 'screenCheck' | 'guide', boolean>>;
+export type HotkeyProblems = Partial<Record<'priceCheck' | 'filterDesigner' | 'moneyGuides' | 'currencyExchange' | 'dashboard' | 'tierCheck' | 'craftSim' | 'screenCheck' | 'guide', boolean>>;
 
 const keys = (...accelerators: string[]) => accelerators.filter(Boolean).map(keyLabel);
 
@@ -26,6 +26,7 @@ export function hotkeyMenuLines(hotkeys: Hotkeys, taken: HotkeyProblems = {}): s
   return [
     line('Price check', keys(hotkeys.priceCheck), taken.priceCheck),
     line('Mod tiers', keys(hotkeys.tierCheck), taken.tierCheck),
+    line('Crafting simulator', keys(hotkeys.craftSim), taken.craftSim),
     line('Screen check', keys(hotkeys.screenCheck, hotkeys.revealCheck), taken.screenCheck),
     line('Loot filter designer', keys(hotkeys.filterDesigner), taken.filterDesigner),
     line('Money making guides', keys(hotkeys.moneyGuides), taken.moneyGuides),

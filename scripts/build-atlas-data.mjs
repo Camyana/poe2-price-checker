@@ -68,6 +68,8 @@ for (const p of Object.values(atlas.passives)) {
     y: round(at.y),
     icon: p.icon ? p.icon.replace(/\.dds$/, '') : undefined,
     stats: p.stat_text.flatMap((s) => plain(s).split('\n')).filter(Boolean),
+    // The unique map nodes cost no point.
+    ...(p.is_free ? { free: true } : {}),
   };
 }
 

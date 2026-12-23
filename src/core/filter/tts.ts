@@ -8,6 +8,7 @@ import {
   type FilterDocument,
   type FilterNode,
 } from './document';
+import { isItemSoundBlock, isTtsBlock, stripRules, TTS_TAG } from './generated';
 import { parentTierOf, type ParentTier } from './parent-tiers';
 import { classItem, otherConditions } from './tiers';
 
@@ -38,10 +39,6 @@ export function clampVolume(volume: number): number {
 
 /** Audio files the game accepts for CustomAlertSound. */
 export const TTS_EXTENSIONS = ['.mp3', '.wav'];
-
-/** Header tag of generated rules. Matches the spoken filters made before the designer wrote them, so those are recognised too. */
-export const TTS_TAG = '[SAY]';
-const TTS_HEADER = /^\s*\[SAY\]\s/;
 
 export function isTtsClipFile(file: string): boolean {
   const lower = file.toLowerCase();
@@ -111,10 +108,6 @@ export function matchClips(files: string[], known: Iterable<string>): ClipMatch 
   return { clips, reactions };
 }
 
-export function isTtsBlock(block: FilterBlock): boolean {
-  return TTS_HEADER.test(block.headerComment ?? '');
-}
-
 // ---------------------------------------------------------------------------
 // Which rules an item lands on
 
@@ -162,7 +155,7 @@ function classAllows(block: FilterBlock, classes: ReadonlySet<string>): boolean 
 }
 
 /** The classes of the rules that list the item by its exact name. */
-function classesOf(rules: FilterBlock[], item: string): Set<string> {
+export function classesOf(rules: FilterBlock[], item: string): Set<string> {
   const out = new Set<string>();
   for (const block of rules) {
     if (!listsExactly(block, item)) continue;
@@ -178,6 +171,8 @@ export type TtsStatus =
   | 'spoken'
   /** Would be spoken, but turned off for this item. */
   | 'muted'
+  /** The player picked a sound of its own for the item (item-sounds.ts): that plays instead. */
+  | 'ownSound'
   /** Would be spoken, but spoken names are off for its whole tier (S, A…). */
   | 'tierOff'
   /** The rules that show it play no alert sound. */
@@ -193,7 +188,8 @@ export interface TtsPlanEntry {
   status: TtsStatus;
   /**
    * Rules that get a spoken copy (several when the item has conditional
-   * tiers, e.g. by stack size). For a muted item: the rules that would;
+   * tiers, e.g. by stack size). For a muted item, or one with a sound of its
+   * own: the rules that would;
    * for 'tierOff', the rules on tiers that are switched off.
    */
   rules: FilterBlock[];
@@ -230,6 +226,8 @@ export interface TtsOptions {
    * plays at its tier's alert volume, 300 when the tier gives none.
    */
   volume?: number;
+  /** Items with a sound the player picked for them, which plays instead of the name. */
+  ownSounds?: ReadonlySet<string>;
 }
 
 export function planTts(
@@ -243,7 +241,7 @@ export function planTts(
     const tier = offTiers.size ? parentTierOf(block) : undefined;
     return !!tier && offTiers.has(tier);
   };
-  const rules = blocks(doc).filter((b) => b.enabled && !isTtsBlock(b) && !hasContinue(b));
+  const rules = blocks(doc).filter((b) => b.enabled && !isTtsBlock(b) && !isItemSoundBlock(b) && !hasContinue(b));
   const unconditional = new Map(rules.map((b) => [b, otherConditions(b).length === 0]));
   return clips.map(({ item, file }) => {
     const spokenRules: FilterBlock[] = [];
@@ -267,7 +265,8 @@ export function planTts(
     // Rules on a switched-off tier keep their own sound; the item speaks on the rest.
     const onTiers = spokenRules.filter((b) => !tierOff(b));
     let listed = onTiers;
-    if (onTiers.length) status = muted.has(item) ? 'muted' : 'spoken';
+    if (shown && options.ownSounds?.has(item)) status = 'ownSound';
+    else if (onTiers.length) status = muted.has(item) ? 'muted' : 'spoken';
     else if (spokenRules.length) {
       status = 'tierOff';
       listed = spokenRules;
@@ -325,25 +324,7 @@ export function spokenCopy(source: FilterBlock, item: string, file: string, id: 
 
 /** Takes every [SAY] rule out (with the blank line written after it). Returns how many. */
 export function stripTts(doc: FilterDocument): number {
-  const out: FilterNode[] = [];
-  let removed = 0;
-  let dropBlank = false;
-  for (const node of doc.nodes) {
-    if (node.kind === 'block' && isTtsBlock(node)) {
-      removed++;
-      dropBlank = true;
-      continue;
-    }
-    if (dropBlank && node.kind === 'raw' && node.lines[0]?.trim() === '') {
-      const rest = node.lines.slice(1);
-      if (rest.length) out.push({ kind: 'raw', lines: rest });
-    } else {
-      out.push(node);
-    }
-    dropBlank = false;
-  }
-  doc.nodes = out;
-  return removed;
+  return stripRules(doc, isTtsBlock);
 }
 
 /** Puts a [SAY] rule above each rule in the plan. Returns how many rules it wrote. */

@@ -28,7 +28,8 @@ interface KeybindDef {
 export const KEYBINDS: readonly KeybindDef[] = [
   { id: 'priceCheck', group: 'game', name: 'Price check', hint: 'Hover an item in game and press it.' },
   { id: 'tierCheck', group: 'game', name: 'Mod tiers', hint: 'Hover an item: the tier of each mod.' },
-  { id: 'screenCheck', group: 'game', name: 'Screen check', hint: 'Prices on a reward list, tiers on a reveal screen.' },
+  { id: 'craftSim', group: 'game', name: 'Crafting simulator', hint: 'Hover an item: craft on a copy of it. The game also reads Ctrl+T as a skill slot.' },
+  { id: 'screenCheck', group: 'game', name: 'Screen check', hint: 'Prices on a reward list, tiers on a reveal screen, a hovered map\'s biomes.' },
   { id: 'revealCheck', group: 'game', name: 'Screen check, second key', hint: 'Does the same as Screen check.' },
   { id: 'guideToggle', group: 'game', name: 'Campaign guide', hint: 'Shows or hides the guide by the minimap.' },
   { id: 'guideNext', group: 'game', name: 'Guide: next step', hint: 'Moves the campaign guide one step on.' },

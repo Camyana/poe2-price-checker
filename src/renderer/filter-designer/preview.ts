@@ -102,9 +102,10 @@ export function styleBadges(style: FilterStyle): HTMLElement {
   const m = style.minimapIcon;
   if (m && m !== 'none') row.append(minimapIcon(m.color, m.shape, m.size));
   const s = style.alertSound;
-  if (s && s !== 'none') row.append(h('span', { class: 'sound-badge', title: `Alert sound ${s.id}, volume ${s.volume ?? 'default'}` }, `♪${s.id}`));
   const c = style.customSound;
-  if (c && c !== 'none') row.append(h('span', { class: 'sound-badge', title: `Custom sound ${c.file}` }, '♪…'));
+  // A rule's sound file plays over its alert, which then only stands in when the file is missing.
+  if (c && c !== 'none') row.append(h('span', { class: 'sound-badge', title: `Plays ${c.file}, volume ${c.volume ?? 'default'}` }, '♪…'));
+  else if (s && s !== 'none') row.append(h('span', { class: 'sound-badge', title: `Alert sound ${s.id}, volume ${s.volume ?? 'default'}` }, `♪${s.id}`));
   return row;
 }
 
@@ -342,6 +343,15 @@ export async function playClip(file: string, load: () => Promise<Uint8Array>, vo
   lastPlayed = { id: file, source: 'clip' };
   lastClipVolume = volume;
   return true;
+}
+
+/** Whether these bytes are a sound that plays, whatever the file is called. */
+export async function isPlayable(bytes: Uint8Array): Promise<boolean> {
+  try {
+    return (await audioOut().ctx.decodeAudioData(bytes.slice().buffer)).duration > 0;
+  } catch {
+    return false;
+  }
 }
 
 /** Forgets decoded clips, e.g. after the files in the folder changed. */

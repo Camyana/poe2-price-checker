@@ -66,7 +66,7 @@ const SKIP = 10;
 
 const runClips = (r: MapRunRecord) => r.drops.filter((d) => d.clip).length + (r.clips?.length ?? 0);
 
-function dayLabel(time: number): string {
+export function dayLabel(time: number): string {
   const d = new Date(time);
   const today = new Date();
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
@@ -84,6 +84,11 @@ export class MapLibrary {
   readonly root = el('div', 'lib');
   private m: MapsState | null = null;
   private selected: string | null = null;
+
+  /** The map picked in the player (the Montage panel's "This map"). */
+  get selectedRun(): string | null {
+    return this.selected;
+  }
   private filter: Filter = 'all';
   private search = '';
   private listKey = '';
