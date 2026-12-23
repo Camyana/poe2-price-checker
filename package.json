@@ -1,6 +1,6 @@
 {
   "name": "poe2-price-checker",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "description": "A modular Path of Exile 2 price-check overlay.",
   "author": "Camyana",
   "main": "dist/main/index.js",
