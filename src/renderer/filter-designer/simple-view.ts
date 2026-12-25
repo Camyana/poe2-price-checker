@@ -113,10 +113,11 @@ import {
 } from './currency-view';
 import { icon, type IconName } from './icons';
 import { chaseCard } from './chase-view';
+import { gearTierCard } from './gear-tier-view';
 import { styleGrid, styleName, stylePage, styleSupported } from './style-view';
 import { LOOT_SCENES, previewDrops, tierVisibility, type DropResult, type TierVisibility } from '../../core/filter/loot-preview';
 import { defaultLabel, itemSoundField, itemSoundList, missingFile, pickRuleSound, soundName, stillSpeaking, tierSoundChanged, useDefaultSounds, type SoundHost, type SoundItem } from './sound-view';
-import { beam, h, itemLabel, minimapIcon, playAlert, previewVolumeControl, styleBadges, voiceVolumeControl } from './preview';
+import { beam, h, itemLabel, minimapIcon, playAlert, previewVolumeControl, ruleLabel, styleBadges, voiceVolumeControl } from './preview';
 
 export type SimplePage = 'home' | 'loot' | 'class' | 'chase' | 'items' | 'prices' | 'sounds' | 'voice' | 'style';
 
@@ -329,9 +330,11 @@ function renderPage(page: HTMLElement, host: SimpleHost): void {
     case 'class':
       page.append(pageHead('Class', 'sword'), classPage(host, doc));
       return;
-    case 'chase':
-      page.append(pageHead('Chase bases', 'target'), h('div', { class: 's-stack s-chase' }, card(chaseCard(host))));
+    case 'chase': {
+      const tiers = gearTierCard(host);
+      page.append(pageHead('Chase bases', 'target'), h('div', { class: 's-stack s-chase' }, card(chaseCard(host)), tiers && card(tiers)));
       return;
+    }
     case 'items':
       page.append(pageHead('Items', 'search'), itemsPage(host, doc));
       return;
@@ -679,7 +682,7 @@ function lootMeter(host: SimpleHost, doc: FilterDocument): HTMLElement {
     pile.replaceChildren(
       ...next.map((r, i) => {
         const change = r.shown === now[i]!.shown ? '' : r.shown ? 'gain' : 'lose';
-        const label = itemLabel(r.shown ? r.style : {}, r.drop.label, 'Show', 0.42);
+        const label = r.shown && r.block ? ruleLabel(r.block, r.drop.label, 'Show', 0.42, { style: r.style, rarity: r.drop.rarity }) : itemLabel(r.shown ? r.style : {}, r.drop.label, 'Show', 0.42);
         label.removeAttribute('title');
         if (!r.shown) label.prepend(icon('eyeOff', 12));
         return h(
@@ -978,7 +981,7 @@ function resultRow(host: SimpleHost, doc: FilterDocument, name: string): HTMLEle
     { class: `s-result${ui.item === name ? ' active' : ''}`, 'data-item': name, onclick: () => showItem(name, host) },
     host.itemIcon(name),
     h('span', { class: 's-result-name' }, name),
-    block ? itemLabel(readStyle(block), parentLetter(block) ?? '•', block.visibility, 0.3) : h('span', { class: 's-result-none' }, '—'),
+    block ? ruleLabel(block, parentLetter(block) ?? '•', block.visibility, 0.3) : h('span', { class: 's-result-none' }, '—'),
   );
 }
 

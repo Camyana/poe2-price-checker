@@ -9,6 +9,9 @@
  */
 import type { BuildChange, ItemDiff } from '../core/pob/compare';
 import type { StatGroup } from '../core/pob/stats';
+import type { EngineGroup, GemChange, GemEdit, GemFits, GemRank, GemTipLine, GemTry, PobGemData } from '../core/pob/gems';
+import type { ItemCheck, ItemData } from '../core/pob/item-maker';
+import type { ItemSocket } from '../core/pob/item-sockets';
 import type { JewelData } from '../core/pob/jewel-maker';
 import type { PobPassives, TreeLayout, TreePoints } from '../core/pob/tree';
 import type { SavedCheck, TradeKind } from '../core/trade-market/records';
@@ -52,7 +55,7 @@ export const TM_IPC = {
   compareSlot: 'trade-market:compare-slot',
   /** invoke(ids): the skills Compare shows sheet DPS for (SkillOption ids); answers the compare on show again (CompareResult). */
   pickSkills: 'trade-market:pick-skills',
-  /** invoke: looks for Path of Building again and starts it (after installing or updating it). */
+  /** invoke: looks for Path of Building again, downloads it if need be, and starts it. */
   retryPob: 'trade-market:retry-pob',
   /** main -> renderer: the compare on show got Path of Building's numbers (CompareView). */
   compareUpdate: 'trade-market:compare-update',
@@ -88,6 +91,36 @@ export const TM_IPC = {
   jewelData: 'trade-market:jewel-data',
   /** invoke(text): a made jewel as Path of Building reads it, and its card (JewelCheckResult). */
   jewelCheck: 'trade-market:jewel-check',
+  /** invoke: what the item maker offers, from Path of Building (ItemDataResult). */
+  itemData: 'trade-market:item-data',
+  /** invoke(text): an item as Path of Building reads it (ItemCheckResult). */
+  itemCheck: 'trade-market:item-check',
+  /** invoke(lines): for each, whether Path of Building understands it. */
+  itemKnown: 'trade-market:item-known',
+  /** invoke(ItemFrom): an item to edit, in Path of Building's text (ItemFromResult). */
+  itemFrom: 'trade-market:item-from',
+  /** invoke(text, slot): Path of Building's sheet with the item in that slot of the build (SheetState). */
+  itemSheet: 'trade-market:item-sheet',
+  /** invoke(StashItemInput): keeps a made item, or saves over one kept before (StashResult). */
+  stashItem: 'trade-market:stash-item',
+  /** invoke(id): takes a made item off the list. */
+  unstashItem: 'trade-market:unstash-item',
+  /** invoke(BuildEditsInput): changes what the build wears (BuildEditResult). */
+  setBuildEdits: 'trade-market:set-build-edits',
+  /** invoke(part): takes the last change to the build's gems or items back (BuildEditResult). */
+  undoBuildEdit: 'trade-market:undo-build-edit',
+  /** invoke(part): puts the build's own gems or items back, or both (BuildEditResult). */
+  resetBuildEdits: 'trade-market:reset-build-edits',
+  /** invoke(GemEdit): one change to the build's gems, made by Path of Building (BuildEditResult). */
+  gemEdit: 'trade-market:gem-edit',
+  /** invoke: every gem that can be picked (GemDataResult). */
+  gemData: 'trade-market:gem-data',
+  /** invoke(GemPlace): the gems that can go in a place (GemFitsResult). */
+  gemFits: 'trade-market:gem-fits',
+  /** invoke(GemTry): a skill's DPS with each of a few gems tried in a place (GemRankResult). */
+  gemRank: 'trade-market:gem-rank',
+  /** invoke(GemTipInput): Path of Building's tooltip for a gem (its lines, none when it has none). */
+  gemTip: 'trade-market:gem-tip',
 } as const;
 
 /** What the trade site's listings send the page (ipcRenderer.sendToHost) when Compare is pressed: the listing's id. */
@@ -200,6 +233,8 @@ export interface TradeMarketState {
   build: BuildState;
   /** Jewels kept to try in the passive tree's sockets, newest first. */
   jewels: StashJewelView[];
+  /** Items made in the app (My items), newest first. */
+  items: MadeItemView[];
   /** Why the trade league couldn't be found, when it couldn't. */
   warning?: string;
 }
@@ -230,6 +265,8 @@ export interface ItemCard {
   itemLevel?: number;
   mods: { text: string; source: string }[];
   flags: string[];
+  /** Its rune sockets, when it has any. */
+  sockets?: ItemSocket[];
 }
 
 export interface BuildSlotView {
@@ -271,15 +308,25 @@ export interface BuildState {
   skills?: SkillOption[];
   /** The skills Compare shows sheet DPS for (SkillOption ids). */
   picked: string[];
+  /** The build's skills with every gem, off ones too, once Path of Building read the build. */
+  gems?: GemsView;
+  /** What was changed in the app: its gems and what it wears. None when nothing was. */
+  edits?: BuildEditsView;
 }
 
-/** Whether the app can run the Path of Building (PoE2) installed on this PC. */
+/** How the app's Path of Building (PoE2) engine is doing. */
 export interface PobEngineView {
-  /** missing: not installed; idle: found, not started yet; starting: loading its data or the build. */
-  state: 'missing' | 'idle' | 'starting' | 'ready' | 'failed';
+  /**
+   * missing: no copy of PoB, and one couldn't be downloaded (message says why);
+   * idle: not started yet; downloading: getting a copy (progress, only when
+   * the one the app ships isn't there); starting: loading its data or the build.
+   */
+  state: 'missing' | 'idle' | 'downloading' | 'starting' | 'ready' | 'failed';
   /** PoB's version ("0.27.0"). */
   version?: string;
   message?: string;
+  /** Percent, while downloading. */
+  progress?: number;
 }
 
 /** A skill of the build that Compare can show sheet DPS for. */
@@ -354,6 +401,10 @@ export interface SheetSkill {
   weaponSet?: number;
   /** The new weapon goes in another set than the one this skill is used with, so it can't change it. */
   otherSet?: boolean;
+  /** The skill it was swapped for: "before" is that one's numbers. */
+  was?: string;
+  /** The build as imported didn't have it: there is no "before". */
+  fresh?: boolean;
 }
 
 export interface SheetPart {
@@ -450,7 +501,111 @@ export interface TradeMarketBridge {
   unstashJewel(id: string): Promise<TradeMarketState>;
   jewelData(): Promise<JewelDataResult>;
   jewelCheck(text: string): Promise<JewelCheckResult>;
+  itemData(): Promise<ItemDataResult>;
+  itemCheck(text: string): Promise<ItemCheckResult>;
+  itemKnown(lines: string[]): Promise<boolean[]>;
+  itemFrom(from: ItemFrom): Promise<ItemFromResult>;
+  itemSheet(text: string, slot: string, emptied?: string): Promise<SheetState>;
+  stashItem(input: StashItemInput): Promise<StashResult>;
+  unstashItem(id: string): Promise<TradeMarketState>;
+  setBuildEdits(input: BuildEditsInput): Promise<BuildEditResult>;
+  undoBuildEdit(part: BuildEditPart): Promise<BuildEditResult>;
+  resetBuildEdits(part: BuildEditPart | 'all'): Promise<BuildEditResult>;
+  gemEdit(edit: GemEdit): Promise<BuildEditResult>;
+  gemData(): Promise<GemDataResult>;
+  gemFits(place: GemPlace): Promise<GemFitsResult>;
+  gemRank(request: GemTry): Promise<GemRankResult>;
+  gemTip(gem: GemTipInput): Promise<GemTipLine[]>;
 }
+
+// ---------------------------------------------------------------- the item maker
+
+export type ItemDataResult = { ok: true; data: ItemData } | { ok: false; message: string };
+
+/** `card` is the item as the page draws it, from Path of Building's reading of it; `wear` is its text as the loaded build writes its items. */
+export type ItemCheckResult = { ok: true; check: ItemCheck; card: ItemCard; wear: string } | { ok: false; message: string };
+
+/** An item to edit: what the build wears in a slot, one from My items, or text copied from the game or Path of Building. */
+export type ItemFrom = { source: 'slot'; slot: string } | { source: 'made'; id: string } | { source: 'text'; text: string };
+
+/** `text` is Path of Building's; `jewel`: it's a jewel, which has its own maker. */
+export type ItemFromResult = { ok: true; text: string; baseId: string; slot?: string } | { ok: false; message: string; jewel?: boolean };
+
+/** `id`: the item in My items this one takes the place of. */
+export interface StashItemInput {
+  text: string;
+  id?: string;
+}
+
+/** An item made in the app, kept under My items. */
+export interface MadeItemView {
+  id: string;
+  card: ItemCard;
+  /** Path of Building's text for it. */
+  text: string;
+  added: number;
+}
+
+// ---------------------------------------------------------------- changing the build: gems and items
+
+/**
+ * Gems and items changed in the app. The build as imported is kept; the
+ * changed one is what every page, Compare, the passive tree and Path of
+ * Building see. Each part has its own undo.
+ */
+export type BuildEditPart = 'gems' | 'items';
+
+/**
+ * Items to wear, by PoB slot name ("Body Armour", "Weapon 1 Swap"): item text
+ * wears it, '' empties the slot, null puts the build's own item back. Slots
+ * left out stay as they are.
+ */
+export interface BuildEditsInput {
+  items: Record<string, string | null>;
+}
+
+export type BuildEditResult = { ok: true; state: TradeMarketState } | { ok: false; message: string };
+
+export interface BuildEditsView {
+  /** Counts changes to the build. */
+  rev: number;
+  /** Slots wearing something else than the build as imported: slot -> item text, or '' for an emptied one. */
+  items: Record<string, string>;
+  /** What's different about the gems, in the order of the skills. */
+  gems: GemChange[];
+  /** Steps each part's Undo can take back. */
+  undo: Record<BuildEditPart, number>;
+  /** The build as imported against the build as it is now, gems and items together. */
+  sheet?: SheetState;
+  /** Path of Building is reading the changed build: the numbers are the last ones. */
+  working?: boolean;
+}
+
+/** The build's skills with their gems. A gem's `icon` is an image URL here. */
+export interface GemsView {
+  /** New each time Path of Building reads the build: what was worked out on the one before is out of date. */
+  key: number;
+  groups: EngineGroup[];
+  /** Skill gems in use, of the game's skill slots. */
+  slotsUsed: number;
+  slotsMax?: number;
+  /** How many of one lineage support a build can use. */
+  lineageMax?: number;
+}
+
+/** A gem the picker can show. `icon` is an image URL. */
+export type GemData = PobGemData;
+
+export type GemDataResult = { ok: true; gems: GemData[] } | { ok: false; message: string };
+
+/** Where a gem goes: a support in one of the build's skills, or a skill gem (a new skill, or in place of one). */
+export type GemPlace = { kind: 'support'; group: number } | { kind: 'skill' };
+
+export type GemFitsResult = ({ ok: true } & GemFits) | { ok: false; message: string };
+export type GemRankResult = ({ ok: true } & GemRank) | { ok: false; message: string };
+
+/** One of the build's gems (with the bonuses it gets), or one from the picker. */
+export type GemTipInput = { group: number; gem: number } | { id: string };
 
 // ---------------------------------------------------------------- editing the passive tree
 
@@ -556,8 +711,8 @@ export type JewelCheckResult = { ok: true; card: ItemCard; check?: JewelCheck; m
 export type StashResult = { ok: true; state: TradeMarketState; id: string } | { ok: false; message: string };
 
 /** The Path of Building page's tabs. */
-export type PobTab = 'items' | 'skills' | 'tree' | 'compare' | 'import';
-export const POB_TABS: readonly PobTab[] = ['items', 'skills', 'tree', 'compare', 'import'];
+export type PobTab = 'items' | 'make' | 'skills' | 'tree' | 'compare' | 'import';
+export const POB_TABS: readonly PobTab[] = ['items', 'make', 'skills', 'tree', 'compare', 'import'];
 
 /** The passive tree laid out for drawing, and its icons in one picture (only with Path of Building on this PC). */
 export type TreeResult = { ok: true; layout: TreeLayout; atlas?: TreeAtlasView } | { ok: false; message: string };

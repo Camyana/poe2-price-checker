@@ -32,7 +32,7 @@ const BODY: Record<string, string> = {
  * weapon set in use before the other, a ring or flask slot that holds the
  * same kind of item first.
  */
-export function slotsFor(itemClass: string, build: PobBuild): string[] {
+export function slotsFor(itemClass: string, build: { weaponSet: number; slots: { slot: string; group: string; item: { itemClass?: string } }[] }): string[] {
   const has = (slot: string) => build.slots.some((s) => s.slot === slot);
   const active = build.weaponSet === 2 ? ['Weapon 1 Swap', 'Weapon 2 Swap'] : ['Weapon 1', 'Weapon 2'];
   const other = build.weaponSet === 2 ? ['Weapon 1', 'Weapon 2'] : ['Weapon 1 Swap', 'Weapon 2 Swap'];
@@ -52,6 +52,35 @@ export function slotsFor(itemClass: string, build: PobBuild): string[] {
     return jewels.map((s) => s.slot);
   }
   return [];
+}
+
+/** Passives that let both hands hold what they otherwise can't. */
+export type HandPassive = 'Arcane Archery' | 'Lord of the Wilds' | 'Instruments of Power' | "Giant's Blood";
+
+const GIANTS = new Set(['Two Hand Maces', 'Two Hand Swords', 'Two Hand Axes']);
+
+/**
+ * Whether an off hand item of one class goes with a main hand item of
+ * another, or the passive it takes: Path of Building's own rules
+ * (ItemsTab's IsItemValidForSlot), which drop an off hand that doesn't fit.
+ */
+export function handsHold(main: string | undefined, off: string): boolean | HandPassive {
+  const beside = off === 'Sceptres' || (OFF_HAND.has(off) && off !== 'Quivers');
+  switch (main) {
+    case 'Bows':
+      return off === 'Quivers' || (off === 'Wands' && 'Arcane Archery');
+    case 'Talismans':
+      return off === 'Sceptres' && 'Lord of the Wilds';
+    case 'Staves':
+      return off === 'Foci' && 'Instruments of Power';
+    case undefined:
+      return beside || ONE_HANDED.has(off);
+  }
+  const heavy = GIANTS.has(off) || /^One Hand /.test(off);
+  if (GIANTS.has(main)) return (beside || heavy) && "Giant's Blood";
+  if (TWO_HANDED.has(main)) return false;
+  if (beside || (ONE_HANDED.has(off) && off !== 'Spears' && main !== 'Wands' && main !== 'Sceptres')) return true;
+  return heavy && "Giant's Blood";
 }
 
 /** The slot an item most likely replaces; for a jewel, one of the same base. */

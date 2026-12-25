@@ -31,34 +31,43 @@
         </filter>
       </defs>
     </svg>
-    <div id="sim" class="sim">
-      <aside id="menu" class="panel glass menu">
-        <nav id="rail" class="rail" aria-label="Kinds of currency"></nav>
-        <div class="menu-body">
-          <section id="currencies" class="currencies"></section>
-          <section id="info" class="info"></section>
-          <footer id="footer" class="craft-footer"></footer>
-        </div>
-      </aside>
-      <main id="panel" class="panel glass workbench">
-        <header class="titlebar">
-          <span class="app-title">Crafting simulator</span>
-          <label class="size" title="The simulator's size">
-            <input id="size" type="range" aria-label="Size" />
-          </label>
-          <button id="size-value" class="size-value" title="Back to 100%"></button>
-          <span id="tools" class="tools"></span>
-          <button id="close" class="icon-button" title="Close (Esc). Your craft is kept." aria-label="Close">
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-              <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-            </svg>
-          </button>
-        </header>
-        <div id="message" class="message"></div>
-        <section id="item" class="item"></section>
-        <section id="rolls" class="rolls"></section>
-      </main>
-      <aside id="history" class="panel glass steps-panel" aria-label="History"></aside>
+    <div id="app" class="app">
+      <header id="topbar" class="panel glass titlebar topbar">
+        <span class="app-title">Crafting simulator</span>
+        <nav id="modes" class="modes" role="tablist" aria-label="What to do"></nav>
+        <span id="tools" class="tools"></span>
+        <label class="size" title="The simulator's size">
+          <input id="size" type="range" aria-label="Size" />
+        </label>
+        <button id="size-value" class="size-value" title="Back to 100%"></button>
+        <button id="close" class="icon-button" title="Close (Esc). Your craft is kept." aria-label="Close">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </button>
+      </header>
+      <div id="message" class="panel glass message"></div>
+      <!-- Craft: currencies on a copy of the item (craft-view.ts). -->
+      <div id="sim" class="sim">
+        <aside id="menu" class="panel glass menu">
+          <nav id="rail" class="rail" aria-label="Kinds of currency"></nav>
+          <div class="menu-body">
+            <section id="currencies" class="currencies"></section>
+            <section id="info" class="info"></section>
+            <footer id="footer" class="craft-footer"></footer>
+          </div>
+        </aside>
+        <main id="panel" class="panel glass workbench">
+          <section id="item" class="item"></section>
+          <section id="rolls" class="rolls"></section>
+        </main>
+        <aside id="history" class="panel glass steps-panel" aria-label="History"></aside>
+      </div>
+      <!-- Find a path: the cheapest way to an item (plan-view.ts). -->
+      <div id="path" class="sim path">
+        <aside id="target" class="panel glass target" aria-label="The item you want"></aside>
+        <main id="route" class="panel glass route"></main>
+      </div>
     </div>
     <script src="crafting.js"></script>
   </body>

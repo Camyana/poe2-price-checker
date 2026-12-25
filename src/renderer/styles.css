@@ -62,14 +62,14 @@
   --button-hover-2: #16120d;
   /* Text size from the Appearance window: every font-size is multiplied by it. */
   --text-scale: 1;
-  --serif: 'Item Lines', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
+  --serif: 'Game Font', 'Item Lines', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
   /*
    * Item lines: a small caps face (lowercase letters drawn as small capitals).
    * Palatino's own small caps shrank the digits ("+46" came out half height);
    * these keep full-height figures. Constantia, which ships with Windows, is
    * the fallback.
    */
-  --serif-text: 'Item Lines', Constantia, 'Palatino Linotype', Georgia, serif;
+  --serif-text: 'Game Font', 'Item Lines', Constantia, 'Palatino Linotype', Georgia, serif;
   --sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   /*
    * The Min and Max column, outside the panel to the right of a trade
@@ -90,13 +90,17 @@
 }
 
 /*
- * The item lines' face: Fontin SmallCaps, the game's own, when the player
- * has it installed; else Marcellus SC (SIL Open Font License, fonts/OFL.txt),
- * which ships with the app.
+ * The item lines' face: Marcellus SC (SIL Open Font License, fonts/OFL.txt),
+ * which ships with the app, or Fontin SmallCaps, the game's own, if Windows
+ * has it. 'Game Font', ahead of it in the lists above, is the player's own
+ * Fontin file, added by src/main/game-font.ts: installing Fontin in Windows
+ * makes the game itself draw "ffi" blank.
  */
 @font-face {
   font-family: 'Item Lines';
   src: local('Fontin SmallCaps'), local('Fontin-SmallCaps'), url('fonts/MarcellusSC-Regular.ttf') format('truetype');
+  /* Fontin's "ffi" ligature is an empty glyph: without this, Affinity reads "A nity". */
+  font-feature-settings: 'liga' 0;
 }
 
 * { box-sizing: border-box; }
@@ -469,8 +473,6 @@ html, body {
 .tone-total .tt-label { color: var(--soft-text); }
 .tone-enchant { color: #c9d6ff; }
 .tone-rune { color: #a9c1ea; }
-.tone-fractured { color: #c5ad6e; }
-.tone-desecrated { color: #e48fa2; }
 .tone-crafted { color: #bdbdff; }
 .tone-unsearchable { color: var(--mod); opacity: 0.45; }
 .tone-unsearchable .tt-chip { text-decoration: line-through rgba(255, 255, 255, 0.3); }

@@ -57,6 +57,21 @@ const bridge: TradeMarketBridge = {
   unstashJewel: (id) => ipcRenderer.invoke(TM_IPC.unstashJewel, id),
   jewelData: () => ipcRenderer.invoke(TM_IPC.jewelData),
   jewelCheck: (text) => ipcRenderer.invoke(TM_IPC.jewelCheck, text),
+  itemData: () => ipcRenderer.invoke(TM_IPC.itemData),
+  itemCheck: (text) => ipcRenderer.invoke(TM_IPC.itemCheck, text),
+  itemKnown: (lines) => ipcRenderer.invoke(TM_IPC.itemKnown, lines),
+  itemFrom: (from) => ipcRenderer.invoke(TM_IPC.itemFrom, from),
+  itemSheet: (text, slot, emptied) => ipcRenderer.invoke(TM_IPC.itemSheet, text, slot, emptied),
+  stashItem: (input) => ipcRenderer.invoke(TM_IPC.stashItem, input),
+  unstashItem: (id) => ipcRenderer.invoke(TM_IPC.unstashItem, id),
+  setBuildEdits: (input) => ipcRenderer.invoke(TM_IPC.setBuildEdits, input),
+  undoBuildEdit: (part) => ipcRenderer.invoke(TM_IPC.undoBuildEdit, part),
+  resetBuildEdits: (part) => ipcRenderer.invoke(TM_IPC.resetBuildEdits, part),
+  gemEdit: (edit) => ipcRenderer.invoke(TM_IPC.gemEdit, edit),
+  gemData: () => ipcRenderer.invoke(TM_IPC.gemData),
+  gemFits: (place) => ipcRenderer.invoke(TM_IPC.gemFits, place),
+  gemRank: (request) => ipcRenderer.invoke(TM_IPC.gemRank, request),
+  gemTip: (gem) => ipcRenderer.invoke(TM_IPC.gemTip, gem),
 };
 
 contextBridge.exposeInMainWorld('tradeMarket', bridge);

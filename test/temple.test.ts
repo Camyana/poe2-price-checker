@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { builtRooms, cellAt, colOf, emptyBoard, ENTRANCE, expectedLosses, NEIGHBOURS, rowOf, SIDES, viewBoard, type Board, type Tile } from '../src/core/temple/board';
 import { placeMedallions } from '../src/core/temple/medallions';
 import { isRoom, linked, type TileId } from '../src/core/temple/rooms';
-import { looksLikeTemple, onBoard, readHand, readMedallions, readTemple, type Bitmap } from '../src/core/temple/screen';
+import { boardArea, looksLikeTemple, readHand, readMedallions, readTemple, rereadBoard, type Bitmap } from '../src/core/temple/screen';
 import { followPlan, planSnake, type Card, type SnakePlan } from '../src/core/temple/snake';
 import { BOARD_PNG, built, dealt, HAND_PNG, readPng } from './temple-shot';
 
@@ -64,11 +64,19 @@ describe('reading the Temple Console', () => {
     expect(looksLikeTemple(readTemple(blank))).toBe(false);
   });
 
-  it('finds the board under a point', () => {
-    const { x, y, dx } = read.grid;
-    expect(onBoard(read.grid, x + 8 * dx, y)).toBe(true);
-    expect(onBoard(read.grid, x - 10 * dx, y)).toBe(false);
-    expect(onBoard(read.grid, x + 6 * dx, y + 6 * dx)).toBe(false);
+  it('reads the board again for what has changed', () => {
+    const { grid, board: before } = handRead;
+    expect(rereadBoard(handShot, grid, before)).toEqual({ board: before, unsure: [] });
+    const after = rereadBoard(built(handShot, at('F7'), at('F6')), grid, before).board;
+    expect(after.flatMap((t, i) => (t && !before[i] ? [`${t.id} ${nameOf(i)}`] : []))).toEqual(['synthflesh F7']);
+    // Only the board's own part of the screen, the rest black, will do.
+    const { x, y, width, height } = boardArea(grid);
+    const part: Bitmap = { ...handShot, data: new Uint8Array(handShot.data.length) };
+    for (let r = y; r < y + height; r++) part.data.set(handShot.data.subarray((r * part.width + x) * 4, (r * part.width + x + width) * 4), (r * part.width + x) * 4);
+    expect(rereadBoard(part, grid, before).board).toEqual(before);
+    // Rooms under a tooltip stay.
+    const covered: Bitmap = { ...handShot, data: new Uint8Array(handShot.data.length).fill(12) };
+    expect(rereadBoard(covered, grid, before).board).toEqual(before);
   });
 
   it('reads the dealt cards, the one picked up included', () => {

@@ -3,6 +3,8 @@
 @font-face {
   font-family: 'Item Lines';
   src: local('Fontin SmallCaps'), local('Fontin-SmallCaps'), url('../fonts/MarcellusSC-Regular.ttf') format('truetype');
+  /* Fontin's "ffi" ligature is an empty glyph: without this, Affinity reads "A nity". */
+  font-feature-settings: 'liga' 0;
 }
 
 :root {
@@ -25,7 +27,7 @@
   --magic: #8888ff;
   --rare: #ffff77;
   --unique: #af6025;
-  --serif: 'Item Lines', 'Cinzel', Georgia, 'Times New Roman', serif;
+  --serif: 'Game Font', 'Item Lines', 'Cinzel', Georgia, 'Times New Roman', serif;
   --top: 52px;
   color-scheme: dark;
 }
@@ -328,6 +330,37 @@ button { cursor: pointer; }
 .slot-art img { max-width: 92%; max-height: 92%; object-fit: contain; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.8)); pointer-events: none; }
 .slot .glyph { width: 56%; height: 56%; max-width: 44px; max-height: 44px; fill: none; stroke: color-mix(in srgb, var(--rc) 55%, #3a342c); stroke-width: 0.9; stroke-linejoin: round; stroke-linecap: round; opacity: 0.85; }
 .slot.empty .glyph { stroke: #3a342c; }
+
+/* Rune sockets: a dark stone well in a bronze rim, over the item's picture and by name in its tooltip. */
+.rune-socket {
+  --size: 32px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  border: max(1px, calc(var(--size) * 0.055)) solid #7d6440;
+  background: radial-gradient(circle at 50% 38%, #1d1a17 0 35%, #070605 78%);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.85), 0 2px 6px rgba(0, 0, 0, 0.8), inset 0 calc(var(--size) * 0.07) calc(var(--size) * 0.18) #000;
+}
+.rune-socket.empty { border-color: #5a4f41; background: radial-gradient(circle at 50% 38%, rgba(29, 26, 23, 0.85) 0 35%, rgba(7, 6, 5, 0.9) 78%); }
+.rune-socket img { width: 88%; height: 88%; max-width: none; max-height: none; object-fit: contain; filter: none; }
+/* Something's in it, but the copy doesn't say what (or its picture can't load). */
+.rune-any { width: 42%; height: 42%; transform: rotate(45deg); border-radius: 12%; background: radial-gradient(circle at 35% 30%, #cfe0ff, #5f7fd0 55%, #22305e); }
+.rune-sockets { position: absolute; inset: 0; display: grid; grid-auto-flow: row; gap: 4px; place-content: center; justify-items: center; pointer-events: none; }
+.rune-sockets.wide { grid-template-columns: auto auto; }
+.slot .rune-socket { --size: calc(var(--cell) * 0.52); }
+.slot.small .rune-socket { --size: calc(var(--cell) * 0.42); }
+.slot.small .rune-sockets { gap: 2px; }
+.ic-art { position: relative; }
+.ic-art .rune-socket { --size: 36px; }
+.ic-runes { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; }
+.ic-rune { display: inline-flex; align-items: center; gap: 3px; color: #a9c1ea; text-align: left; }
+.ic-rune .rune-socket { --size: 21px; }
+.ic-rune .rune-socket + span { margin-left: 3px; }
+.ic-rune.plain { color: #7f7f7f; }
 .slot-name {
   position: absolute;
   left: 2px;
@@ -360,7 +393,7 @@ button { cursor: pointer; }
 .slot-incoming { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; animation: incoming 2.4s ease-in-out infinite; pointer-events: none; }
 .slot-incoming img { max-width: 92%; max-height: 92%; object-fit: contain; filter: drop-shadow(0 0 8px rgba(240, 169, 59, 0.8)); }
 @keyframes incoming { 0%, 30% { opacity: 0; transform: translateY(6px); } 55%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-.slot.target .slot-art { animation: outgoing 2.4s ease-in-out infinite; }
+.slot.target:has(.slot-incoming) .slot-art { animation: outgoing 2.4s ease-in-out infinite; }
 @keyframes outgoing { 0%, 30% { opacity: 1; } 55%, 80% { opacity: 0.12; } 100% { opacity: 1; } }
 .slot-ribbon {
   position: absolute;

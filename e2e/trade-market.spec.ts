@@ -389,6 +389,10 @@ test('the Path of Building page: loads a build from a PoB code, shows it like Po
   await expect(page.locator('.items-doll .doll .slot.filled')).toHaveCount(10);
   await page.locator('.items-doll .slot[data-slot="Helmet"]').click();
   await expect(page.locator('.items-detail .ic-name')).toHaveText('Ghoul Veil');
+  // Its rune sits in its socket on the picture, and is named under it; the bow's two sockets are empty.
+  await expect(page.locator('.items-detail .ic-rune')).toHaveText('Iron Rune');
+  await expect(page.locator('.items-doll .slot[data-slot="Helmet"] .rune-socket:not(.empty)')).toHaveCount(1);
+  await expect(page.locator('.items-doll .slot[data-slot="Weapon 1"] .rune-socket.empty')).toHaveCount(2);
   await page.mouse.move(1300, 800);
   await pobShot(page, 'pob-items');
   // "Find one like it" runs the search in the Trade market.
@@ -733,4 +737,179 @@ test("Compare shows Path of Building's own numbers: picked skills' DPS, defences
   await compare.locator('.slot-chip[data-slot="Ring 2"]').click();
   await expect(compare.locator('.cmp-goes')).toHaveText('Goes in Ring 2');
   await expect(card).toHaveCount(2, { timeout: 30_000 });
+});
+
+test("the Path of Building page's gems: swap, add and set them, see what that does, take it back", async () => {
+  test.skip(!pobEnv.POE2PC_POB_DIR || !pobEnv.POE2PC_POB_LUA, 'needs a Path of Building checkout and LuaJIT (POE2PC_POB_DIR, POE2PC_POB_LUA)');
+  test.setTimeout(120_000);
+  await launch(true);
+  const page = await openPob('import');
+  await page.locator('.local-build').click();
+  await expect(page.locator('.side-name')).toHaveText('Deadeye');
+  await page.locator('.pob-tab', { hasText: 'Skills' }).click();
+  const main = page.locator('.gem-group.main');
+  await expect(main.locator('.skill-name')).toHaveText('Lightning Arrow', { timeout: 40_000 });
+  const supports = main.locator('.gem-support:not(.add) .gem-name');
+  await expect(supports).toHaveText(['Chain I']);
+
+  // A support clicked: what fits in its place, ranked by the DPS each gives, then swapped.
+  await main.locator('.gem-support:not(.add)').click();
+  const status = page.locator('.gem-status');
+  await expect(status).toHaveText(/^\d+ supports fit$/, { timeout: 30_000 });
+  await expect(page.locator('.gem-measure')).toContainText('Lightning Arrow');
+  const shares = await page.locator('.gem-row:not(.noted) .gem-change b').allInnerTexts();
+  const numbers = shares.map((t) => Number(t.replace('−', '-').replace(/[+%,]/g, '')));
+  expect(numbers.length).toBeGreaterThan(20);
+  expect(numbers[0]).toBeGreaterThan(0);
+  await page.locator('.gem-find').fill('chain ii');
+  const chain = page.locator('.gem-row[data-gem="Chain II"]');
+  await expect(chain).toBeVisible();
+  await chain.click();
+  await expect(supports).toHaveText(['Chain II'], { timeout: 30_000 });
+  await expect(page.locator('.gem-open h3')).toHaveText('Chain II');
+  await expect(page.locator('.side-changed b')).toHaveText('1 gem change');
+
+  // The free socket: one more support, the best one listed.
+  await main.locator('.gem-support.add').click();
+  await expect(status).toHaveText(/^\d+ supports fit$/, { timeout: 30_000 });
+  const best = page.locator('.gem-row').first();
+  const name = (await best.getAttribute('data-gem'))!;
+  await best.click();
+  await expect(supports).toHaveText(['Chain II', name], { timeout: 30_000 });
+
+  // The skill's own level, and what all of it does against the build as imported.
+  await main.locator('.gem-lead').click();
+  await page.locator('.gem-slider input').first().fill('5');
+  await expect(page.locator('.gem-slider b').first()).toHaveText(/^5/);
+  await page.locator('[data-side="changes"]').click();
+  const rows = page.locator('.change-row');
+  await expect(rows).toHaveCount(3, { timeout: 30_000 });
+  await expect(rows.first()).toContainText('level 20 → 5');
+  await expect(rows.nth(1)).toContainText('in place of Chain I');
+  const card = page.locator('.change-effect .skill-card:not(.ghost)');
+  await expect(card.locator('.skill-dps-values .before')).toHaveText(/\d/, { timeout: 30_000 });
+  await expect(page.locator('.change-effect .cmp-effect')).not.toHaveClass(/stale/);
+  const kept = () => JSON.parse(readFileSync(join(userData, 'trade-market-build.json'), 'utf8')) as { xml: string; edits?: { gems?: { skills: string } } };
+  await expect.poll(() => kept().edits?.gems?.skills ?? '').toContain('Chain II');
+  // The build itself is kept as it was imported.
+  expect(kept().xml).not.toContain('Chain II');
+
+  // Ctrl+Z takes the last change back; then the build's own gems, all of them.
+  await page.keyboard.press('Control+z');
+  await expect(rows).toHaveCount(2, { timeout: 30_000 });
+  await page.getByRole('button', { name: "Put my build's gems back" }).click();
+  await expect(rows).toHaveCount(0, { timeout: 30_000 });
+  await expect(supports).toHaveText(['Chain I']);
+  await expect(page.locator('.side-changed')).toHaveCount(0);
+  await expect.poll(() => kept().edits).toBeUndefined();
+
+  // A new skill, and out again.
+  await page.locator('.gem-new').click();
+  await page.locator('.gem-find').fill('tornado shot');
+  await page.locator('.gem-row[data-gem="Tornado Shot"]').click();
+  const added = page.locator('.gem-group', { has: page.locator('.skill-name', { hasText: 'Tornado Shot' }) });
+  await expect(added).toHaveClass(/\bon\b/, { timeout: 30_000 });
+  await added.locator('.gem-tools .link', { hasText: 'Take out' }).click();
+  await expect(added).toHaveCount(0, { timeout: 30_000 });
+});
+
+test('the item creator: make a ring, put it on, change a worn bow, keep an item and open a copied one', async () => {
+  test.skip(!pobEnv.POE2PC_POB_DIR || !pobEnv.POE2PC_POB_LUA, 'needs a Path of Building checkout and LuaJIT (POE2PC_POB_DIR, POE2PC_POB_LUA)');
+  test.setTimeout(120_000);
+  await launch(true);
+  const page = await openPob('import');
+  await page.locator('.local-build').click();
+  await expect(page.locator('.side-name')).toHaveText('Deadeye');
+  await page.locator('.pob-tab', { hasText: 'Create item' }).click();
+  await expect(page.locator('.im .slot[data-slot="Weapon 1"]')).toBeVisible({ timeout: 40_000 });
+  const card = page.locator('.im-card .item-card');
+  const wear = page.locator('.im-wear');
+  const chip = (slot: string) => page.locator(`.im-slots [data-slot="${slot}"]`);
+  const home = page.getByRole('button', { name: 'All items' });
+  const kept = () => (JSON.parse(readFileSync(join(userData, 'trade-market-build.json'), 'utf8')) as { edits?: { items?: Record<string, string> } }).edits?.items ?? {};
+  await pobShot(page, 'item-creator-start');
+
+  // A new ring: a base, a stat from the list, its tier and its roll.
+  await page.locator('.im-kind[data-kind="Ring"]').click();
+  await page.locator('.im-tile', { hasText: 'Sapphire Ring' }).click();
+  await expect(card).toContainText('Sapphire Ring', { timeout: 20_000 });
+  await page.locator('[data-focus="mods"]').fill('maximum life');
+  await page.locator('[data-family="# to maximum Life"]').first().click();
+  await expect(card).toContainText(/\+\d+ to maximum Life/);
+  const life = page.locator('.im-edit [data-mod]').first();
+  await life.locator('.im-tier').last().click();
+  await expect(life.locator('.im-tier').last()).toHaveClass(/\bon\b/);
+  await life.locator('.jm-roll-num').fill('12');
+  await life.locator('.jm-roll-num').press('Enter');
+  await expect(card).toContainText('+12 to maximum Life');
+  await page.keyboard.press('Control+z');
+  await expect(card).not.toContainText('+12 to maximum Life');
+  // Against the ring it takes the place of, in the slot picked.
+  await expect(chip('Ring 1')).toHaveClass(/\bon\b/);
+  await expect(page.locator('.im-effect .jm-sub').first()).toContainText('Gloom Loop');
+  await expect(page.locator('.im-effect .cmp-tab[data-tab="defence"]')).toHaveText(/\d/, { timeout: 30_000 });
+
+  // Put on: the build wears it on every tab, and it stays over a restart.
+  const name = await page.locator('.im-name').inputValue();
+  await wear.click();
+  await expect(wear).toHaveText('On your character', { timeout: 30_000 });
+  await expect(page.locator('.im-effect .change-row')).toContainText(name);
+  await expect.poll(() => kept()['Ring 1'] ?? '').toContain(name);
+  await page.locator('.pob-tab', { hasText: /^Items$/ }).click();
+  await expect(page.locator('.side-changed b')).toHaveText('1 item changed');
+  await expect(page.locator('.items-detail .change-row')).toContainText(name);
+  await expect(page.locator('.items-detail .change-effect .cmp-tab[data-tab="defence"]')).toHaveText(/\d/, { timeout: 30_000 });
+  await page.locator('.slot[data-slot="Ring 1"]').click();
+  await expect(page.locator('.items-detail .item-card')).toContainText(name);
+  await page.getByRole('button', { name: /build\u2019s own back/ }).click();
+  await expect(page.locator('.items-detail .item-card')).toContainText('Gloom Loop', { timeout: 30_000 });
+  await expect.poll(kept).toEqual({});
+
+  // A worn bow opens with its stats; a rune in a socket shows on it, and My items keeps it.
+  await page.locator('.slot[data-slot="Weapon 1"]').click();
+  await page.getByRole('button', { name: 'Edit this item' }).click();
+  await expect(page.locator('.im-name')).toHaveValue('Gale Song');
+  await expect(card).toContainText('Damage per second');
+  await page.locator('.im-tab[data-part="runes"]').click();
+  await page.locator('.im-socket').first().click();
+  await page.locator('[data-focus="runes"]').fill('iron rune');
+  await page.locator('[data-rune="Iron Rune"]').click();
+  await expect(page.locator('.im-socket.filled')).toHaveCount(1);
+  await expect(card.locator('.mod-rune')).toContainText('increased Physical Damage');
+  await expect(card.locator('.ic-rune')).toHaveText(['Iron Rune', 'empty socket']);
+  await page.locator('[data-act="keep"]').click();
+  await expect(page.locator('[data-act="keep"]')).toHaveText('Save changes');
+  await home.click();
+  await expect(page.locator('.im-mine-tile')).toContainText('Gale Song');
+
+  // A two-hander leaves no room for the quiver, which comes off with it and goes back with it.
+  await page.locator('.im-kind', { hasText: 'Quarterstaves' }).click();
+  await page.locator('.im-tile').first().click();
+  await expect(page.locator('.im-effect .jm-sub').first()).toContainText('comes off', { timeout: 20_000 });
+  await expect(wear).toBeEnabled();
+  await wear.click();
+  await expect(wear).toHaveText('On your character', { timeout: 30_000 });
+  await expect.poll(() => kept()['Weapon 2']).toBe('');
+  await home.click();
+  await page.locator('.im-kind', { hasText: 'Quivers' }).click();
+  await page.locator('.im-tile').first().click();
+  await chip('Weapon 2').click();
+  await expect(page.locator('.im-hand-note')).toContainText('in your main hand');
+  await expect(wear).toBeDisabled();
+  await page.locator('.pob-tab', { hasText: /^Items$/ }).click();
+  await page.keyboard.press('Control+z');
+  await expect.poll(kept).toEqual({});
+
+  // An item copied in game, pasted anywhere on the tab; then the one kept is deleted.
+  await page.locator('.pob-tab', { hasText: 'Create item' }).click();
+  await home.click();
+  await page.locator('.im-paste textarea').fill(
+    ['Item Class: Boots', 'Rarity: Rare', 'Storm Track', 'Velour Shoes', '--------', 'Item Level: 80', '--------', '30% increased Movement Speed', '+80 to maximum Life'].join('\n'),
+  );
+  await page.locator('.im-paste .btn').click();
+  await expect(page.locator('.im-name')).toHaveValue('Storm Track');
+  await expect(page.locator('.im-edit [data-mod]')).toHaveCount(2);
+  await home.click();
+  await page.locator('.im-mine-tile .jm-x').click();
+  await expect(page.locator('.im-mine-tile')).toHaveCount(0);
 });

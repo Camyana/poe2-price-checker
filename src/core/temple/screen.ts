@@ -62,6 +62,10 @@ const ICON = 0.0361;
  */
 const MATCH = 0.72;
 const UNSURE = 0.5;
+/** A match this good on the spot is the icon: no need to look for a better one around it. */
+const CERTAIN = 0.8;
+/** Icons to line the grid up on. */
+const ALIGN_ON = 7;
 
 const SIDE_STEPS: readonly (readonly [number, number])[] = [
   [1, -1],
@@ -99,13 +103,33 @@ const medallionRefs = () => (medallions ??= [...roomRefs().filter((r) => isRoom(
 export function readTemple(shot: Bitmap): TempleRead {
   const h = shot.height;
   let grid: BoardGrid = { x: shot.width / 2 + CENTRE_X * h, y: GRID.y * h, dx: GRID.dx * h, dy: GRID.dy * h };
-  // Where the icons really sit, from the ones that match fairly well a little off the mark.
-  const found = Array.from({ length: CELLS }, (_, i) => findIcon(shot, ...cellCentre(grid, i), ICON * h, 10, roomRefs())).filter((f) => f && f.match > MATCH * 0.8);
-  if (found.length >= 3) {
-    grid = { ...grid, x: grid.x + median(found.map((f) => f!.x)), y: grid.y + median(found.map((f) => f!.y)) };
+  // Where the icons really sit, from the first few that match fairly well a little off the mark.
+  const found: { x: number; y: number }[] = [];
+  for (let i = 0; i < CELLS && found.length < ALIGN_ON; i++) {
+    const icon = findIcon(shot, ...cellCentre(grid, i), ICON * h, 10, roomRefs(), true);
+    if (icon && icon.match > MATCH * 0.8) found.push(icon);
   }
+  if (found.length >= 3) grid = { ...grid, x: grid.x + median(found.map((f) => f.x)), y: grid.y + median(found.map((f) => f.y)) };
   const cells = Array.from({ length: CELLS }, (_, i) => readCell(shot, grid, i));
   return { grid, cells, board: cells.map((c) => c.tile), unsure: cells.flatMap((c, i) => (!c.tile && c.match >= UNSURE ? [i] : [])) };
+}
+
+/**
+ * Reads a board again that has been read before, for what can have changed
+ * while the console is open: rooms on empty squares, and other rooms' kinds
+ * and tiers. Nothing leaves the board meanwhile, so a square that can't be
+ * read any more has the pointer or a tooltip over it, and keeps its room.
+ */
+export function rereadBoard(shot: Bitmap, grid: BoardGrid, before: readonly (Tile | null)[]): { board: (Tile | null)[]; unsure: number[] } {
+  const unsure: number[] = [];
+  const board = before.map((was, i) => {
+    if (was && !isRoom(was.id)) return was;
+    const { tile, match } = readCell(shot, grid, i);
+    if (tile && !(was && tile.id === 'path')) return tile;
+    if (!was && match >= UNSURE) unsure.push(i);
+    return was;
+  });
+  return { board, unsure };
 }
 
 export function cellCentre(grid: BoardGrid, cell: number): [number, number] {
@@ -113,9 +137,10 @@ export function cellCentre(grid: BoardGrid, cell: number): [number, number] {
   return [grid.x + (c - r) * grid.dx, grid.y + (c + r - 8) * grid.dy];
 }
 
-/** Whether a point is on the board (same units as the grid). */
-export function onBoard(grid: BoardGrid, x: number, y: number): boolean {
-  return Math.abs(x - grid.x) / grid.dx + Math.abs(y - grid.y) / grid.dy <= 9;
+/** The part of the screen the board takes up, in pixels. */
+export function boardArea(grid: BoardGrid): Area {
+  const [w, h] = [Math.ceil(grid.dx * 9), Math.ceil(grid.dy * 9)];
+  return { x: Math.round(grid.x) - w, y: Math.round(grid.y) - h, width: 2 * w, height: 2 * h };
 }
 
 function readCell(shot: Bitmap, grid: BoardGrid, cell: number): CellRead {
@@ -180,8 +205,12 @@ function sideOpen(shot: Bitmap, x: number, y: number, dx: number, dy: number): b
   return darkest > 15;
 }
 
-/** The icon that matches best around a point: which, how well, and how far off the point it sat. */
-function findIcon<Id extends string>(shot: Bitmap, x: number, y: number, size: number, reach: number, refs: readonly Ref<Id>[]): { id: Id; match: number; x: number; y: number; next?: { id: string; match: number } } | undefined {
+/**
+ * The icon that matches best around a point: which, how well, and how far off
+ * the point it sat. Most are settled by one look on the spot; `exact` looks
+ * for the best place whatever that finds.
+ */
+function findIcon<Id extends string>(shot: Bitmap, x: number, y: number, size: number, reach: number, refs: readonly Ref<Id>[], exact = false): { id: Id; match: number; x: number; y: number; next?: { id: string; match: number } } | undefined {
   // Empty squares are flat and dark: nothing to match.
   if (patch(shot, x, y, size * 0.3).spread < 5) return undefined;
   const unit = shot.height / 1440;
@@ -195,9 +224,12 @@ function findIcon<Id extends string>(shot: Bitmap, x: number, y: number, size: n
       if (!best || m > best.match) best = { id: ref.id, match: m, x: ox, y: oy };
     }
   };
-  for (let oy = -reach; oy <= reach; oy += 2) for (let ox = -reach; ox <= reach; ox += 2) look(ox * unit, oy * unit);
-  const near = best!;
-  for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) if (ox || oy) look(near.x + ox * unit, near.y + oy * unit);
+  if (!exact) look(0, 0);
+  if (!best || best.match < CERTAIN) {
+    for (let oy = -reach; oy <= reach; oy += 2) for (let ox = -reach; ox <= reach; ox += 2) look(ox * unit, oy * unit);
+    const near = best!;
+    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) if (ox || oy) look(near.x + ox * unit, near.y + oy * unit);
+  }
   const next = [...top].filter(([id]) => id !== best!.id).sort((a, b) => b[1] - a[1])[0];
   return { ...best!, ...(next ? { next: { id: next[0], match: next[1] } } : {}) };
 }
@@ -288,13 +320,20 @@ export interface MedallionSpot {
  */
 const TRAY = { columns: [0.0556, 0.1556], rows: [0.5076, 0.5576, 0.6076, 0.6576, 0.7076] };
 
+export interface Area {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /**
  * The parts of the screen where cards and medallions lie, in pixels: when a
  * room is placed the rest of the cards close up, so these change with every
  * card and medallion used. The planner keeps its own marks out of the middle
  * of them, so they can be read with the plan still up.
  */
-export function handAreas(width: number, height: number): { x: number; y: number; width: number; height: number }[] {
+export function handAreas(width: number, height: number): Area[] {
   const area = (left: number, right: number, top: number, bottom: number) => ({
     x: Math.round(left),
     y: Math.round(top * height),

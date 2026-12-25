@@ -10,7 +10,7 @@ import type { BoardGrid, HandRead, MedallionSpot } from '../core/temple/screen';
 /** IPC channel names for the temple planner (Ctrl+Q over the Temple Console). */
 export const TEMPLE_IPC = {
   state: 'temple:state',
-  hover: 'temple:hover',
+  panel: 'temple:panel',
   reread: 'temple:reread',
   close: 'temple:close',
 } as const;
@@ -29,8 +29,12 @@ export interface TempleState {
 /** What the planner's preload exposes as `window.temple`. */
 export interface TempleBridge {
   onState(listener: (state: TempleState) => void): void;
-  /** The pointer is over the panel, so clicks are for it; everywhere else they go to the game. */
-  hover(over: boolean): void;
+  /**
+   * Where the panel is now, in the window's CSS pixels: clicks there are for
+   * it, and everywhere else they go to the game. `held`: it is being
+   * dragged, so the pointer stays its own wherever it goes.
+   */
+  panel(place: { x: number; y: number; width: number; height: number }, held: boolean): void;
   /** Looks at the screen again. */
   reread(): void;
   close(): void;

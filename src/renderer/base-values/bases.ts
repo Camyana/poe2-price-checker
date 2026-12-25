@@ -224,7 +224,7 @@ function draw(): void {
   list.scrollTop = scroll;
 
   $('source').textContent = view.filter
-    ? `The bases your loot filter ${view.filter} marks as valuable, in its colours, and a few it leaves out. Normal and uncorrupted only.`
+    ? `The bases your loot filter ${view.filter} marks as valuable, in its colours, and others that sell though it leaves them out. Normal and uncorrupted only.`
     : 'The bases NeverSink’s filter marks as valuable: the filter picked in the game has no list of its own. Normal and uncorrupted only.';
 }
 

@@ -165,7 +165,7 @@ function missing(message: string): HTMLElement {
     box.append(
       jewelPicture('Diamond') ?? gemArt('all'),
       el('h3', undefined, 'The jewel maker needs Path of Building'),
-      el('p', undefined, 'It reads every jewel, modifier and unique jewel from Path of Building (PoE2), and PoB checks each jewel you make. It isn\u2019t on this PC.'),
+      el('p', undefined, 'It reads every jewel, modifier and unique jewel from Path of Building (PoE2), and the app has no copy of it. Close this and open it again to try once more, or install Path of Building yourself.'),
       button('Get Path of Building \u2197', 'btn gold', () => maker?.opts.api.openExternal(POB_DOWNLOAD)),
     );
   } else box.append(el('h3', undefined, 'Path of Building couldn\u2019t give the jewels'), el('p', undefined, message));
@@ -393,7 +393,7 @@ function modSlot(mod: JewelMod, p: ModPick): HTMLElement {
 }
 
 /** A slider and a number box per range; change sends the new rolls. */
-function rollSliders(ranges: Range[], values: number[], change: (values: number[]) => void, labels?: string[]): HTMLElement {
+export function rollSliders(ranges: Range[], values: number[], change: (values: number[]) => void, labels?: string[]): HTMLElement {
   const box = el('div', 'jm-rolls');
   const now = [...values];
   ranges.forEach((r, i) => {

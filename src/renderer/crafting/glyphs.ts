@@ -75,3 +75,7 @@ export const anvil = () => shape('anvil', 'M2 7.5h5V6h15v2.2c-3.6.3-6 1.9-6.6 4.
 
 /** What the player sets by hand. */
 export const pencil = () => shape('pencil', 'M4 16.5 15.2 5.3l3.5 3.5L7.5 20H4ZM16.6 3.9l1.3-1.3a1.4 1.4 0 0 1 2 0l1.5 1.5a1.4 1.4 0 0 1 0 2l-1.3 1.3Z');
+
+/** The cheapest way: a trail from one point to the next. */
+export const trail = () =>
+  shape('trail', 'M5 21a3 3 0 1 1 2.8-4.1h6.7a2.3 2.3 0 0 0 0-4.6h-5a4.4 4.4 0 0 1 0-8.8h4.6V1.2L20 4.7l-5.9 3.5V5.9H9.5a2 2 0 0 0 0 4h5a4.7 4.7 0 0 1 0 9.4H7.8A3 3 0 0 1 5 21Z');

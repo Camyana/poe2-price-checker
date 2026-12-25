@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error a build script, without types
 import { withRanges as untyped } from '../scripts/game-ranges.mjs';
+// @ts-expect-error a build script, without types
+import { before as untypedBefore } from '../scripts/game-additions.mjs';
 
 const withRanges = untyped as (lines: string[], text: string) => string[];
+const before = untypedBefore as (a: string, b: string) => boolean;
 
 describe("the game export's numbers over a mod table's", () => {
   it('takes the new range of a line', () => {
@@ -22,5 +25,14 @@ describe("the game export's numbers over a mod table's", () => {
   it('leaves a line alone that the export words differently', () => {
     const lines = ['+(1-2) to Level of all Trap Skill Gems'];
     expect(withRanges(lines, '+(3-4) to Level of all [Trap] Skills')).toBe(lines);
+  });
+});
+
+describe('which game a source was built from', () => {
+  it('compares versions by their numbers', () => {
+    expect(before('1.0.0.5.2', '1.0.1')).toBe(true);
+    expect(before('1.0.1', '1.0.1')).toBe(false);
+    expect(before('1.0.1.1.2', '1.0.1')).toBe(false);
+    expect(before('1.0.9', '1.0.10')).toBe(true);
   });
 });

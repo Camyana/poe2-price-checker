@@ -258,16 +258,17 @@ export const OVERLAY_THEMES: OverlayTheme[] = [
 const SANS = "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
 
 /**
- * Item text fonts. "game" is styles.css's own: Fontin SmallCaps when the
- * player has it, else the bundled Marcellus SC ('Item Lines' there).
+ * Item text fonts. "game" is styles.css's own: the player's Fontin SmallCaps
+ * file when there is one (gameFontCss below), else the bundled Marcellus SC
+ * ('Item Lines' there).
  */
 export const OVERLAY_FONTS: OverlayFont[] = [
   {
     id: 'game',
     name: 'Game style',
-    blurb: 'Small capitals like the game (Fontin SmallCaps if installed, else Marcellus SC).',
-    serif: "'Item Lines', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif",
-    serifText: "'Item Lines', Constantia, 'Palatino Linotype', Georgia, serif",
+    blurb: 'Small capitals like the game (your own Fontin SmallCaps file, else Marcellus SC).',
+    serif: "'Game Font', 'Item Lines', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif",
+    serifText: "'Game Font', 'Item Lines', Constantia, 'Palatino Linotype', Georgia, serif",
   },
   {
     id: 'classic',
@@ -349,6 +350,19 @@ export function appearanceVars(input: Partial<AppearanceSettings> | undefined): 
 export function appearanceCss(input: Partial<AppearanceSettings> | undefined): string {
   const lines = Object.entries(appearanceVars(input)).map(([name, value]) => `  --${name}: ${value};`);
   return `html:root {\n${lines.join('\n')}\n}\n`;
+}
+
+/** The player's own copy of the game's font, in the app's data folder (fonts/). */
+export const GAME_FONT_FILE = 'Fontin-SmallCaps.ttf';
+
+/**
+ * The 'Game Font' face the font lists start with, from the player's own file.
+ * Without the file the face doesn't exist and the next font is used. The font's
+ * "ffi" ligature is an empty glyph ("Affinity" reads "A nity"), so ligatures
+ * are off.
+ */
+export function gameFontCss(fileUrl: string): string {
+  return `@font-face { font-family: 'Game Font'; src: url('${fileUrl}') format('truetype'); font-feature-settings: 'liga' 0; }`;
 }
 
 /**

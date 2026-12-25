@@ -24,8 +24,8 @@ export const UNIQUE_ARMOURS = [
   { name: "Cospri's Will", baseType: 'Assassin Garb', primaryValue: 3, listingCount: 12, corrupted: true },
 ];
 
-/** poe.ninja's Currency Exchange overview, one type per request, from a real snapshot. */
-export async function startNinja(): Promise<{ url: string; requests: string[]; close(): Promise<void> }> {
+/** poe.ninja's Currency Exchange overview, one type per request, from a real snapshot; `more` is added to it. */
+export async function startNinja(more: Snapshot['types'] = {}): Promise<{ url: string; requests: string[]; close(): Promise<void> }> {
   const snapshot = JSON.parse(readFileSync(join(root, 'test/fixtures/ninja-exchange.json'), 'utf8')) as Snapshot;
   const requests: string[] = [];
   const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -42,7 +42,7 @@ export async function startNinja(): Promise<{ url: string; requests: string[]; c
     }
     const type = url.searchParams.get('type') ?? '';
     requests.push(type);
-    const rows = snapshot.types[type] ?? [];
+    const rows = [...(snapshot.types[type] ?? []), ...(more[type] ?? [])];
     const id = (name: string) => (name === 'Divine Orb' ? 'divine' : name === 'Exalted Orb' ? 'exalted' : name === 'Chaos Orb' ? 'chaos' : slug(name));
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(

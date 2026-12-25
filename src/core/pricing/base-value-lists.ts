@@ -158,20 +158,29 @@ const THREE_SOCKETS = new Set(['Body Armours', 'Bows', 'Crossbows', 'Quarterstav
 /**
  * Bases with an extra socket that NeverSink's list leaves out though they went
  * for half a divine or more at item level 82 when each was priced (Dec 23 2026).
+ * That took in the bases needing level 70 or more (weapons 75), the wands,
+ * staves and sceptres, and the boots and gloves from level 65.
  */
 const OTHER_BASES: readonly string[] = [
-  'Attuned Wand', 'Charmed Shoes', 'Dragonscale Boots', 'Fanatic Bow', 'Feathered Raiment', 'Fortress Sabatons',
-  'Kamasan Tiara', 'Luxurious Slippers', 'Noble Sabatons', 'Ornate Greaves', 'Paragon Greathelm', 'Quickslip Shoes',
-  'Sandsworn Sandals', 'Vaal Gloves', 'Vaal Greaves',
+  'Abyssal Cuirass', 'Assassin Garb', 'Attuned Wand', 'Bound Sandals', 'Bulwark Greaves', 'Charmed Shoes',
+  'Chronal Sceptre', 'Clasped Sceptre', 'Dragonscale Boots', 'Elegant Wraps', 'Extravagant Crossbow',
+  'Fanatic Bow', 'Feathered Raiment', 'Fortified Hammer', 'Frigid Wand', 'Grim Gloves', 'Guardian Bow',
+  'Holy Longsword', 'Kamasan Tiara', 'Khanda', 'Knightly Mitts', 'Luxurious Slippers', 'Opulent Gloves',
+  'Ornate Greaves', 'Ornate Knife', 'Ornate Mitts', 'Ornate Plate', 'Paragon Greathelm', 'Plate Piercer',
+  'Quickslip Shoes', 'Sandsworn Sandals', 'Sorcerous Tiara', 'Spectral Kris', 'Vaal Gloves', 'Vaal Greaves',
+  'Vaal Mitts', 'Vaal Wraps', 'War Wraps', 'Warbow',
 ];
 
 /** Those that went for 2 divine or more with an extra socket at item level 82 that day, for the order of a first run. */
 const SELL_WELL: ReadonlySet<string> = new Set([
-  'Ancestral Tiara', 'Blacksteel Sabatons', 'Crescent Dagger', 'Daggerfoot Shoes', 'Drakeskin Boots', 'Dueling Wand',
-  'Feathered Raiment', 'Imperial Greathelm', 'Kamasan Tiara', 'Luxurious Slippers', 'Massive Greathammer',
-  'Massive Mitts', 'Obliterator Bow', 'Ornate Greaves', 'Quickslip Shoes', 'Rattling Sceptre', 'Sandsworn Sandals',
-  'Secured Wraps', 'Sekhema Sandals', 'Sinister Quarterstaff', 'Sirenscale Gloves', 'Slipstrike Vest', 'Storm Dagger',
-  'Tasalian Greaves', 'Vaal Gloves', 'Vaal Greaves', 'Vile Robe', 'Warlord Cuirass', 'Warmonger Bow',
+  'Abyssal Cuirass', 'Ancestral Tiara', 'Assassin Garb', 'Blacksteel Sabatons', 'Bound Sandals',
+  'Bulwark Greaves', 'Chronal Sceptre', 'Crescent Dagger', 'Daggerfoot Shoes', 'Drakeskin Boots',
+  'Dueling Wand', 'Extravagant Crossbow', 'Feathered Raiment', 'Holy Longsword', 'Imperial Greathelm',
+  'Kamasan Tiara', 'Luxurious Slippers', 'Massive Greathammer', 'Massive Mitts', 'Obliterator Bow',
+  'Ornate Greaves', 'Ornate Knife', 'Plate Piercer', 'Quickslip Shoes', 'Rattling Sceptre', 'Sandsworn Sandals',
+  'Secured Wraps', 'Sekhema Sandals', 'Sinister Quarterstaff', 'Sirenscale Gloves', 'Slipstrike Vest',
+  'Spectral Kris', 'Storm Dagger', 'Tasalian Greaves', 'Vaal Gloves', 'Vaal Greaves', 'Vaal Mitts', 'Vile Robe',
+  'Warlord Cuirass', 'Warmonger Bow',
 ]);
 
 // ---------------------------------------------------------------------------

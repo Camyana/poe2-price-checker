@@ -14,7 +14,9 @@
  * data and poe2db, which agree, and checked in game: Balance of Power: Ulaman
  * shows 3, Vile Treasures: Omens 2, Lord of the Pit: Agitation 2, with the
  * same option texts). The Journey Ahead's Rarity text is written from its stat
- * (15% item rarity), which has no text of its own. Update it with the tree.
+ * (15% item rarity), which has no text of its own. Patch 1.0.1's changes
+ * (Armaments of Evil, On the Wind: Trapped) are from poe2way.com's and poe2db's
+ * pages of the nodes, 24 Dec 2026, not checked in game. Update it with the tree.
  */
 import type { AtlasTreeId } from './atlas';
 
@@ -132,6 +134,7 @@ export const ATLAS_CHOICES: Record<AtlasTreeId, Record<string, readonly AtlasCho
     'On the Wind': [
       ['Speed', 'Azmeri Spirits have 50% increased Movement Speed'],
       ['Stability', 'Azmeri Spirits no longer dematerialise when there are no players nearby'],
+      ['Trapped', 'Natural Azmeri Spirits are trapped in brambles and cannot Influence monsters until they are released'],
     ],
     "Overlord's Domain": [
       ['Essence', '1 additional Essences'],
@@ -184,6 +187,11 @@ export const ATLAS_CHOICES: Record<AtlasTreeId, Record<string, readonly AtlasCho
     ],
   },
   Abyss: {
+    'Armaments of Evil': [
+      ['Desecration', 'Tier 5 Rare Equipment dropped by Abyssal monsters have a Desecrated Modifier'],
+      ['Double Desecration', '10% chance to add 2 Desecrated Modifiers'],
+      ['Sockets', 'Guarantee maximum Sockets'],
+    ],
     'Balance of Power': [
       ['Amanamu', 'Amanamu'],
       ['Kurgal', 'Kurgal'],

@@ -1,7 +1,7 @@
 // Builds src/core/farming/atlas-tree.json, the Atlas passive trees the money
 // making guides draw.
 //
-// Source: the RePoE fork's PoE2 export (repoe-fork.github.io/poe2), which is
+// Source: the RePoE fork's PoE2 export (github.com/repoe-fork/poe2), which is
 // read from the game files (tree data (c) Grinding Gear Games). GGG publishes
 // no Atlas export for PoE2. We keep each node's place, links, name, text and
 // icon path; icons are drawn from poe2db's CDN at run time.
@@ -9,33 +9,23 @@
 //   node scripts/build-atlas-data.mjs           download the current export
 //   node scripts/build-atlas-data.mjs <file>    read a saved Atlas.json
 //
-// Re-run after a game patch that changes the Atlas trees.
+// Re-run after a game patch that changes the Atlas trees, and bring
+// atlas-choices.ts (the choice nodes' options, not in the export) up to date.
 import { readFile, writeFile } from 'node:fs/promises';
 
-const URL = 'https://repoe-fork.github.io/poe2/passive_skill_trees/Atlas.json';
-const COMMITS = 'https://api.github.com/repos/repoe-fork/poe2/commits?path=data/passive_skill_trees/Atlas.json&per_page=1';
+const REPO = 'https://raw.githubusercontent.com/repoe-fork/poe2/master';
 const OUT = 'src/core/farming/atlas-tree.json';
-const UA = { 'User-Agent': 'poe2-price-checker (build script)' };
+
+async function get(path) {
+  const res = await fetch(`${REPO}/${path}`);
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  return res.text();
+}
 
 const localFile = process.argv[2];
-const atlas = JSON.parse(localFile ? await readFile(localFile, 'utf8') : await (await get(URL)).text());
-
-// The export's commit message names the game version: "Export 1.0.0.2.4".
-let version = 'unknown';
-if (!localFile) {
-  try {
-    const [commit] = await (await get(COMMITS)).json();
-    version = /Export ([\d.]+)/.exec(commit.commit.message)?.[1] ?? version;
-  } catch (err) {
-    console.warn(`Couldn't read the export's version: ${err.message}`);
-  }
-}
-
-async function get(url) {
-  const res = await fetch(url, { headers: UA });
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  return res;
-}
+const atlas = JSON.parse(localFile ? await readFile(localFile, 'utf8') : await get('data/passive_skill_trees/Atlas.json'));
+/** The game version the export was made from: "1.0.1.1.2". */
+const version = localFile ? 'unknown' : (await get('exported-version.txt')).trim();
 
 // "[ContainsRitual|Ritual Altars]" -> "Ritual Altars", "[Omen]" -> "Omen"
 const plain = (s) => s.replace(/\[(?:[^\]|]*\|)?([^\]]*)\]/g, '$1');

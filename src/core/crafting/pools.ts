@@ -1,9 +1,10 @@
 import { modTemplate } from '../mods/mod-db';
-import type { CraftData, CraftMod, Family, ItemPool, PoolMod, Side } from './types';
+import { runesOn } from './runes';
+import type { CraftData, CraftItem, CraftMod, Family, ItemPool, PoolMod, Side } from './types';
 
-/** The mod with every number blanked out: tiers of one stat share it. */
-export function modKey(mod: Pick<CraftMod, 'side' | 'groups' | 'lines'>): string {
-  return `${mod.side}|${mod.groups.join('+')}|${mod.lines.map(modTemplate).join('\n')}`;
+/** The mod with every number blanked out: tiers of one stat share it. A rune's modifiers are stats of their own. */
+export function modKey(mod: Pick<CraftMod, 'side' | 'groups' | 'lines' | 'rune'>): string {
+  return `${mod.side}|${mod.groups.join('+')}|${mod.lines.map(modTemplate).join('\n')}${mod.rune ? `|${mod.rune}` : ''}`;
 }
 
 /** What each kind of item can roll, worked out once per kind. */
@@ -32,13 +33,20 @@ export class CraftPools {
     return Object.values(this.data.bases).find(([, p]) => p === pool)?.[0] ?? '';
   }
 
+  /** What an item can roll now, with the runes in its sockets. */
+  of(item: Pick<CraftItem, 'pool' | 'enchants'>): ItemPool {
+    return withRunes(this.pool(item.pool), runesOn(item));
+  }
+
+  /** A kind of item's pool, without a rune. */
   pool(name: string): ItemPool {
     const known = this.built.get(name);
     if (known) return known;
     const raw = this.data.pools[name];
     if (!raw) throw new Error(`No modifier pool called ${name}`);
     const at = (i: number) => this.data.mods[i]!;
-    const mods: PoolMod[] = raw.pool.map(([i, weight, guess]) => ({ mod: at(i), weight, guess: !!guess }));
+    const read = (list: typeof raw.pool): PoolMod[] => list.map(([i, weight, guess]) => ({ mod: at(i), weight, guess: !!guess }));
+    const mods = read(raw.pool);
     const pool: ItemPool = {
       name,
       mods,
@@ -47,12 +55,35 @@ export class CraftPools {
       bloodforged: raw.bloodforged.map(at),
       corrupted: raw.corrupted.map(at),
       essences: new Map(Object.entries(raw.essences).map(([essence, i]) => [essence, at(i)])),
+      oneOf: new Map(Object.entries(raw.oneOf ?? {}).map(([essence, list]) => [essence, list.map(at)])),
+      runes: new Map(Object.entries(raw.runes ?? {}).map(([rune, list]) => [rune, read(list)])),
     };
     this.built.set(name, pool);
     return pool;
   }
 }
 
+/** Every essence and alloy with each modifier it can add. */
+export const essenceMods = (pool: ItemPool): [string, CraftMod][] => [...pool.essences].flatMap(([id, mod]) => (pool.oneOf.get(id) ?? [mod]).map((m): [string, CraftMod] => [id, m]));
+
+const runed = new WeakMap<ItemPool, Map<string, ItemPool>>();
+
+/** A pool (of an item without runes) with the modifiers these runes let it roll. */
+export function withRunes(pool: ItemPool, runes: readonly string[]): ItemPool {
+  const active = runes.filter((r) => pool.runes.has(r));
+  if (!active.length) return pool;
+  let known = runed.get(pool);
+  if (!known) runed.set(pool, (known = new Map()));
+  const key = active.join('|');
+  let made = known.get(key);
+  if (!made) {
+    const mods = [...pool.mods, ...active.flatMap((r) => pool.runes.get(r)!)];
+    known.set(key, (made = { ...pool, mods, families: families(mods) }));
+  }
+  return made;
+}
+
+/** Every stat among these modifiers, with its tiers. */
 function families(mods: PoolMod[]): Family[] {
   const byKey = new Map<string, Family>();
   for (const entry of mods) {

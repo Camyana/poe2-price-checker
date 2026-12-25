@@ -186,7 +186,9 @@ option, optgroup { background: var(--panel-solid); }
   display: inline-block;
   border: 1px solid transparent;
   padding: 1px 7px;
-  font-family: 'Fontin SmallCaps', 'Fontin', Georgia, serif;
+  font-family: 'Game Font', 'Fontin SmallCaps', 'Fontin', Georgia, serif;
+  /* Fontin's "ffi" ligature is an empty glyph. */
+  font-feature-settings: 'liga' 0;
   white-space: nowrap;
   line-height: 1.25;
   max-width: 100%;
@@ -614,7 +616,7 @@ input:disabled, select:disabled { opacity: 0.4; }
 .cx-row:hover .cx-keep, .cx-keep.on { opacity: 1; }
 
 /* Chase bases (chase-view.ts): on the Build page and Simple mode's Class page */
-.ch { display: flex; flex-direction: column; gap: 12px; }
+.ch, .gt { display: flex; flex-direction: column; gap: 12px; }
 .ch-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .ch-title { font-family: var(--serif); font-weight: 600; font-size: 17px; color: var(--gold); margin: 0; }
 .ch-hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
@@ -626,7 +628,7 @@ input:disabled, select:disabled { opacity: 0.4; }
 .ch-look .item-label { white-space: nowrap; }
 .ch-look.active { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold-line); }
 .ch-list { display: flex; flex-direction: column; gap: 6px; }
-.ch-row {
+.ch-row, .gt-row {
   display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 10px; border-radius: 10px;
   background: rgba(0, 0, 0, 0.25); border: 1px solid var(--line);
 }
@@ -650,3 +652,17 @@ input:disabled, select:disabled { opacity: 0.4; }
 .ch-group-chip { border-style: dashed; }
 .ch-group-chip.active { border-style: solid; }
 .ch-group-slot .ch-group-chip { white-space: nowrap; padding: 6px 12px; }
+
+/* Rarity borders: under a chase base's rarities, and on tiered gear --------- */
+.ch-quality { display: flex; flex-direction: column; gap: 5px; }
+.rarity-check { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.rarity-check:hover, .rarity-check:has(:checked) { color: var(--text); }
+.rarity-check input { margin: 0; accent-color: var(--gold); }
+.style-section > .rarity-check { margin-top: 8px; }
+.ch-row.bordered .ch-rarity.active { border-color: #c8c8c8; }
+.ch-row.bordered .ch-rarity.rarity-magic.active { border-color: #8888ff; }
+.ch-row.bordered .ch-rarity.rarity-rare.active { border-color: #ffff77; }
+.gt-title { font-family: var(--serif); font-weight: 600; font-size: 17px; color: var(--gold); margin: 0; }
+.gt-row { padding: 9px 12px; }
+.gt-name { width: 52px; flex: none; font-weight: 600; }
+.gt-samples { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }

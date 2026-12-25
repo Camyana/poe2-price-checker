@@ -63,10 +63,13 @@ export const worthOf = (q: BaseQuote | undefined): number => q?.value ?? q?.low 
 
 /** A base worth this many divine at its top item level is priced at the lower one too; a cheaper one can't be worth more there. */
 export const LOWER_FROM = 1;
-/** Worth at least this (divine): priced again every FRESH_MS, others every CHEAP_MS. */
+/** Worth at least this (divine): priced again every FRESH_MS. */
+export const DEAR_FROM = 3;
+/** Worth at least this: every DAY_MS, and when the player asks for new prices. Others every CHEAP_MS. */
 export const WATCHED_FROM = 0.5;
 const HOUR = 3_600_000;
 export const FRESH_MS = 6 * HOUR;
+export const DAY_MS = 24 * HOUR;
 export const CHEAP_MS = 72 * HOUR;
 /** Valuable ones when the player asks for new prices; the cheap ones keep their three days. */
 export const ASKED_FRESH_MS = 30 * 60_000;
@@ -91,7 +94,11 @@ export interface PlannedSearch {
  * old prices, most valuable first. `asked`: the player wants new prices.
  */
 export function dueSearches(checks: BaseCheck[], quotes: BaseQuotes, now: number, asked = false): PlannedSearch[] {
-  const fresh = asked ? ASKED_FRESH_MS : FRESH_MS;
+  const goodFor = (worth: number): number => {
+    if (worth < WATCHED_FROM) return CHEAP_MS;
+    if (asked) return ASKED_FRESH_MS;
+    return worth >= DEAR_FROM ? FRESH_MS : DAY_MS;
+  };
   const missing: PlannedSearch[] = [];
   const old: (PlannedSearch & { worth: number })[] = [];
   for (const kind of KIND_ORDER) {
@@ -103,7 +110,7 @@ export function dueSearches(checks: BaseCheck[], quotes: BaseQuotes, now: number
         const quote = quotes[quoteKey(check, level)];
         const worth = worthOf(quote);
         if (!quote) missing.push({ check, level });
-        else if (now - quote.at >= (worth >= WATCHED_FROM ? fresh : CHEAP_MS)) old.push({ check, level, worth });
+        else if (now - quote.at >= goodFor(worth)) old.push({ check, level, worth });
       }
     }
   }

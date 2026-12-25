@@ -1,13 +1,15 @@
-import { BrowserWindow, ipcMain, type Display } from 'electron';
+import { BrowserWindow, ipcMain, screen, type Display } from 'electron';
 import { join } from 'node:path';
-import { gridFromBgrx, gridSize, watchChanges, watchPanel, type CellGrid } from '../core/panel-watch';
+import { changedShare, edited, GONE_SHARE, gridFromBgrx, gridSize, isBlank, SETTLE_MS, type CellGrid } from '../core/panel-watch';
 import {
+  boardArea,
   handAreas,
   looksLikeTemple,
-  onBoard,
   readHand,
   readMedallions,
   readTemple,
+  rereadBoard,
+  type Area,
   type Bitmap,
   type HandRead,
   type MedallionSpot,
@@ -19,13 +21,11 @@ import { log } from './logger';
 import { overlayGate } from './overlay-gate';
 import { toPhysical } from './screen-pixels';
 
-type Rect = { x: number; y: number; width: number; height: number };
-
 /** The parts of the screen check (reveal-overlay.ts) the planner looks at the game through. */
 export interface TempleScreen {
   capture(display: Display): Promise<Electron.NativeImage>;
-  /** A coarse picture of part of the screen (physical pixels). */
-  sample(rect: Rect, grid: { cols: number; rows: number }): Promise<CellGrid>;
+  /** Part of the screen (physical pixels), shrunk to this many cells. */
+  sample(rect: Area, grid: { cols: number; rows: number }): Promise<CellGrid>;
   mouse: GlobalMouse;
 }
 
@@ -39,16 +39,24 @@ export interface TempleSight {
 
 /** The console's gold name plate, in shares of the display's height around its middle: it goes when the console closes. */
 const PLATE = { halfWidth: 0.1, top: 0.016, bottom: 0.044 };
-/** After a click on the board, time for the game to put the room down. */
-const PLACED_MS = 700;
+/** After the mouse is let go, time for the game to put the room down and close up the cards. */
+const PLACED_MS = 600;
+/** When something is still moving, or half gone: another look after this long. */
+const SOON_MS = 350;
+/** With nothing going on: a look now and then, for a console closed from the keyboard. */
+const IDLE_MS = 2500;
 /** For the plan to leave the screen before the screenshot, and the new one to be drawn before it is back. */
 const CLEAR_MS = 120;
 const DRAWN_MS = 40;
-/** How often the cards and medallions are looked at. */
-const HAND_LOOK_MS = 300;
-/** When something on the board can't be made out (a tooltip over it, a room still landing): another look after this long, this many times. */
-const AGAIN_MS = 1500;
+/** When a card went and no room came (a tooltip over it): another look after this long, this many times. */
+const AGAIN_MS = 1200;
 const AGAIN_MOST = 3;
+/** Height of the display the parts are read at: the icons are still sharp enough, at under half the pixels of 1440. */
+const READ_HEIGHT = 960;
+/** How often the pointer is checked for being over the panel. */
+const POINTER_MS = 60;
+/** A press this old has surely ended, whatever was heard. */
+const PRESS_MS = 10_000;
 
 /**
  * Finds the Temple Console on a screenshot; undefined when it isn't there.
@@ -68,6 +76,12 @@ function bitmapOf(shot: Electron.NativeImage): Bitmap | undefined {
   return data.length < width * height * 4 ? undefined : { data, width, height };
 }
 
+/** Small pictures of what gives a change away: the name plate, and the cards and medallions. */
+interface Glance {
+  plate: CellGrid;
+  hand: CellGrid[];
+}
+
 /**
  * The temple planner: the screen check (Ctrl+Q) opens it over the Temple
  * Console. It draws the biggest snake the temple can grow into on the board
@@ -75,10 +89,19 @@ function bitmapOf(shot: Electron.NativeImage): Bitmap | undefined {
  * it.
  *
  * The window covers the display and lets every click through to the game but
- * those on its panel, so rooms are placed as usual. When a card or a
- * medallion is used, or after a click on the board, it looks again and goes
- * on from there. It closes with the hotkey, Esc, its close button, or by
- * itself once the console closes.
+ * those on its panel, so rooms are placed as usual, and the plan follows. It
+ * closes with the hotkey, Esc, its close button, or by itself once the
+ * console closes.
+ *
+ * Following must not cost the game any frames, or hold up the mouse:
+ *  - it looks only after the mouse is let go, never while a card is dragged,
+ *    and first at thumbnails of the cards and medallions. Only when those
+ *    have changed does it read them, and the board after them, off pictures
+ *    of just those parts;
+ *  - the window doesn't ask Electron to forward mouse moves (`forward`):
+ *    that hook runs on this process's main thread, so every wait there would
+ *    be a wait for the mouse, in the game too. The pointer's place is checked
+ *    against the panel's instead.
  */
 export class TemplePanel {
   private win: BrowserWindow | null = null;
@@ -87,23 +110,45 @@ export class TemplePanel {
   private lastState: TempleState | null = null;
   private screen: TempleScreen | null = null;
   private unlisten: (() => void) | null = null;
-  private watch: { stop(): void } | null = null;
-  private handWatch: { stop(): void } | null = null;
-  /** The next look at the board, when one is due. */
+  private pointer: NodeJS.Timeout | null = null;
+  /** The panel's place on the window, and whether it's being dragged. */
+  private place: Area = { x: 0, y: 0, width: 0, height: 0 };
+  private held = false;
+  private over = false;
+  /** The next look, and whether one is going on. */
   private due: NodeJS.Timeout | null = null;
-  private looksAgain = 0;
-  private reading = false;
+  private looking = false;
+  /** What the last read was made of; null until the first look. */
+  private known: Glance | null = null;
+  /** The screen can't be sampled (a game in exclusive full screen), so clicks bring a whole new screenshot. */
+  private blind = false;
+  /** Looks running that didn't find the name plate, found the cards on the move, or left a card unaccounted for. */
+  private away = 0;
+  private moving = 0;
+  private missing = 0;
+  /** The player asked for a whole new read. */
+  private asked = false;
+  /** Something was clicked since the cards were last looked at. */
+  private clicked = false;
+  /** When a mouse button went down (0: it's up), and whether any was heard since the panel opened. */
+  private pressed = 0;
+  private heard = false;
+  private counts = { looks: 0, reads: 0 };
 
   constructor(
     private readonly hotkeyLabel: () => string,
     private readonly onVisibilityChange: () => void,
   ) {
     const from = (event: Electron.IpcMainEvent) => !!this.win && event.sender === this.win.webContents;
-    ipcMain.on(TEMPLE_IPC.hover, (e, over: unknown) => {
-      if (from(e)) this.win!.setIgnoreMouseEvents(over !== true, { forward: true });
+    ipcMain.on(TEMPLE_IPC.panel, (e, place: Area, held: unknown) => {
+      if (!from(e)) return;
+      this.place = place;
+      this.held = held === true;
     });
     ipcMain.on(TEMPLE_IPC.reread, (e) => {
-      if (from(e)) void this.reread(true);
+      if (!from(e)) return;
+      this.asked = true;
+      this.lookIn(0);
     });
     ipcMain.on(TEMPLE_IPC.close, (e) => {
       if (from(e)) this.hide();
@@ -129,7 +174,7 @@ export class TemplePanel {
     return this.lastState;
   }
 
-  /** Test hook: it sees this picture in place of the screen. */
+  /** Test hook: it sees this picture in place of the screen, after a click. */
   pretend(picture: Electron.NativeImage): void {
     const { screen: real } = this;
     if (!real) return;
@@ -142,6 +187,8 @@ export class TemplePanel {
         return gridFromBgrx(picture.crop(part).resize({ width: cols, height: rows }).toBitmap(), cols, rows);
       },
     };
+    real.mouse.emit('mouseDown', 0, 0);
+    real.mouse.emit('mouseUp', 0, 0);
   }
 
   /** Opens over the console seen on this display. */
@@ -151,7 +198,6 @@ export class TemplePanel {
     this.lastState = state;
     const win = this.ensure();
     win.setBounds(display.bounds);
-    win.setIgnoreMouseEvents(true, { forward: true });
     await this.ready;
     // Closed while the page was loading.
     if (win.isDestroyed() || this.lastState !== state) return;
@@ -159,15 +205,16 @@ export class TemplePanel {
     win.setOpacity(1);
     overlayGate.show(win);
     this.onVisibilityChange();
-    this.looksAgain = 0;
-    this.listen(display);
-    this.watchConsole(display);
-    this.watchHand(display);
+    this.stopFollowing();
+    this.listen();
+    this.followPointer(win, display);
+    this.lookIn(SETTLE_MS);
   }
 
   hide(): void {
+    if (this.lastState) log.info(`Temple planner: closed after ${this.counts.looks} looks and ${this.counts.reads} reads`);
     this.lastState = null;
-    this.stopWatching();
+    this.stopFollowing();
     if (this.win && overlayGate.hide(this.win)) this.onVisibilityChange();
   }
 
@@ -176,7 +223,7 @@ export class TemplePanel {
   }
 
   destroy(): void {
-    this.stopWatching();
+    this.stopFollowing();
     this.win?.destroy();
     this.win = null;
   }
@@ -195,23 +242,162 @@ export class TemplePanel {
     };
   }
 
+  // -------------------------------------------------------------- following the player
+
+  /** Every press and release anywhere: a look once the mouse has been let go for a moment. */
+  private listen(): void {
+    this.unlisten =
+      this.screen?.mouse.listen({
+        mouseDown: () => {
+          this.heard = true;
+          this.pressed = Date.now();
+          this.cancelDue();
+        },
+        mouseUp: () => {
+          this.heard = true;
+          this.pressed = 0;
+          this.clicked = true;
+          this.lookIn(PLACED_MS);
+        },
+      }) ?? null;
+  }
+
+  private lookIn(ms: number): void {
+    this.cancelDue();
+    this.due = setTimeout(() => void this.look(), ms);
+  }
+
+  private cancelDue(): void {
+    if (this.due) clearTimeout(this.due);
+    this.due = null;
+  }
+
+  private async look(): Promise<void> {
+    this.due = null;
+    if (this.looking) {
+      this.lookIn(SOON_MS);
+      return;
+    }
+    this.looking = true;
+    let next = IDLE_MS;
+    try {
+      if (this.asked) await this.reread(true);
+      else if (overlayGate.isActive && Date.now() - this.pressed > PRESS_MS) next = await this.follow();
+    } catch (err) {
+      log.warn('Temple planner: could not look at the screen', err);
+    } finally {
+      this.looking = false;
+    }
+    // A click meanwhile has its own look coming.
+    if (this.lastState && !this.due) this.lookIn(next);
+  }
+
+  /** Goes on from what the player has done since the last look. Returns how long to wait before the next. */
+  private async follow(): Promise<number> {
+    const { win, display, screen: access, lastState } = this;
+    if (!win || win.isDestroyed() || !display || !access || !lastState) return IDLE_MS;
+    const gone = () => this.lastState !== lastState || win.isDestroyed();
+    if (this.blind) {
+      if (this.clicked) await this.reread();
+      return IDLE_MS;
+    }
+    this.counts.looks++;
+    const { known } = this;
+    const plate = await this.glancePlate(display, access);
+    if (gone()) return IDLE_MS;
+    if (known && changedShare(known.plate, plate) >= GONE_SHARE) {
+      if (!this.away++) return SOON_MS;
+      log.info('Temple Console closed: hiding the plan');
+      this.hide();
+      return IDLE_MS;
+    }
+    this.away = 0;
+    // Nothing goes without a click. Should clicks not be heard here, the cards are looked at anyway.
+    const { clicked } = this;
+    if (known && this.heard && !clicked && !this.missing) return IDLE_MS;
+    this.clicked = false;
+    const hand = await this.glanceHand(display, access);
+    if (gone()) return IDLE_MS;
+    if (!known) {
+      this.blind = [plate, ...hand].every(isBlank);
+      if (this.blind) log.warn('Temple planner: the screen reads as black, so each click takes a whole screenshot');
+      this.known = { plate, hand };
+      if (this.blind || !clicked) return IDLE_MS;
+    } else if (!this.missing && !edited(known.hand, hand)) {
+      return IDLE_MS;
+    }
+
+    const started = performance.now();
+    const cards = await this.picture(display, access, handAreas(...this.sizeOf(display)));
+    const k = cards.width / display.bounds.width;
+    const grid = { x: lastState.grid.x * k, y: lastState.grid.y * k, dx: lastState.grid.dx * k, dy: lastState.grid.dy * k };
+    let busy = performance.now();
+    const read = { hand: readHand(cards, grid), medallions: readMedallions(cards) };
+    let held = performance.now() - busy;
+    if (gone()) return IDLE_MS;
+    // A card lit up under the pointer, or picked up: the plan stands.
+    if (!this.missing && sameHand(read, lastState)) {
+      this.known = { plate, hand };
+      return IDLE_MS;
+    }
+
+    // The plan goes see-through for the board's picture: hiding the window would hand Esc back to the game meanwhile.
+    try {
+      win.setOpacity(0);
+      await wait(CLEAR_MS);
+      const { grid: g } = lastState;
+      const toScreen = this.sizeOf(display)[1] / display.bounds.height;
+      const board = await this.picture(display, access, [boardArea({ x: g.x * toScreen, y: g.y * toScreen, dx: g.dx * toScreen, dy: g.dy * toScreen })]);
+      // Cards still closing up: what was read is half of it.
+      const now = await this.glanceHand(display, access);
+      if (gone()) return IDLE_MS;
+      if (edited(hand, now) && this.moving++ < AGAIN_MOST) {
+        this.clicked = true;
+        return SOON_MS;
+      }
+      this.moving = 0;
+      busy = performance.now();
+      const seen = rereadBoard(board, grid, lastState.board);
+      held = Math.max(held, performance.now() - busy);
+      const at = <T extends { x: number; y: number }>(p: T): T => ({ ...p, x: p.x / k, y: p.y / k });
+      const state: TempleState = {
+        ...lastState,
+        ...seen,
+        hand: { cards: read.hand.cards.map(at), unknown: read.hand.unknown.map(at) },
+        medallions: read.medallions.map(at),
+      };
+      this.known = { plate, hand: now };
+      this.counts.reads++;
+      const added = state.board.some((t, i) => t && !lastState.board[i]);
+      const open = (this.missing > 0 || roomsHeld(state) < roomsHeld(lastState)) && !added;
+      this.missing = open && this.missing < AGAIN_MOST ? this.missing + 1 : 0;
+      await this.send(win, state, `in ${Math.round(performance.now() - started)} ms, ${Math.round(held)} at a time`);
+      return this.missing ? AGAIN_MS : IDLE_MS;
+    } finally {
+      if (!win.isDestroyed()) win.setOpacity(1);
+    }
+  }
+
+  private async send(win: BrowserWindow, state: TempleState, how: string): Promise<void> {
+    if (JSON.stringify(state) === JSON.stringify(this.lastState)) return;
+    log.info(`Temple planner: ${state.board.filter(Boolean).length} squares filled, ${state.hand.cards.length} cards, ${state.medallions.length} medallions (${how})`);
+    this.lastState = state;
+    win.webContents.send(TEMPLE_IPC.state, state);
+    await wait(DRAWN_MS);
+  }
+
   /**
-   * Looks at the console again. The plan goes see-through for the
-   * screenshot: hiding the window would hand Esc back to the game meanwhile.
-   * `asked`: by the player, so whatever they changed in the panel goes too.
+   * Reads the whole console off a new screenshot. `asked`: by the player, so
+   * whatever they changed in the panel goes too.
    */
   private async reread(asked = false): Promise<void> {
     const { win, display, screen: access, lastState } = this;
+    this.asked = false;
+    this.clicked = false;
     if (!win || win.isDestroyed() || !display || !access || !lastState || !overlayGate.isActive) return;
-    if (this.reading) {
-      this.lookIn(PLACED_MS);
-      return;
-    }
-    this.cancelDue();
-    this.reading = true;
     try {
       win.setOpacity(0);
-      await new Promise((r) => setTimeout(r, CLEAR_MS));
+      await wait(CLEAR_MS);
       const sight = seeTemple(await access.capture(display));
       // Closed meanwhile.
       if (this.lastState !== lastState || win.isDestroyed()) return;
@@ -221,112 +407,26 @@ export class TemplePanel {
         return;
       }
       const state = this.stateOf(sight, display);
-      if (!asked) this.keepCovered(state, lastState);
-      if (!asked && JSON.stringify(state) === JSON.stringify(lastState)) return;
-      const rooms = state.board.filter(Boolean).length;
-      log.info(`Temple planner: ${rooms} squares filled, ${state.hand.cards.length} cards, ${state.medallions.length} medallions`);
-      this.lastState = state;
-      win.webContents.send(TEMPLE_IPC.state, state);
-      await new Promise((r) => setTimeout(r, DRAWN_MS));
+      if (asked) this.lastState = null;
+      else state.board.forEach((tile, i) => (state.board[i] = tile ?? lastState.board[i]!));
+      await this.send(win, state, asked ? 'asked for' : 'a whole screenshot');
+      // The next look starts from here.
+      this.known = null;
+      this.missing = 0;
+      this.lookIn(SETTLE_MS);
     } catch (err) {
       log.warn('Temple planner: could not look again', err);
     } finally {
-      this.reading = false;
       if (!win.isDestroyed()) win.setOpacity(1);
     }
   }
 
-  /**
-   * Rooms don't leave the board while the console is open, so a square that
-   * can't be read any more has the pointer or a tooltip over it and keeps its
-   * room. The same goes for a room just placed: it gets another look.
-   */
-  private keepCovered(state: TempleState, before: TempleState): void {
-    let added = false;
-    state.board.forEach((tile, i) => {
-      if (tile) added ||= !before.board[i];
-      else if (before.board[i]) state.board[i] = before.board[i]!;
-    });
-    state.unsure = state.unsure.filter((i) => !state.board[i]);
-    const missing = state.hand.cards.length < before.hand.cards.length && !added;
-    if (!missing && state.unsure.length <= before.unsure.length) {
-      this.looksAgain = 0;
-    } else if (this.looksAgain < AGAIN_MOST) {
-      this.looksAgain++;
-      this.lookIn(AGAIN_MS);
-    }
+  private sizeOf(display: Display): [number, number] {
+    const { width, height } = toPhysical(display.bounds, display);
+    return [width, height];
   }
 
-  /** Looks again when the cards or medallions change: most of what the player does on the console uses one. */
-  private watchHand(display: Display): void {
-    this.handWatch?.stop();
-    if (!this.screen) return;
-    const { x, y, width, height } = toPhysical(display.bounds, display);
-    const areas = handAreas(width, height).map((a) => ({ ...a, x: a.x + x, y: a.y + y }));
-    const watch = watchChanges({
-      grab: async () => {
-        const access = this.screen;
-        if (!overlayGate.isActive || !access) return undefined;
-        const grids: CellGrid[] = [];
-        for (const area of areas) grids.push(await access.sample(area, gridSize(area.width, area.height, height / 90)));
-        return grids;
-      },
-      onChange: async () => {
-        if (this.handWatch === watch && (await this.handChanged(display))) await this.reread();
-      },
-      onError: (err) => log.warn('Temple planner: stopped watching the cards', err),
-      intervalMs: HAND_LOOK_MS,
-    });
-    this.handWatch = watch;
-  }
-
-  /**
-   * Whether the cards or medallions are others than the plan was made for,
-   * and not just lit up under the pointer. Read with the plan left up: its
-   * marks keep clear of them.
-   */
-  private async handChanged(display: Display): Promise<boolean> {
-    const { lastState, screen: access } = this;
-    if (!lastState || !access || this.reading) return !!lastState;
-    const bitmap = bitmapOf(await access.capture(display));
-    if (!bitmap || this.lastState !== lastState) return false;
-    const k = bitmap.width / display.bounds.width;
-    const { grid } = lastState;
-    const hand = readHand(bitmap, { x: grid.x * k, y: grid.y * k, dx: grid.dx * k, dy: grid.dy * k });
-    const names = (h: HandRead, m: MedallionSpot[]) => JSON.stringify([h.cards.map((c) => c.card), h.unknown.length, m.map((s) => [s.id, s.room])]);
-    return names(hand, readMedallions(bitmap)) !== names(lastState.hand, lastState.medallions);
-  }
-
-  /** A click on the board may have placed a room: look again once it has settled. */
-  private listen(display: Display): void {
-    this.unlisten?.();
-    const origin = toPhysical(display.bounds, display);
-    this.unlisten =
-      this.screen?.mouse.listen({
-        mouseUp: (x, y) => {
-          const state = this.lastState;
-          if (!state) return;
-          const k = display.bounds.width / origin.width;
-          if (onBoard(state.grid, (x - origin.x) * k, (y - origin.y) * k)) this.lookIn(PLACED_MS);
-        },
-      }) ?? null;
-  }
-
-  private lookIn(ms: number): void {
-    this.cancelDue();
-    this.due = setTimeout(() => void this.reread(), ms);
-  }
-
-  private cancelDue(): void {
-    if (this.due) clearTimeout(this.due);
-    this.due = null;
-  }
-
-  /** Closes the planner once the console's name plate is gone (core/panel-watch.ts); the plan never covers it. */
-  private watchConsole(display: Display): void {
-    this.watch?.stop();
-    const access = this.screen;
-    if (!access) return;
+  private glancePlate(display: Display, access: TempleScreen): Promise<CellGrid> {
     const { x, y, width, height } = toPhysical(display.bounds, display);
     const plate = {
       x: Math.round(x + width / 2 - PLATE.halfWidth * height),
@@ -334,27 +434,70 @@ export class TemplePanel {
       width: Math.round(2 * PLATE.halfWidth * height),
       height: Math.round((PLATE.bottom - PLATE.top) * height),
     };
-    const cells = gridSize(plate.width, plate.height, plate.height / 4);
-    const watch = watchPanel({
-      grab: async () => (overlayGate.isActive ? access.sample(plate, cells) : undefined),
-      onGone: () => {
-        if (this.watch !== watch) return;
-        log.info('Temple Console closed: hiding the plan');
-        this.hide();
-      },
-      onError: (err) => log.warn('Temple planner: stopped watching for the console to close', err),
-    });
-    this.watch = watch;
+    return access.sample(plate, gridSize(plate.width, plate.height, plate.height / 4));
   }
 
-  private stopWatching(): void {
+  private async glanceHand(display: Display, access: TempleScreen): Promise<CellGrid[]> {
+    const { x, y, width, height } = toPhysical(display.bounds, display);
+    const grids: CellGrid[] = [];
+    for (const a of handAreas(width, height)) grids.push(await access.sample({ ...a, x: a.x + x, y: a.y + y }, gridSize(a.width, a.height, height / 90)));
+    return grids;
+  }
+
+  /** These parts of the display (its physical pixels), in a picture of all of it that is black elsewhere, READ_HEIGHT high at most. */
+  private async picture(display: Display, access: TempleScreen, areas: readonly Area[]): Promise<Bitmap> {
+    const { x, y, width, height } = toPhysical(display.bounds, display);
+    const scale = Math.min(1, READ_HEIGHT / height);
+    const [w, h] = [Math.round(width * scale), Math.round(height * scale)];
+    const whole: Bitmap = { data: new Uint8Array(w * h * 4), width: w, height: h };
+    for (const a of areas) {
+      const part = await access.sample({ ...a, x: a.x + x, y: a.y + y }, { cols: Math.round(a.width * scale), rows: Math.round(a.height * scale) });
+      const [left, top] = [Math.round(a.x * scale), Math.round(a.y * scale)];
+      for (let r = 0; r < part.rows; r++) {
+        for (let c = 0; c < part.cols; c++) {
+          const from = (r * part.cols + c) * 3;
+          const to = ((top + r) * w + left + c) * 4;
+          whole.data[to] = part.rgb[from + 2]!;
+          whole.data[to + 1] = part.rgb[from + 1]!;
+          whole.data[to + 2] = part.rgb[from]!;
+        }
+      }
+    }
+    return whole;
+  }
+
+  /** Clicks are the panel's while the pointer is over it, and the game's anywhere else. */
+  private followPointer(win: BrowserWindow, display: Display): void {
+    this.pointer = setInterval(() => {
+      if (win.isDestroyed()) return;
+      const at = screen.getCursorScreenPoint();
+      const [x, y] = [at.x - display.bounds.x - this.place.x, at.y - display.bounds.y - this.place.y];
+      const over = this.held || (x >= 0 && y >= 0 && x < this.place.width && y < this.place.height);
+      if (over === this.over) return;
+      this.over = over;
+      win.setIgnoreMouseEvents(!over);
+    }, POINTER_MS);
+  }
+
+  private stopFollowing(): void {
     this.cancelDue();
     this.unlisten?.();
     this.unlisten = null;
-    this.watch?.stop();
-    this.watch = null;
-    this.handWatch?.stop();
-    this.handWatch = null;
+    if (this.pointer) clearInterval(this.pointer);
+    this.pointer = null;
+    if (this.over && this.win && !this.win.isDestroyed()) this.win.setIgnoreMouseEvents(true);
+    this.over = false;
+    this.held = false;
+    this.known = null;
+    this.blind = false;
+    this.away = 0;
+    this.moving = 0;
+    this.missing = 0;
+    this.asked = false;
+    this.clicked = false;
+    this.pressed = 0;
+    this.heard = false;
+    this.counts = { looks: 0, reads: 0 };
   }
 
   private ensure(): BrowserWindow {
@@ -378,7 +521,7 @@ export class TemplePanel {
         nodeIntegration: false,
       },
     });
-    win.setIgnoreMouseEvents(true, { forward: true });
+    win.setIgnoreMouseEvents(true);
     win.setAlwaysOnTop(true, 'screen-saver');
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     win.on('closed', () => (this.win = null));
@@ -388,3 +531,14 @@ export class TemplePanel {
     return win;
   }
 }
+
+/** Whether these are the cards and medallions the plan was made for. */
+function sameHand(read: { hand: HandRead; medallions: MedallionSpot[] }, { hand, medallions }: TempleState): boolean {
+  const names = (h: HandRead, m: MedallionSpot[]) => JSON.stringify([h.cards.map((c) => c.card), h.unknown.length, m.map((s) => [s.id, s.room])]);
+  return names(read.hand, read.medallions) === names(hand, medallions);
+}
+
+/** How many rooms the player can still place. */
+const roomsHeld = ({ hand, medallions }: TempleState) => hand.cards.length + medallions.filter((m) => m.room).length;
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));

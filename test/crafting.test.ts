@@ -13,7 +13,10 @@ import {
   CraftSession,
   currencyArt,
   blankItem,
+  emptySockets,
   essenceActions,
+  essenceMods,
+  essenceText,
   essenceTier,
   familyRows,
   forgeActions,
@@ -27,8 +30,13 @@ import {
   ORBS,
   percent,
   removeAffix,
+  runeActions,
+  RUNES,
+  runesFor,
+  runesNeeded,
   setMod,
   shownLines,
+  socketsOf,
   specialMods,
   toggleOmen,
   useAction,
@@ -273,6 +281,15 @@ describe('essences', () => {
     expect([...all.keys()].map((name) => essenceTier(name, all))).toEqual(['Normal', 'Lesser', 'Special', 'Special']);
   });
 
+  it("has 1.0.1's two on the weapons the game's own words name", () => {
+    const on = (id: string) => ['Wands', 'Sceptres', 'Staves', 'Bows', 'Quarterstaves', 'Traps', 'Foci', 'Rings'].filter((pool) => pools.pool(pool).essences.has(id));
+    expect(on('Essence of the Sanguar')).toEqual(['Wands', 'Sceptres', 'Staves']);
+    expect(on('Bloodbound Essence')).toEqual(['Bows', 'Quarterstaves', 'Traps']);
+    const essence = essenceActions(pools.pool('Bows')).find((e) => e.id === 'Bloodbound Essence')!;
+    expect([essence.essence, essence.mod.side]).toEqual(['Special', 'S']);
+    expect(essence.mod.lines).toEqual(['Critical Hits with this weapon inflicts Corrupted Blood on', 'Hit equal to (21-27)% of Damage Dealt']);
+  });
+
   const find = (item: CraftItem, id: string) => essenceActions(pools.pool(item.pool)).find((e) => e.id === id)!;
 
   it('makes a magic item rare with its own mod, once', () => {
@@ -298,7 +315,125 @@ describe('essences', () => {
   });
 });
 
+describe('essences that depend on the item, or on luck', () => {
+  it('raises the defences the base has with those of Enhancement', () => {
+    const adds = (pool: string) => essenceActions(pools.pool(pool)).find((e) => e.id === 'Greater Essence of Enhancement')!.mod.lines[0];
+    expect(adds('Boots_str')).toBe('(68-79)% increased Armour');
+    expect(adds('Gloves_dex_int')).toBe('(68-79)% increased Evasion and Energy Shield');
+    expect(adds('Foci')).toBe('(68-79)% increased Energy Shield');
+  });
+
+  it('adds any one attribute with those of the Infinite', () => {
+    const essence = essenceActions(pools.pool('Boots_str')).find((e) => e.id === 'Essence of the Infinite')!;
+    expect(essenceText(essence)).toBe('+(17-20) to Strength, Dexterity or Intelligence');
+    const blank = blankItem(load('rare-boots-speed'));
+    const magic = setMod(blank, pools.pool('Boots_str').families.find((f) => /to maximum Life/.test(f.tiers[0]!.mod.lines[0]!))!.tiers[0]!.mod).item;
+    const got = repeat(essence, magic, 60).map((item) => item.affixes.find((a) => a.crafted)!.mod!.groups[0]);
+    expect([...new Set(got)].sort()).toEqual(['Dexterity', 'Intelligence', 'Strength']);
+    // One that's on the item already is left out.
+    const strong = setMod(blank, essence.mods.find((m) => m.groups[0] === 'Strength')!).item;
+    expect(repeat(essence, strong, 60).every((item) => item.affixes.filter((a) => a.mod!.groups[0] === 'Strength').length === 1)).toBe(true);
+  });
+});
+
+describe('runes and sockets', () => {
+  const boots = { ...blankItem(load('rare-boots-speed')), itemLevel: 82 };
+  const use = (item: CraftItem, id: string) => {
+    const action = runeActions(pools.of(item), item).find((r) => r.id === id)!;
+    const why = action.check(context(item));
+    return why ?? useAction(action, context(item), seeded()).item;
+  };
+  const socket = (item: CraftItem, ...ids: string[]) => ids.reduce((it, id) => use(it, id) as CraftItem, item);
+
+  it('offers each kind of item the ones that do something for it', () => {
+    const names = (pool: string, base: string, itemClass: string) => runesFor(pools.pool(pool), { base, itemClass }).map((r) => r.id);
+    expect(names('Boots_str', boots.base, boots.itemClass)).toEqual(["Uhtred's Sidereus", "Serle's Triumph", "Astrid's Creativity"]);
+    expect(names('Gloves_dex', 'Riveted Mitts', 'Gloves')).toContain("Kolr's Hunt");
+    expect(names('Rings', 'Sapphire Ring', 'Ring')).toEqual([]);
+    expect(RUNES.every((r) => currencyArt(r.id))).toBe(true);
+  });
+
+  it('has modifiers for each that nothing else gives, all stand-in weights', () => {
+    for (const { id } of RUNES.slice(0, 6)) {
+      const pool = Object.keys(pools.data.pools).map((name) => pools.pool(name)).find((p) => p.runes.has(id))!;
+      const mods = pool.runes.get(id)!;
+      expect(mods.length, id).toBeGreaterThan(5);
+      expect(mods.every((m) => m.guess && m.weight > 0 && m.mod.rune === id)).toBe(true);
+      expect(mods.some((m) => pool.mods.includes(m))).toBe(false);
+    }
+  });
+
+  it('needs a socket, which an Artificer’s Orb adds up to what the kind can have', () => {
+    expect(socketsOf(boots)).toBe(0);
+    expect(use(boots, "Uhtred's Sidereus")).toBe("No empty socket. An Artificer's Orb adds one.");
+    const open = socket(boots, "Artificer's Orb");
+    expect([socketsOf(open), emptySockets(open)]).toEqual([1, 1]);
+    expect(typeof use(open, "Artificer's Orb")).toBe('string');
+    const filled = socket(open, "Uhtred's Sidereus");
+    expect(emptySockets(filled)).toBe(0);
+    // It stays for good.
+    expect(use(filled, "Serle's Triumph")).toBe('Every socket has a rune in it that stays.');
+  });
+
+  it('rolls its modifiers only once it’s in, by hand too', () => {
+    const chronomancy = pools.pool(boots.pool).runes.get("Uhtred's Sidereus")!.map((m) => m.mod);
+    const open = socket(boots, "Artificer's Orb");
+    const filled = socket(open, "Uhtred's Sidereus");
+    const rolled = (item: CraftItem) => {
+      const random = seeded(5);
+      const alchemy = orb('Orb of Alchemy');
+      return Array.from({ length: 80 }, () => useAction(alchemy, { ...context(item), pool: pools.of(item) }, random).item).filter((i) => i.affixes.some((a) => chronomancy.includes(a.mod!))).length;
+    };
+    expect(rolled(open)).toBe(0);
+    expect(rolled(filled)).toBeGreaterThan(20);
+    expect(cantSet(open, chronomancy[0]!)).toBe("Needs Uhtred's Sidereus in a socket first.");
+    expect(cantSet(filled, chronomancy[0]!)).toBeNull();
+  });
+
+  it('makes room for a fourth suffix, or a second crafted modifier', () => {
+    expect(affixLimits(socket(boots, "Artificer's Orb", "Serle's Triumph"), 'Rare')).toEqual({ P: 3, S: 4 });
+    const body = { ...blankItem(load('rare-body-quality')), itemLevel: 82, sockets: 1 };
+    const essence = (id: string) => essenceActions(pools.pool(body.pool)).find((e) => e.id === id)!;
+    const seeking = essence('Perfect Essence of Seeking');
+    const rare = setMod(craft(body, 'Orb of Alchemy'), essence('Perfect Essence of the Body').mod, { crafted: true }).item;
+    expect(seeking.check(context(rare))).toMatch(/crafted/);
+    // Unlike the others, this one can make way for another rune afterwards.
+    const twice = socket(rare, "Astrid's Creativity");
+    expect(seeking.check(context(twice))).toBeNull();
+    expect(typeof use(twice, "Serle's Triumph")).toBe('object');
+  });
+
+  it('knows which ones a set of modifiers needs', () => {
+    const pool = pools.pool(boots.pool);
+    const suffixes = pool.families.filter((f) => f.tiers[0]!.mod.side === 'S').map((f) => f.tiers[0]!.mod);
+    const recovery = pool.runes.get("Uhtred's Sidereus")!.find((m) => /Cooldown Recovery/.test(m.mod.lines[0]!))!.mod;
+    expect(runesNeeded(pool, suffixes.slice(0, 3))).toEqual([]);
+    expect(runesNeeded(pool, suffixes.slice(0, 4))).toEqual(["Serle's Triumph"]);
+    expect(runesNeeded(pool, [recovery])).toEqual(["Uhtred's Sidereus"]);
+  });
+
+  it('reads them from a hovered item', () => {
+    const text = readFileSync('test/fixtures/items/rare-boots-speed.txt', 'utf8')
+      .replace('Item Level: 82', 'Sockets: S \n--------\nItem Level: 82\n--------\nCan roll Chronomancy modifiers (rune)')
+      .replace('+12 to Strength', '25% increased Cooldown Recovery Rate');
+    const item = importItem(pools, text);
+    expect(item.sockets).toBe(1);
+    expect(emptySockets(item)).toBe(0);
+    expect(item.enchants).toMatchObject([{ line: 'Can roll Chronomancy modifiers', rune: "Uhtred's Sidereus" }]);
+    expect(item.affixes.find((a) => a.mod?.rune)?.mod?.lines[0]).toContain('increased Cooldown Recovery Rate');
+    // A new blank keeps its sockets, not what was in them.
+    expect(emptySockets(blankItem(item))).toBe(1);
+  });
+});
+
 describe('abyss and forgemarks', () => {
+  it('takes the Bloodvial of Eldra on shields, bucklers and foci since 1.0.1', () => {
+    for (const [pool, mods] of [['Tower_Shields', 4], ['Bucklers', 4], ['Foci', 3]] as const) {
+      expect(pools.pool(pool).bloodforged, pool).toHaveLength(mods);
+      expect(forgeActions(pools.pool(pool), pools.classOf(pool)).map((a) => a.id), pool).toContain('Bloodvial of Eldra');
+    }
+  });
+
   it('hides a desecrated mod and offers three to pick from', () => {
     const ring = load('rare-ring-advanced');
     const [gnawed, , ancient] = boneActions('Ring');
@@ -445,7 +580,7 @@ describe('setting an item up by hand', () => {
   it('leaves no modifier out of the lists: what an essence alone gives is with the specials', () => {
     const listed = (['P', 'S'] as const).flatMap((side) => specialMods(pool, side).flatMap((g) => g.mods.map((m) => m.mod)));
     const ordinary = pool.mods.map((m) => m.mod);
-    for (const mod of [...pool.desecrated, ...pool.bloodforged, ...pool.essences.values()]) {
+    for (const mod of [...pool.desecrated, ...pool.bloodforged, ...essenceMods(pool).map(([, m]) => m)]) {
       expect(listed.includes(mod) !== ordinary.includes(mod), mod.id).toBe(true);
     }
   });

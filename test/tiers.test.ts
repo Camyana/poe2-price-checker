@@ -259,6 +259,14 @@ describe('bundled mod table', () => {
     expect([...lords].sort()).toEqual(['Amanamu', 'Kurgal', 'Ulaman']);
   });
 
+  it('has the jewellery ranges and bases of 1.0.1', () => {
+    const lines = (id: string) => real.data.mods.find((m) => m.id === id)?.lines;
+    expect(lines('SpellDamage6')).toEqual(['(42-48)% increased Spell Damage']);
+    expect(lines('ChaosDamagePercent1')).toEqual(['(12-14)% increased Chaos Damage']);
+    expect(real.data.bases['Enriched Crimson Amulet']?.tags).toEqual(['amulet']);
+    expect(real.data.bases['Runemastered Reckoner Jacket']?.sub).toBe('Evasion/Energy Shield');
+  });
+
   it('tiers a real rare ring copied with plain Ctrl+C', () => {
     const r = checkTiers(fixture('items/rare-ring.txt'), real);
     const life = r.rows.find((x) => x.lines[0] === '+82 to maximum Life')!;

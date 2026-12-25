@@ -92,6 +92,19 @@ const LOCAL_TWINS: Record<string, string> = {
 /** "Recover #% of maximum Mana on Kill (Jewel)" -> its tag, "jewel". */
 const TAG = / \(([^)]+)\)$/;
 
+/**
+ * A stat id with fractured and desecrated mods filed under the plain
+ * explicit stat. To a price check they are the same mod, and the site agrees:
+ * its explicit filter also finds a stat on fractured and desecrated lines and
+ * adds them up, while its fractured and desecrated filters find only their
+ * own kind (2026-12-24: an amulet searched by both had 0 listings, by the
+ * explicit stats 3). Every fractured and desecrated stat on the site's list
+ * has an explicit one with the same hash (checked the same day).
+ */
+export function explicitId(id: string): string {
+  return id.replace(/^(?:fractured|desecrated)\./, 'explicit.');
+}
+
 interface Entry {
   id: string;
   text: string;

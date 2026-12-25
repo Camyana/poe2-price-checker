@@ -6,8 +6,13 @@ import { join } from 'node:path';
 import { parseItem } from '../core/item/parser';
 import type { ParsedItem } from '../core/item/types';
 import { buildSummary, GEAR_SLOTS, parseBuild, slotLabel, type PobBuild } from '../core/pob/build';
+import { applyEdits, hasEdits, isEditSlot, mergeItems, readEdits, type BuildEdits, type GemEdits } from '../core/pob/build-edits';
 import { buildEffect, diffItems, guessSlot, slotsFor } from '../core/pob/compare';
 import { supportGemArt, supportIcon } from '../core/pob/gem-art';
+import { gemChanges, matchPart, matchSkills, readGemEdit, type EngineGroup, type GemTipLine } from '../core/pob/gems';
+import { itemArt } from '../core/pob/item-art';
+import { untaggedText } from '../core/pob/item-maker';
+import { itemSockets, namedSockets, type ItemSocket } from '../core/pob/item-sockets';
 import { jewelArt } from '../core/pob/jewel-art';
 import { baseClass, isPobItemText, pobItemText } from '../core/pob/item';
 import { buildStats } from '../core/pob/stats';
@@ -20,6 +25,7 @@ import type { HeaderSource } from '../core/trade/rate-limiter';
 import type { ExchangeQuery, SearchQuery } from '../core/trade/types';
 import { describeSearch, type DescribeLookups } from '../core/trade-market/describe';
 import { readDrop, type SentPin } from '../core/trade-market/inbox';
+import { listedItem } from '../core/pricing/listed-item';
 import { listingPrice, listingText } from '../core/trade-market/listing-text';
 import { addPin, listingFacts, pinSearch, samePin, type Pin } from '../core/trade-market/pins';
 import {
@@ -42,6 +48,9 @@ import {
   TM_IPC,
   buildJewelRef,
   buildJewelSocket,
+  type BuildEditPart,
+  type BuildEditResult,
+  type BuildEditsView,
   type BuildSource,
   type BuildState,
   type BuildView,
@@ -49,10 +58,16 @@ import {
   type CompareResult,
   type CompareView,
   type CurrentSearch,
+  type GemData,
+  type GemDataResult,
+  type GemFitsResult,
+  type GemRankResult,
+  type GemsView,
   type GemView,
   type InboxNews,
   type ItemCard,
   type LocalBuild,
+  type MadeItemView,
   type PinInput,
   type PinResult,
   type PinView,
@@ -67,6 +82,9 @@ import {
   type SheetState,
   type SkillOption,
   type StashInput,
+  type ItemCheckResult,
+  type ItemDataResult,
+  type ItemFromResult,
   type JewelCheckResult,
   type JewelDataResult,
   type StashJewelView,
@@ -81,10 +99,11 @@ import {
 } from '../shared/trade-market-ipc';
 import { openAppWindow, type AppWindow, type PageHost } from './hosted-page';
 import { InboxFolder, type InboxResult } from './inbox-folder';
+import { MAX_ITEM_TEXT, ItemMakerSource, checkedCard } from './item-maker';
 import { log } from './logger';
 import { readNinjaPage } from './ninja-page';
 import { buildsFolder, listLocalBuilds, loadPastedBuild, readLocalBuild, type LoadedBuild, type NinjaReader } from './pob-sources';
-import type { LoadInfo, PassivesRequest, PobEngine, PobGem } from './pob-engine/engine';
+import type { LoadInfo, PassivesRequest, PobEngine, PobGem, SkillPair } from './pob-engine/engine';
 import { SkillIcons } from './pob-engine/skill-icons';
 import { PassiveTrees } from './pob-engine/tree-data';
 import { POE_PARTITION } from './poe-account';
@@ -112,7 +131,7 @@ export interface TradeMarketOptions {
   buildsFolder?: () => Promise<string>;
   /** Where history and saved searches are kept. */
   dataDir?: string;
-  /** Path of Building's own calculations (the PoB installed on this PC); none in tests that don't need it. */
+  /** Path of Building's own calculations (pob-engine/setup.ts); none in tests that don't need it. */
   pob?: PobEngine;
   /** The folder other programs drop searches and pins into (`inbox` in the settings folder by default). */
   inboxDir?: string;
@@ -127,6 +146,8 @@ interface Stored {
   pins: Pin<ItemCard>[];
   /** The jewel stash, newest first. */
   jewels: StashJewel[];
+  /** Items made with the item maker, newest first. */
+  items: MadeItemView[];
 }
 
 /** A jewel in the stash: its text for Path of Building, and how the page draws it. */
@@ -136,6 +157,8 @@ interface StashJewel extends StashJewelView {
 
 /** The jewel stash keeps this many. */
 const STASH_MAX = 60;
+/** My items keeps this many. */
+const MADE_MAX = 100;
 
 /** The passive tree as edited on the Path of Building page (kept with the build). */
 interface TreeState {
@@ -160,6 +183,7 @@ interface TreeState {
 
 /** Undo goes back this many steps. */
 const TREE_UNDO_MAX = 100;
+const EDIT_UNDO_MAX = 100;
 
 /** What trade-market-build.json keeps: the last build, so it's there next time without asking poe.ninja again. */
 interface StoredBuild {
@@ -171,11 +195,27 @@ interface StoredBuild {
   picked?: string[];
   /** The passive tree as edited on the Path of Building page. */
   tree?: { passives?: PobPassives; jewels?: Record<string, string> };
+  /** Gems and items changed in the app (`xml` stays the build as imported). */
+  edits?: BuildEdits;
 }
 
 interface LoadedState {
-  /** The build as Path of Building saves it (what its engine loads). */
+  /** The build as it is now, the changes made in the app in it (what Path of Building's engine loads). */
   xml: string;
+  /** The build as imported, and its skills once Path of Building read it that way: "before", for what the changes do. */
+  own: { xml: string; skills?: SkillOption[]; groups?: EngineGroup[] };
+  /** What was changed: gems and items. */
+  edits: BuildEdits;
+  /** Undo steps for each part, oldest first. */
+  undo: { gems: (GemEdits | undefined)[]; items: (BuildEdits['items'] | undefined)[] };
+  /** Counts changes, so an answer about the build before one is dropped. */
+  rev: number;
+  /** Path of Building hasn't read the build as it is now. */
+  reading?: boolean;
+  /** What the changes do, once worked out. */
+  editSheet?: SheetState;
+  /** The skills with every gem, once Path of Building read the build. */
+  gems?: GemsView;
   build: PobBuild;
   label: string;
   source?: BuildSource;
@@ -259,7 +299,15 @@ export class TradeMarketWindow {
   private stateStamp = 0;
   /** The jewel maker's data, read once per Path of Building install. */
   private jewelOffer?: { key: string; data: Promise<JewelData> };
+  /** What the item maker works from. */
+  private readonly itemSource?: ItemMakerSource;
   private engineError?: string;
+  /** Changes to the build's gems and items run one after another, each on the last one's build. */
+  private editQueue: Promise<unknown> = Promise.resolve();
+  private editSheetSeq = 0;
+  private gemReads = 0;
+  /** Every gem that can be picked, from the PoB that's running. */
+  private gemOffer?: { key: string; data: Promise<GemData[]> };
   /** Skill icons from the Path of Building in use, read when first needed. */
   private skillIcons?: SkillIcons;
   private storedBuild?: StoredBuild;
@@ -286,6 +334,16 @@ export class TradeMarketWindow {
         return res.text();
       },
     });
+    if (options.pob) {
+      this.itemSource = new ItemMakerSource(options.pob);
+      // A copy of PoB coming down: the pages show how far it is.
+      options.pob.onProgress = () => this.push();
+      // A newer PoB took over: it reads the build again.
+      options.pob.onAdopted = () => {
+        this.engineError = undefined;
+        void this.warmEngine();
+      };
+    }
     const own = (e: { sender: WebContents }) => this.pages().some((w) => e.sender === w.webContents);
     const handle = (channel: string, fn: (...args: unknown[]) => unknown) =>
       ipcMain.handle(channel, (e, ...args) => {
@@ -319,11 +377,26 @@ export class TradeMarketWindow {
     handle(TM_IPC.unstashJewel, (id) => this.unstashJewel(id));
     handle(TM_IPC.jewelData, () => this.jewelData());
     handle(TM_IPC.jewelCheck, (text) => this.jewelCheck(text));
+    handle(TM_IPC.setBuildEdits, (input) => this.setBuildEdits(input));
+    handle(TM_IPC.undoBuildEdit, (part) => this.undoBuildEdit(part));
+    handle(TM_IPC.resetBuildEdits, (part) => this.resetBuildEdits(part));
+    handle(TM_IPC.gemEdit, (edit) => this.gemEdit(edit));
+    handle(TM_IPC.gemData, () => this.gemData());
+    handle(TM_IPC.gemFits, (where) => this.gemFits(where));
+    handle(TM_IPC.gemRank, (request) => this.gemRank(request));
+    handle(TM_IPC.gemTip, (gem) => this.gemTip(gem));
+    handle(TM_IPC.itemData, () => this.itemData());
+    handle(TM_IPC.itemCheck, (text) => this.itemCheck(text));
+    handle(TM_IPC.itemKnown, (lines) => this.itemKnown(lines));
+    handle(TM_IPC.itemFrom, (from) => this.itemFrom(from));
+    handle(TM_IPC.itemSheet, (text, slot, emptied) => this.itemSheet(text, slot, emptied));
+    handle(TM_IPC.stashItem, (input) => this.stashItem(input));
+    handle(TM_IPC.unstashItem, (id) => this.unstashItem(id));
     ipcMain.on(TM_IPC.openExternal, (e, url: unknown) => {
       if (own(e) && typeof url === 'string' && (this.isSiteUrl(url) || isHelpUrl(url))) void this.openExternal(url);
     });
     ipcMain.on(TM_IPC.copy, (e, text: unknown) => {
-      if (own(e) && typeof text === 'string' && text.length <= 2000) clipboard.writeText(text);
+      if (own(e) && typeof text === 'string' && text.length <= 20_000) clipboard.writeText(text);
     });
     ipcMain.on(TM_IPC.openMarket, (e, url: unknown) => {
       if (!own(e) || typeof url !== 'string') return;
@@ -627,6 +700,7 @@ export class TradeMarketWindow {
       saved: this.data.saved.map((s) => this.savedView(s)),
       pins: this.data.pins.map(pinView),
       jewels: this.data.jewels.map(({ text: _text, ...view }) => view),
+      items: this.data.items,
       build: this.buildState(),
     };
     if (this.current) {
@@ -655,6 +729,9 @@ export class TradeMarketWindow {
     const state: BuildState = { engine: this.engineView(), picked: this.loaded?.picked ?? [] };
     if (this.loaded) state.view = this.loaded.view;
     if (this.loaded?.skills) state.skills = this.loaded.skills;
+    if (this.loaded?.gems) state.gems = this.loaded.gems;
+    const edits = this.loaded && this.editsView(this.loaded);
+    if (edits) state.edits = edits;
     if (this.buildLoading) state.loading = true;
     if (this.buildError) state.error = this.buildError;
     return state;
@@ -666,11 +743,13 @@ export class TradeMarketWindow {
     const status = pob.status();
     const view: PobEngineView = { state: status.state };
     if (status.install?.version) view.version = status.install.version;
+    if (status.state === 'missing' && status.message) view.message = status.message;
+    if (status.progress !== undefined) view.progress = status.progress;
     const failure = this.engineError ?? (status.state === 'failed' ? status.message : undefined);
     if (status.state !== 'missing' && failure) {
       view.state = 'failed';
       view.message = failure;
-    } else if (status.state !== 'missing' && this.engineBusy) {
+    } else if (status.state !== 'missing' && status.state !== 'downloading' && this.engineBusy) {
       // Starting, or reading the build.
       view.state = 'starting';
     }
@@ -872,59 +951,52 @@ export class TradeMarketWindow {
     return this.state();
   }
 
-  /** Reads a build and draws its slots. Throws PobBuildError when it isn't one. */
-  private useBuild(loaded: LoadedBuild, source?: BuildSource, picked: string[] = []): void {
-    const build = parseBuild(loaded.xml);
+  /** Takes a build in, with the changes kept with it. Throws PobBuildError when it isn't one. */
+  private useBuild(loaded: LoadedBuild, source?: BuildSource, picked: string[] = [], edits: BuildEdits = {}): void {
     const icons = loaded.icons ?? new Map<string, string>();
-    const parsed = new Map<string, ParsedItem>();
-    const slots: BuildView['slots'] = [];
-    for (const s of build.slots) {
-      let item: ParsedItem;
-      try {
-        item = parseItem(pobItemText(s.item.raw, { ...(s.item.variant !== undefined ? { variant: s.item.variant } : {}), ...(s.item.itemClass ? { itemClass: s.item.itemClass } : {}) }));
-      } catch (err) {
-        log.warn(`Trade market: could not read the build's ${s.slot}`, err);
-        continue;
-      }
-      parsed.set(s.slot, item);
-      const icon = iconFor(s.item.raw, s.item.name, s.item.base, icons);
-      if (icon) s.item.icon = icon;
-      slots.push({ slot: s.slot, label: slotLabel(s.slot, build), group: s.group, item: itemCard(item, icon) });
-    }
-    const view: BuildView = {
+    const xml = applyEdits(loaded.xml, edits);
+    this.loaded = {
+      xml,
+      own: { xml: loaded.xml },
+      edits,
+      undo: { gems: [], items: [] },
+      rev: 0,
       label: loaded.label,
-      summary: buildSummary(build),
-      className: build.className,
-      level: build.level,
-      weaponSet: build.weaponSet,
-      slots,
-      stats: headlineStats(build),
-      sheet: buildStats(build),
+      icons,
+      picked,
+      ...(source ? { source } : {}),
+      ...readBuild(xml, loaded.label, icons, source),
     };
-    if (build.ascendancy) view.ascendancy = build.ascendancy;
-    if (build.passives) view.passives = build.passives;
-    if (source) view.source = source;
-    this.loaded = { xml: loaded.xml, build, label: loaded.label, icons, parsed, view, picked, ...(source ? { source } : {}) };
     this.compared = undefined;
     this.shown = undefined;
-    this.warmEngine();
+    void this.warmEngine();
   }
 
   // ------------------------------------------------------------ Path of Building's own numbers
 
   /** Has Path of Building read the build now, so the first Compare doesn't wait for it. */
-  private warmEngine(): void {
+  private warmEngine(): Promise<void> {
     const pob = this.options.pob;
     const loaded = this.loaded;
-    if (!pob || !loaded || pob.status().state === 'missing') return;
+    if (!pob || !loaded || pob.status().state === 'missing') return Promise.resolve();
     this.engineBusy = true;
     this.engineError = undefined;
+    loaded.reading = true;
+    const rev = loaded.rev;
     this.push();
-    pob.load(loaded.xml).then(
+    return pob.load(loaded.xml).then(
       (info) => {
-        if (this.loaded !== loaded) return;
+        if (this.loaded !== loaded || loaded.rev !== rev) return;
         this.engineBusy = false;
+        delete loaded.reading;
+        const before = loaded.skills && loaded.gems ? { skills: loaded.skills, groups: loaded.gems.groups } : undefined;
         loaded.skills = skillOptions(info, (gem) => this.gemIcon(gem, loaded.icons));
+        loaded.gems = this.gemsView(info, loaded.icons);
+        // The skills picked stay picked where a change moved them.
+        if (before) loaded.picked = movedPicks(loaded.picked, before, { skills: loaded.skills, groups: loaded.gems.groups });
+        // The totals saved in the file are the build's from before the changes, and poe.ninja's files have none.
+        if ((hasEdits(loaded.edits) || !Object.keys(loaded.build.stats).length) && info.totals && Object.keys(info.totals).length) useTotals(loaded, info.totals);
+        if (!hasEdits(loaded.edits)) loaded.own = { xml: loaded.own.xml, skills: loaded.skills, groups: loaded.gems.groups };
         const ids = new Set(loaded.skills.map((s) => s.id));
         loaded.picked = [...new Set(loaded.picked.map(skillIdOf))].filter((id) => ids.has(id)).slice(0, 6);
         if (!loaded.picked.length) {
@@ -935,9 +1007,10 @@ export class TradeMarketWindow {
         // A compare that waited for the build gets its numbers now, and so do the tree's edits.
         if (this.shown?.slot && this.shown.sheet?.state !== 'done') this.runSheet(this.shown);
         if (loaded.tree?.sheet?.state === 'working') this.rerunTreeSheet();
+        void this.runEditSheet(loaded);
       },
       (err: unknown) => {
-        if (this.loaded !== loaded) return;
+        if (this.loaded !== loaded || loaded.rev !== rev) return;
         this.engineBusy = false;
         this.engineError = pobMessage(err);
         log.warn('Trade market: Path of Building could not read the build', err);
@@ -966,7 +1039,7 @@ export class TradeMarketWindow {
   private retryPob(): Promise<TradeMarketState> {
     this.options.pob?.refresh();
     this.engineError = undefined;
-    this.warmEngine();
+    void this.warmEngine();
     return this.state();
   }
 
@@ -983,6 +1056,7 @@ export class TradeMarketWindow {
     }
     this.push();
     this.rerunTreeSheet();
+    void this.runEditSheet(loaded);
     if (!this.compared || !this.shown) return undefined;
     return { ok: true, view: this.compareView(this.shown.slot) };
   }
@@ -1002,7 +1076,7 @@ export class TradeMarketWindow {
     const loaded = this.loaded;
     const compared = this.compared;
     if (!pob || !loaded || !compared || !view.slot) return;
-    if (!loaded.skills) return; // warmEngine runs it once PoB has read the build.
+    if (!loaded.skills || loaded.reading) return; // warmEngine runs it once PoB has read the build.
     const skills = loaded.skills;
     const byId = new Map(skills.map((o) => [o.id, o]));
     const picks = loaded.picked.flatMap((id) => sheetPicks(byId.get(id)));
@@ -1019,6 +1093,294 @@ export class TradeMarketWindow {
     if (this.shown?.key !== view.key) return;
     view.sheet = sheet;
     this.broadcast(TM_IPC.compareUpdate, view);
+  }
+
+  // ------------------------------------------------------------ the build's gems and items, changed
+
+  /** The gems of a build Path of Building read, with their pictures. */
+  private gemsView(info: LoadInfo, icons: Map<string, string>): GemsView {
+    const g = info.groups;
+    const groups = (Array.isArray(g?.groups) ? g.groups : []).map((group): EngineGroup => ({
+      ...group,
+      gems: (Array.isArray(group.gems) ? group.gems : []).map((gem) => {
+        const { icon: art, ...rest } = gem;
+        const url = this.gemIcon({ name: gem.name, support: gem.support, active: !gem.support, ...(art ? { icon: art } : {}) }, icons);
+        return url ? { ...rest, icon: url } : rest;
+      }),
+    }));
+    const view: GemsView = { key: ++this.gemReads, groups, slotsUsed: g?.slotsUsed ?? 0 };
+    if (g?.slotsMax) view.slotsMax = g.slotsMax;
+    if (g?.lineageMax !== undefined) view.lineageMax = g.lineageMax;
+    return view;
+  }
+
+  private editsView(loaded: LoadedState): BuildEditsView | undefined {
+    const undo = { gems: loaded.undo.gems.length, items: loaded.undo.items.length };
+    if (!hasEdits(loaded.edits) && !undo.gems && !undo.items) return undefined;
+    const view: BuildEditsView = {
+      rev: loaded.rev,
+      items: { ...loaded.edits.items },
+      gems: loaded.edits.gems && loaded.own.groups && loaded.gems ? gemChanges(loaded.own.groups, loaded.gems.groups) : [],
+      undo,
+    };
+    if (loaded.reading) view.working = true;
+    if (loaded.editSheet && hasEdits(loaded.edits)) view.sheet = loaded.editSheet;
+    return view;
+  }
+
+  /** Has Path of Building keep the imported build's numbers while it still has it loaded (else it's loaded again for them). */
+  private keepOwnNumbers(loaded: LoadedState): void {
+    const pob = this.options.pob;
+    if (!pob || loaded.reading || !loaded.own.skills || loaded.xml !== loaded.own.xml) return;
+    const byId = new Map(loaded.own.skills.map((o) => [o.id, o]));
+    void pob.snapshot(
+      loaded.own.xml,
+      loaded.picked.flatMap((id) => sheetPicks(byId.get(id))),
+    ).catch(() => undefined);
+  }
+
+  /** The build with these changes from here on: the page, Compare, the tree and Path of Building all follow. */
+  private async changeBuild(loaded: LoadedState, edits: BuildEdits): Promise<void> {
+    const xml = applyEdits(loaded.own.xml, edits);
+    // Read first: changes that break the build leave it as it was.
+    const read = readBuild(xml, loaded.label, loaded.icons, loaded.source);
+    this.keepOwnNumbers(loaded);
+    Object.assign(loaded, read, { xml, edits, rev: loaded.rev + 1 });
+    if (!hasEdits(edits)) delete loaded.editSheet;
+    // The tree keeps its edits: its points and numbers are worked out again on the build as it is now.
+    const tree = loaded.tree;
+    if (tree) {
+      delete tree.basePoints;
+      delete tree.hintsFor;
+      if (this.treeEdited(tree)) tree.sheet = { state: 'working' };
+    }
+    await this.warmEngine();
+    if (this.loaded !== loaded) return;
+    this.storeEdits(loaded);
+  }
+
+  private storeEdits(loaded: LoadedState): void {
+    if (!this.storedBuild) return;
+    if (hasEdits(loaded.edits)) this.storedBuild.edits = loaded.edits;
+    else delete this.storedBuild.edits;
+    this.storedBuild.picked = loaded.picked;
+    this.writeBuild(this.storedBuild);
+  }
+
+  /** Runs a change after the ones before it; its answer is the page's new state. */
+  private changing(change: (loaded: LoadedState) => Promise<string | undefined>): Promise<BuildEditResult> {
+    const run = async (): Promise<BuildEditResult> => {
+      const loaded = this.loaded;
+      if (!loaded) return { ok: false, message: 'Load a build first.' };
+      try {
+        const problem = await change(loaded);
+        return problem ? { ok: false, message: problem } : { ok: true, state: await this.state() };
+      } catch (err) {
+        log.warn('Trade market: the change to the build failed', err);
+        return { ok: false, message: pobMessage(err) };
+      }
+    };
+    const next = this.editQueue.then(run, run);
+    this.editQueue = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Changes what the build wears (BuildEditsInput). */
+  private setBuildEdits(raw: unknown): Promise<BuildEditResult> {
+    const items = raw && typeof raw === 'object' ? (raw as { items?: unknown }).items : undefined;
+    const change = Object.entries(items && typeof items === 'object' ? items : {}).filter(
+      (e): e is [string, string | null] => isEditSlot(e[0]) && (e[1] === null || (typeof e[1] === 'string' && e[1].length < 20_000)),
+    );
+    if (!change.length) return Promise.resolve({ ok: false, message: 'Nothing to change.' });
+    return this.changing(async (loaded) => {
+      const now = loaded.edits.items;
+      const next = mergeItems(now, Object.fromEntries(change));
+      if (JSON.stringify(next ?? {}) === JSON.stringify(now ?? {})) return undefined;
+      // Text that isn't an item would leave its slot empty without a word.
+      const { parsed } = readBuild(applyEdits(loaded.own.xml, { items: next ?? {} }), loaded.label, loaded.icons);
+      const unread = change.find(([slot, text]) => text?.trim() && !parsed.has(slot));
+      if (unread) return `That item couldn't be read, so your ${unread[0]} is as it was.`;
+      await this.changeBuild(loaded, withPart(loaded.edits, 'items', next));
+      pushUndo(loaded.undo.items, now);
+      this.push();
+      return undefined;
+    });
+  }
+
+  private undoBuildEdit(part: unknown): Promise<BuildEditResult> {
+    return this.changing(async (loaded) => {
+      if (part !== 'gems' && part !== 'items') return 'Nothing to undo.';
+      const steps = loaded.undo[part];
+      if (!steps.length) return 'Nothing to undo.';
+      const step = steps[steps.length - 1];
+      await this.changeBuild(loaded, part === 'gems' ? withPart(loaded.edits, 'gems', step as GemEdits | undefined) : withPart(loaded.edits, 'items', step as BuildEdits['items']));
+      steps.pop();
+      this.push();
+      return undefined;
+    });
+  }
+
+  /** Puts the build's own gems or items back (Undo brings the changes back). */
+  private resetBuildEdits(part: unknown): Promise<BuildEditResult> {
+    return this.changing(async (loaded) => {
+      const { gems, items } = loaded.edits;
+      const dropGems = !!gems && (part === 'gems' || part === 'all');
+      const dropItems = !!items && (part === 'items' || part === 'all');
+      if (!dropGems && !dropItems) return undefined;
+      let next = loaded.edits;
+      if (dropGems) next = withPart(next, 'gems', undefined);
+      if (dropItems) next = withPart(next, 'items', undefined);
+      await this.changeBuild(loaded, next);
+      if (dropGems) pushUndo(loaded.undo.gems, gems);
+      if (dropItems) pushUndo(loaded.undo.items, items);
+      this.push();
+      return undefined;
+    });
+  }
+
+  /** One change to the gems: Path of Building makes it by its own rules, and the build is read again with it. */
+  private gemEdit(raw: unknown): Promise<BuildEditResult> {
+    const edit = readGemEdit(raw);
+    if (!edit) return Promise.resolve({ ok: false, message: 'Nothing to change.' });
+    return this.changing(async (loaded) => {
+      const pob = this.options.pob;
+      if (!pob || pob.status().state === 'missing') return "Changing gems needs Path of Building (PoE2): it works out every change, and the app couldn't get its copy.";
+      this.keepOwnNumbers(loaded);
+      const answer = await pob.gemEdit(loaded.xml, edit);
+      if (this.loaded !== loaded) return 'The build changed.';
+      const now = loaded.edits.gems;
+      await this.changeBuild(loaded, withPart(loaded.edits, 'gems', answer));
+      pushUndo(loaded.undo.gems, now);
+      this.push();
+      return undefined;
+    });
+  }
+
+  /** Works out what the changes do: the build as imported against the build as it is now. */
+  private async runEditSheet(loaded: LoadedState): Promise<void> {
+    const pob = this.options.pob;
+    if (!pob || !hasEdits(loaded.edits) || !loaded.skills || !loaded.gems || loaded.reading) return;
+    const seq = ++this.editSheetSeq;
+    const stale = () => seq !== this.editSheetSeq || this.loaded !== loaded || !!loaded.reading;
+    if (loaded.editSheet?.state !== 'done') {
+      loaded.editSheet = { state: 'working' };
+      this.push();
+    }
+    try {
+      if (!loaded.own.skills || !loaded.own.groups) {
+        // Changes kept from last time: the imported build hasn't been read yet.
+        const info = await pob.load(loaded.own.xml);
+        loaded.own = { xml: loaded.own.xml, skills: skillOptions(info), groups: this.gemsView(info, loaded.icons).groups };
+        if (stale()) return;
+      }
+      const skills = loaded.skills;
+      const was = matchSkills({ groups: loaded.own.groups!, skills: loaded.own.skills! }, { groups: loaded.gems.groups, skills });
+      const byId = new Map(skills.map((o) => [o.id, o]));
+      const pairs = loaded.picked.flatMap((id): SkillPair[] => {
+        const option = byId.get(id);
+        const before = was.get(id);
+        return sheetPicks(option).map((after) => {
+          const part = `${after.group}:${after.skill}:${after.statSet ?? 0}`;
+          const own = before && parseSkillId(matchPart(before, option!, part));
+          return own ? { before: own, after } : { after };
+        });
+      });
+      const raw = await pob.versus<RawSheet>(loaded.own.xml, loaded.xml, pairs);
+      if (stale()) return;
+      const sheet = sheetCompare(raw, skills, usesBothSets(loaded.build));
+      for (const s of sheet.offence) {
+        const before = was.get(s.id);
+        if (!before) s.fresh = true;
+        else if (before.name !== s.name) s.was = before.name;
+      }
+      loaded.editSheet = { state: 'done', sheet };
+    } catch (err) {
+      if (stale()) return;
+      log.warn("Trade market: Path of Building could not work out the build's changes", err);
+      loaded.editSheet = { state: 'failed', message: pobMessage(err) };
+    }
+    this.push();
+  }
+
+  // ------------------------------------------------------------ the gem picker
+
+  private noPob(): string | undefined {
+    const pob = this.options.pob;
+    // A download that failed earlier is worth another go.
+    if (pob?.status().state === 'missing') pob.refresh();
+    return !pob || pob.status().state === 'missing' ? "The gems come from Path of Building (PoE2), and the app couldn't get its copy." : undefined;
+  }
+
+  /** Every gem that can be picked, with its picture. */
+  private async gemData(): Promise<GemDataResult> {
+    const missing = this.noPob();
+    if (missing) return { ok: false, message: missing };
+    const pob = this.options.pob!;
+    const install = pob.status().install;
+    const key = `${install?.dir}|${install?.version}`;
+    if (this.gemOffer?.key !== key) {
+      const icons = this.loaded?.icons ?? new Map<string, string>();
+      const data = pob.gemData().then(({ gems }) =>
+        gems.map((g): GemData => {
+          const { icon: art, ...rest } = g;
+          const url = this.gemIcon({ name: g.name, support: g.support, active: !g.support, ...(art ? { icon: art } : {}) }, icons);
+          return url ? { ...rest, icon: url } : rest;
+        }),
+      );
+      this.gemOffer = { key, data };
+    }
+    const offer = this.gemOffer;
+    try {
+      return { ok: true, gems: await offer.data };
+    } catch (err) {
+      if (this.gemOffer === offer) this.gemOffer = undefined;
+      log.warn('Trade market: Path of Building could not list the gems', err);
+      return { ok: false, message: pobMessage(err) };
+    }
+  }
+
+  private async gemFits(raw: unknown): Promise<GemFitsResult> {
+    const loaded = this.loaded;
+    const place = raw as { kind?: unknown; group?: unknown } | undefined;
+    const missing = this.noPob();
+    if (missing || !loaded) return { ok: false, message: missing ?? 'Load a build first.' };
+    if (place?.kind !== 'skill' && !Number.isInteger(place?.group)) return { ok: false, message: "That skill isn't in the build any more." };
+    try {
+      const answer = await this.options.pob!.gemFits(loaded.xml, place?.kind === 'skill' ? { kind: 'skill' } : { kind: 'support', group: place!.group as number });
+      return { ok: true, ...answer };
+    } catch (err) {
+      return { ok: false, message: pobMessage(err) };
+    }
+  }
+
+  private async gemRank(raw: unknown): Promise<GemRankResult> {
+    const loaded = this.loaded;
+    const missing = this.noPob();
+    if (missing || !loaded) return { ok: false, message: missing ?? 'Load a build first.' };
+    const r = (raw ?? {}) as { group?: unknown; gem?: unknown; ids?: unknown; target?: { group?: unknown; skill?: unknown; statSet?: unknown } };
+    const ids = Array.isArray(r.ids) ? r.ids.filter((id): id is string => typeof id === 'string').slice(0, 60) : [];
+    const n = (v: unknown): v is number => Number.isInteger(v);
+    if (!n(r.group) || !n(r.gem) || !n(r.target?.group) || !n(r.target?.skill)) return { ok: false, message: "That skill isn't in the build any more." };
+    const target = { group: r.target.group, skill: r.target.skill, ...(n(r.target.statSet) ? { statSet: r.target.statSet } : {}) };
+    try {
+      return { ok: true, ...(await this.options.pob!.gemRank(loaded.xml, { group: r.group, gem: r.gem, ids, target })) };
+    } catch (err) {
+      return { ok: false, message: pobMessage(err) };
+    }
+  }
+
+  private async gemTip(raw: unknown): Promise<GemTipLine[]> {
+    const loaded = this.loaded;
+    if (this.noPob() || !loaded) return [];
+    const g = (raw ?? {}) as { id?: unknown; group?: unknown; gem?: unknown };
+    const gem = typeof g.id === 'string' ? { id: g.id } : Number.isInteger(g.group) && Number.isInteger(g.gem) ? { group: g.group as number, gem: g.gem as number } : undefined;
+    if (!gem) return [];
+    try {
+      const { lines } = await this.options.pob!.gemTip(loaded.xml, gem);
+      return Array.isArray(lines) ? lines : [];
+    } catch {
+      return [];
+    }
   }
 
   // ------------------------------------------------------------ the passive tree, edited
@@ -1073,7 +1435,7 @@ export class TradeMarketWindow {
     const tree = loaded && this.treeState(loaded);
     if (!loaded || !tree) return { ok: false, message: 'Load a build with its passive tree first.' };
     const pob = this.options.pob;
-    if (!pob || pob.status().state === 'missing') return { ok: false, message: 'Changing passives needs Path of Building (PoE2) on this PC: it works out every change.' };
+    if (!pob || pob.status().state === 'missing') return { ok: false, message: "Changing passives needs Path of Building (PoE2): it works out every change, and the app couldn't get its copy." };
     const step = { ...(tree.passives ? { passives: tree.passives } : {}), jewels: { ...tree.jewels } };
     const stepKey = JSON.stringify(step);
     let edit: PassivesRequest['edit'];
@@ -1171,7 +1533,7 @@ export class TradeMarketWindow {
     tree.sheet = { state: 'working' };
     const run = async () => {
       if (seq !== this.treeSeq || this.loaded !== loaded) return;
-      if (!loaded.skills && !this.engineError) return; // warmEngine runs it once PoB has read the build.
+      if ((!loaded.skills || loaded.reading) && !this.engineError) return; // warmEngine runs it once PoB has read the build.
       const skills = loaded.skills ?? [];
       const byId = new Map(skills.map((o) => [o.id, o]));
       const picks = loaded.picked.flatMap((id) => sheetPicks(byId.get(id)));
@@ -1290,9 +1652,11 @@ export class TradeMarketWindow {
 
   // ------------------------------------------------------------ the jewel maker
 
-  /** What the jewel maker offers, read from Path of Building once per PoB install. */
+  /** What the jewel maker offers, read from Path of Building once per copy of PoB. */
   private async jewelData(): Promise<JewelDataResult> {
     const pob = this.options.pob;
+    // A download that failed earlier is worth another go.
+    if (pob?.status().state === 'missing') pob.refresh();
     const status = pob?.status();
     if (!pob || !status || status.state === 'missing') return { ok: false, message: 'missing' };
     const key = status.install?.dir ?? '';
@@ -1329,6 +1693,122 @@ export class TradeMarketWindow {
     } catch (err) {
       return { ok: true, card, message: pobMessage(err) };
     }
+  }
+
+  // ------------------------------------------------------------ the item maker
+
+  /** What the item maker offers (item-maker.lua's itemData), read from Path of Building once per copy of PoB. */
+  private async itemData(): Promise<ItemDataResult> {
+    const pob = this.options.pob;
+    // A download that failed earlier is worth another go.
+    if (pob?.status().state === 'missing') pob.refresh();
+    if (!this.itemSource || !pob || pob.status().state === 'missing') return { ok: false, message: 'missing' };
+    try {
+      return { ok: true, data: await this.itemSource.data() };
+    } catch (err) {
+      log.warn('Trade market: Path of Building could not give the item maker its data', err);
+      return { ok: false, message: pobMessage(err) };
+    }
+  }
+
+  /** An item as Path of Building reads it, and its card. */
+  private async itemCheck(raw: unknown): Promise<ItemCheckResult> {
+    if (!this.itemSource) return { ok: false, message: 'missing' };
+    if (typeof raw !== 'string' || !raw.trim() || raw.length > MAX_ITEM_TEXT) return { ok: false, message: 'Nothing to check.' };
+    try {
+      const check = await this.itemSource.check(raw);
+      const itemClass = await this.itemSource.itemClass(check.baseId);
+      // Like the build's own items: poe.ninja's say nothing about kinds of modifier.
+      const tagged = !this.loaded || this.loaded.own.xml.includes('{tags:');
+      return { ok: true, check, card: checkedCard(textCard(check.text), check, itemClass), wear: tagged ? check.text : untaggedText(check) };
+    } catch (err) {
+      return { ok: false, message: pobMessage(err) };
+    }
+  }
+
+  private async itemKnown(raw: unknown): Promise<boolean[]> {
+    const lines = Array.isArray(raw) ? raw.filter((l): l is string => typeof l === 'string').slice(0, 2000) : [];
+    if (!lines.length || !this.options.pob) return [];
+    return this.options.pob.itemKnown(lines).then((r) => r.known, () => []);
+  }
+
+  /** An item to edit: what's worn in a slot now, one from My items, or pasted text, as Path of Building writes it. */
+  private async itemFrom(raw: unknown): Promise<ItemFromResult> {
+    const from = raw as { source?: unknown; slot?: unknown; id?: unknown; text?: unknown } | undefined;
+    let text: string | undefined;
+    let slot: string | undefined;
+    if (from?.source === 'slot') {
+      const worn = this.loaded?.build.slots.find((s) => s.slot === from.slot);
+      if (!worn) return { ok: false, message: 'There is no item in that slot.' };
+      text = worn.item.raw;
+      slot = worn.slot;
+    } else if (from?.source === 'made') {
+      text = this.data.items.find((i) => i.id === from.id)?.text;
+      if (!text) return { ok: false, message: "That item isn't in My items any more." };
+    } else if (from?.source === 'text' && typeof from.text === 'string') {
+      text = from.text.trim();
+      if (!text) return { ok: false, message: 'Copy an item first (Ctrl+C over it in game), then paste it.' };
+    }
+    if (!text || text.length > MAX_ITEM_TEXT || !this.itemSource) return { ok: false, message: this.itemSource ? 'Nothing to edit.' : 'missing' };
+    try {
+      if (/Jewels?$/.test(readItemText(text).itemClass)) return { ok: false, jewel: true, message: "That's a jewel: the jewel maker on the Passive tree tab makes those." };
+    } catch {
+      return { ok: false, message: "That doesn't look like an item. Copy one in game (Ctrl+C over it) or in Path of Building." };
+    }
+    try {
+      const check = await this.itemSource.check(text);
+      return { ok: true, text: check.text, baseId: check.baseId, ...(slot ? { slot } : {}) };
+    } catch (err) {
+      return { ok: false, message: pobMessage(err) };
+    }
+  }
+
+  /** Path of Building's sheet for the build with an item in a slot (and the other hand emptied for it), against what it wears now. */
+  private async itemSheet(text: unknown, slot: unknown, emptied?: unknown): Promise<SheetState> {
+    const pob = this.options.pob;
+    const loaded = this.loaded;
+    const engine = this.engineView();
+    if (!pob || engine.state === 'missing') return { state: 'unavailable', message: 'missing' };
+    if (!loaded || typeof text !== 'string' || text.length > MAX_ITEM_TEXT || typeof slot !== 'string') return { state: 'unavailable', message: 'Load a build to see what it changes.' };
+    if (engine.state === 'failed') return { state: 'failed', message: engine.message ?? "Path of Building didn't work." };
+    // Still reading the build: the page asks again once it has its skills.
+    if (!loaded.skills) return { state: 'working' };
+    const skills = loaded.skills;
+    const byId = new Map(skills.map((o) => [o.id, o]));
+    try {
+      const picks = loaded.picked.flatMap((id) => sheetPicks(byId.get(id)));
+      const raw = await (typeof emptied === 'string' && isEditSlot(slot) && isEditSlot(emptied)
+        ? pob.versus<RawSheet>(loaded.xml, applyEdits(loaded.xml, { items: { [slot]: text, [emptied]: '' } }), picks.map((p) => ({ before: p, after: p })))
+        : pob.compare<RawSheet>(loaded.xml, { slot, item: text, skills: picks }));
+      return { state: 'done', sheet: sheetCompare(raw, skills, usesBothSets(loaded.build)) };
+    } catch (err) {
+      log.warn('Trade market: Path of Building could not compare a made item', err);
+      return { state: 'failed', message: pobMessage(err) };
+    }
+  }
+
+  /** Keeps an item under My items, or saves over one kept before. */
+  private async stashItem(raw: unknown): Promise<StashResult> {
+    const input = raw as { text?: unknown; id?: unknown } | undefined;
+    const checked = await this.itemCheck(input?.text);
+    if (!checked.ok) return { ok: false, message: checked.message === 'missing' ? 'Path of Building is needed to keep an item.' : checked.message };
+    const { text } = checked.check;
+    const old = this.data.items.find((i) => i.id === input?.id) ?? this.data.items.find((i) => i.text === text);
+    const item: MadeItemView = { id: old?.id ?? randomUUID(), card: checked.card, text, added: Date.now() };
+    this.data.items = [item, ...this.data.items.filter((i) => i.id !== item.id)].slice(0, MADE_MAX);
+    this.persist();
+    this.push();
+    return { ok: true, state: await this.state(), id: item.id };
+  }
+
+  private unstashItem(id: unknown): Promise<TradeMarketState> {
+    const before = this.data.items.length;
+    this.data.items = this.data.items.filter((i) => i.id !== id);
+    if (this.data.items.length !== before) {
+      this.persist();
+      this.push();
+    }
+    return this.state();
   }
 
   private unstashJewel(id: unknown): Promise<TradeMarketState> {
@@ -1382,7 +1862,14 @@ export class TradeMarketWindow {
       const icons = new Map(Array.isArray(stored.icons) ? stored.icons.filter((e) => Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'string') : []);
       const picked = Array.isArray(stored.picked) ? stored.picked.filter((id): id is string => typeof id === 'string') : [];
       this.storedBuild = stored as StoredBuild;
-      this.useBuild({ xml: stored.xml, label: stored.label, icons }, buildSource(stored.source), picked);
+      const edits = readEdits(stored.edits);
+      try {
+        this.useBuild({ xml: stored.xml, label: stored.label, icons }, buildSource(stored.source), picked, edits);
+      } catch (err) {
+        if (!hasEdits(edits)) throw err;
+        log.warn('Trade market: the changes kept with the build could not be used', err);
+        this.useBuild({ xml: stored.xml, label: stored.label, icons }, buildSource(stored.source), picked);
+      }
       this.restoreTree(stored.tree);
     } catch {
       // No build kept yet.
@@ -1416,6 +1903,7 @@ export class TradeMarketWindow {
     if (!what) return { ok: false, message: 'Nothing to compare.' };
     let item: ParsedItem;
     let icon: string | undefined;
+    let sockets: ItemSocket[] | undefined;
     let origin: string;
     let pobText: string;
     let from: Pick<Compared, 'listingId' | 'listing' | 'search' | 'league' | 'fromPin'> = {};
@@ -1428,6 +1916,7 @@ export class TradeMarketWindow {
         item = parseItem(text);
         pobText = text;
         icon = itemIcon(listing.item);
+        sockets = listingSockets(listing.item);
         const price = listingPrice(listing.listing);
         origin = price ? `Listed for ${price}` : 'Listed item';
         from = { listingId: what.id, listing: listing.listing, ...this.searchOnShow() };
@@ -1437,6 +1926,7 @@ export class TradeMarketWindow {
         item = readItemText(pin.text);
         pobText = pin.text;
         icon = pin.card.icon;
+        sockets = pin.card.sockets;
         origin = pin.price ? `Pinned, listed for ${pin.price}` : 'Pinned item';
         from = { fromPin: pin.id };
       } else {
@@ -1449,7 +1939,7 @@ export class TradeMarketWindow {
     } catch (err) {
       return { ok: false, message: `That item couldn't be read (${message(err)}).` };
     }
-    this.compared = { item, card: itemCard(item, icon), origin, pobText, seq: ++this.compareSeq, ...from };
+    this.compared = { item, card: itemCard(item, icon, sockets ?? itemSockets(item, pobText)), origin, pobText, seq: ++this.compareSeq, ...from };
     if (!this.loaded) return { ok: false, needsBuild: true, message: 'Load your build to compare items with it.' };
     const slot = guessSlot(item, this.loaded.build);
     return { ok: true, view: this.compareView(slot) };
@@ -1474,7 +1964,7 @@ export class TradeMarketWindow {
     const compared = this.compared!;
     const loaded = this.loaded!;
     const slots = this.slotChoices();
-    const view: CompareView = { key: `${compared.seq}:${slot ?? ''}:${loaded.picked.join(',')}`, item: compared.card, origin: compared.origin, slots };
+    const view: CompareView = { key: `${compared.seq}:${slot ?? ''}:${loaded.picked.join(',')}:${loaded.rev}`, item: compared.card, origin: compared.origin, slots };
     const pin = this.comparedPin();
     if (pin) view.pinId = pin.id;
     this.shown = view;
@@ -1578,7 +2068,7 @@ export class TradeMarketWindow {
       text = listingText(fetched.item);
       if (!text) return "That listing isn't an item that can be pinned.";
       item = parseItem(text);
-      card = itemCard(item, itemIcon(fetched.item));
+      card = itemCard(item, itemIcon(fetched.item), listingSockets(fetched.item));
     }
     return {
       id: randomUUID(),
@@ -1722,7 +2212,7 @@ export class TradeMarketWindow {
       } else {
         const text = p.text ?? '';
         const item = readItemText(text);
-        pin = { id: randomUUID(), text, card: itemCard(item), base: item.baseType, ...(item.name ? { name: item.name } : {}), ...(p.price ? { price: p.price } : {}), ...where, pinnedAt: at };
+        pin = { id: randomUUID(), text, card: itemCard(item, undefined, itemSockets(item, text)), base: item.baseType, ...(item.name ? { name: item.name } : {}), ...(p.price ? { price: p.price } : {}), ...where, pinnedAt: at };
       }
     } catch (err) {
       return `the item couldn't be read (${message(err)}).`;
@@ -1746,11 +2236,12 @@ export class TradeMarketWindow {
       return {
         history: Array.isArray(raw.history) ? raw.history.filter(isRecord) : [],
         saved: Array.isArray(raw.saved) ? raw.saved.filter(isSaved) : [],
-        pins: Array.isArray(raw.pins) ? raw.pins.filter(isPin) : [],
+        pins: Array.isArray(raw.pins) ? raw.pins.filter(isPin).map(withSockets) : [],
         jewels: Array.isArray(raw.jewels) ? raw.jewels.filter(isStashJewel).slice(0, STASH_MAX) : [],
+        items: Array.isArray(raw.items) ? raw.items.filter(isMadeItem).slice(0, MADE_MAX).map(withSockets) : [],
       };
     } catch {
-      return { history: [], saved: [], pins: [], jewels: [] };
+      return { history: [], saved: [], pins: [], jewels: [], items: [] };
     }
   }
 
@@ -1866,6 +2357,11 @@ function isStashJewel(j: unknown): j is StashJewel {
   return !!x && typeof x.id === 'string' && typeof x.text === 'string' && !!x.card && typeof x.card === 'object' && typeof x.added === 'number' && (x.from === 'build' || x.from === 'paste' || x.from === 'trade' || x.from === 'made');
 }
 
+function isMadeItem(i: unknown): i is MadeItemView {
+  const x = i as MadeItemView;
+  return !!x && typeof x.id === 'string' && typeof x.text === 'string' && !!x.card && typeof x.card === 'object' && Array.isArray(x.card.mods) && typeof x.added === 'number';
+}
+
 function isRecord(r: unknown): r is TradeRecord {
   const x = r as TradeRecord;
   return !!x && typeof x.key === 'string' && (x.kind === 'search' || x.kind === 'exchange') && typeof x.league === 'string' && !!x.body && typeof x.title === 'string';
@@ -1921,7 +2417,7 @@ function iconFor(raw: string, name: string | undefined, base: string, icons: Map
 }
 
 /** An item as the page draws it. */
-export function itemCard(item: ParsedItem, icon?: string): ItemCard {
+export function itemCard(item: ParsedItem, icon?: string, sockets?: ItemSocket[]): ItemCard {
   const card: ItemCard = {
     rarity: item.rarity,
     base: item.baseType,
@@ -1931,9 +2427,10 @@ export function itemCard(item: ParsedItem, icon?: string): ItemCard {
   };
   if (item.name) card.name = item.name;
   if (item.itemClass) card.itemClass = item.itemClass;
-  // A jewel without a picture of its own (pasted, made, from a PoB file) gets the game's art for it.
-  const art = icon ?? jewelArt(item.baseType, item.name, item.rarity);
+  // An item without a picture of its own (pasted, made, from a PoB file) gets the game's art for it.
+  const art = icon ?? jewelArt(item.baseType, item.name, item.rarity) ?? itemArt(item.baseType, item.name, item.rarity);
   if (art) card.icon = art;
+  if (sockets?.length) card.sockets = sockets;
   if (item.itemLevel !== undefined) card.itemLevel = item.itemLevel;
   const r = item.requirements;
   const req = [r.level ? `Level ${r.level}` : '', r.str ? `${r.str} Str` : '', r.dex ? `${r.dex} Dex` : '', r.int ? `${r.int} Int` : ''].filter(Boolean);
@@ -1943,6 +2440,90 @@ export function itemCard(item: ParsedItem, icon?: string): ItemCard {
   if (item.mirrored) card.flags.push('Mirrored');
   if (item.sanctified) card.flags.push('Sanctified');
   return card;
+}
+
+/** An item's card from its text alone. */
+function textCard(text: string): ItemCard {
+  const item = readItemText(text);
+  return itemCard(item, undefined, itemSockets(item, text));
+}
+
+/** A listing's sockets with the runes the trade site names. */
+function listingSockets(raw: unknown): ItemSocket[] | undefined {
+  const sockets = listedItem(raw)?.sockets;
+  return sockets && namedSockets(sockets.count, sockets.filled);
+}
+
+/** Items kept before their cards had sockets. */
+function withSockets<T extends { text: string; card: ItemCard }>(kept: T): T {
+  if (kept.card.sockets || !/^\s*Sockets:/m.test(kept.text)) return kept;
+  try {
+    const { sockets } = textCard(kept.text);
+    return sockets ? { ...kept, card: { ...kept.card, sockets } } : kept;
+  } catch {
+    return kept;
+  }
+}
+
+/** Reads a build's XML and draws its slots. Throws PobBuildError when it isn't one. */
+function readBuild(xml: string, label: string, icons: Map<string, string>, source?: BuildSource): Pick<LoadedState, 'build' | 'parsed' | 'view'> {
+  const build = parseBuild(xml);
+  const parsed = new Map<string, ParsedItem>();
+  const slots: BuildView['slots'] = [];
+  for (const s of build.slots) {
+    let item: ParsedItem;
+    try {
+      item = parseItem(pobItemText(s.item.raw, { ...(s.item.variant !== undefined ? { variant: s.item.variant } : {}), ...(s.item.itemClass ? { itemClass: s.item.itemClass } : {}) }));
+    } catch (err) {
+      log.warn(`Trade market: could not read the build's ${s.slot}`, err);
+      continue;
+    }
+    parsed.set(s.slot, item);
+    const icon = iconFor(s.item.raw, s.item.name, s.item.base, icons);
+    if (icon) s.item.icon = icon;
+    slots.push({ slot: s.slot, label: slotLabel(s.slot, build), group: s.group, item: itemCard(item, icon, itemSockets(item, s.item.raw)) });
+  }
+  const view: BuildView = {
+    label,
+    summary: buildSummary(build),
+    className: build.className,
+    level: build.level,
+    weaponSet: build.weaponSet,
+    slots,
+    stats: headlineStats(build),
+    sheet: buildStats(build),
+  };
+  if (build.ascendancy) view.ascendancy = build.ascendancy;
+  if (build.passives) view.passives = build.passives;
+  if (source) view.source = source;
+  return { build, parsed, view };
+}
+
+/** The build's totals as Path of Building works them out now, in place of the ones saved with it. */
+function useTotals(loaded: LoadedState, totals: Record<string, number>): void {
+  loaded.build.stats = { ...totals };
+  loaded.view = { ...loaded.view, stats: headlineStats(loaded.build), sheet: buildStats(loaded.build) };
+}
+
+/** The skills picked for Compare, where they are after a change to the build. */
+export function movedPicks(
+  picked: string[],
+  before: { groups: EngineGroup[]; skills: SkillOption[] },
+  after: { groups: EngineGroup[]; skills: SkillOption[] },
+): string[] {
+  const was = matchSkills(before, after);
+  const now = new Map([...was].map(([id, b]) => [b.id, id]));
+  return picked.map(skillIdOf).flatMap((id) => now.get(id) ?? []);
+}
+
+function withPart<K extends BuildEditPart>(edits: BuildEdits, part: K, value: BuildEdits[K]): BuildEdits {
+  const { [part]: _old, ...rest } = edits;
+  return value === undefined ? rest : { ...rest, [part]: value };
+}
+
+function pushUndo<T>(steps: T[], step: T): void {
+  steps.push(step);
+  if (steps.length > EDIT_UNDO_MAX) steps.shift();
 }
 
 /** The build's headline totals for the equipment screen's header. */

@@ -13,12 +13,14 @@ import {
   findGroup,
   groupChaseName,
   lookStyle,
+  hasRarityBorder,
   readChase,
-  readStyle,
+  readChaseRule,
   removeChase,
   searchBases,
   searchGroups,
   setChaseLook,
+  setRarityBorder,
   updateChase,
   WEAPONS,
   type BaseGroup,
@@ -27,7 +29,7 @@ import {
   type FilterDocument,
   type GearBase,
 } from '../../core/filter';
-import { h, itemLabel } from './preview';
+import { h, itemLabel, rarityCheck, ruleLabel } from './preview';
 
 /**
  * "Chase bases": pick gear bases (say, Warmonger Bow) to stand out. Shown on
@@ -79,8 +81,8 @@ function scrollers(el: Element): HTMLElement[] {
  * it was: the control that was used stays under the pointer, the list of
  * bases keeps its own scroll, and nothing jumps to the top.
  */
-function keepPlace(from: Element | null, run: () => void): void {
-  const card = from?.closest<HTMLElement>('.ch');
+export function keepPlace(from: Element | null, run: () => void): void {
+  const card = from?.closest<HTMLElement>('.ch, .gt');
   if (!from || !card) {
     run();
     return;
@@ -93,7 +95,7 @@ function keepPlace(from: Element | null, run: () => void): void {
   const outer = scrollers(card).map((el) => [el, el.scrollTop] as const);
   run();
   const restore = () => {
-    const next = [...document.querySelectorAll<HTMLElement>('.ch')].find((c) => !!c.closest('.s-wizard') === inWizard);
+    const next = [...document.querySelectorAll<HTMLElement>('.ch, .gt')].find((c) => !!c.closest('.s-wizard') === inWizard && c.id === card.id);
     if (!next) return;
     const results = next.querySelector<HTMLElement>('.ch-results');
     if (results) results.scrollTop = resultsTop;
@@ -118,8 +120,6 @@ export function chaseCard(host: ChaseHost): HTMLElement {
   if (!doc) return h('div');
   const chased = readChase(doc);
   const look = currentChaseLook(doc) ?? ui.look;
-  const first = chaseRules(doc)[0];
-  const style = first ? readStyle(first) : lookStyle(doc, ui.look) ?? CHASE_STYLE;
 
   const isChased = (name: string) => chased.some((c) => c.name === name);
   /** An edit started from `from`, keeping the page where it is. */
@@ -175,6 +175,8 @@ export function chaseCard(host: ChaseHost): HTMLElement {
 
   // Picked bases -----------------------------------------------------------
   const row = (c: ChaseBase) => {
+    const rule = chaseRules(doc).find((b) => readChaseRule(b).name === c.name)!;
+    const bordered = hasRarityBorder(rule);
     const base = c.group ? undefined : findBase(c.name);
     const group = c.group ? findGroup(c.group) : undefined;
     const meta = base ? `${baseGroupLabel(base)} · ${base.level}` : group ? `${group.bases.length} bases` : c.group ? 'Group' : '';
@@ -200,33 +202,44 @@ export function chaseCard(host: ChaseHost): HTMLElement {
     }
     return h(
       'div',
-      { class: `ch-row${c.group ? ' ch-row-group' : ''}`, 'data-chase': c.name },
-      h('div', { class: 'ch-name' }, itemLabel(style, c.name, 'Show', 0.36), meta ? h('span', { class: 'ch-meta' }, meta) : null),
+      { class: `ch-row${c.group ? ' ch-row-group' : ''}${bordered ? ' bordered' : ''}`, 'data-chase': c.name },
+      h('div', { class: 'ch-name' }, ruleLabel(rule, c.name, 'Show', 0.36), meta ? h('span', { class: 'ch-meta' }, meta) : null),
       h(
         'div',
-        { class: 's-chips ch-rarities' },
-        ...CHASE_RARITIES.map((r) => {
-          const on = c.rarity.includes(r);
-          return h(
-            'button',
-            {
-              class: `s-chip ch-rarity rarity-${r.toLowerCase()}${on ? ' active' : ''}`,
-              'data-chase-rarity': r,
-              'data-place': `rarity:${c.name}:${r}`,
-              'aria-pressed': on ? 'true' : 'false',
-              onclick: (e) => {
-                const next = on ? c.rarity.filter((x) => x !== r) : [...c.rarity, r];
-                if (!next.length) {
-                  host.status('Keep at least one rarity, or remove the base.', true);
-                  return;
-                }
-                run(e.currentTarget, (d) => updateChase(d, c.name, { rarity: CHASE_RARITIES.filter((x) => next.includes(x)) }));
-                host.status(`${c.name}: ${CHASE_RARITIES.filter((x) => next.includes(x)).join(', ')}.`);
+        { class: 'ch-quality' },
+        h(
+          'div',
+          { class: 's-chips ch-rarities' },
+          ...CHASE_RARITIES.map((r) => {
+            const on = c.rarity.includes(r);
+            return h(
+              'button',
+              {
+                class: `s-chip ch-rarity rarity-${r.toLowerCase()}${on ? ' active' : ''}`,
+                'data-chase-rarity': r,
+                'data-place': `rarity:${c.name}:${r}`,
+                'aria-pressed': on ? 'true' : 'false',
+                onclick: (e) => {
+                  const next = on ? c.rarity.filter((x) => x !== r) : [...c.rarity, r];
+                  if (!next.length) {
+                    host.status('Keep at least one rarity, or remove the base.', true);
+                    return;
+                  }
+                  run(e.currentTarget, (d) => updateChase(d, c.name, { rarity: CHASE_RARITIES.filter((x) => next.includes(x)) }));
+                  host.status(`${c.name}: ${CHASE_RARITIES.filter((x) => next.includes(x)).join(', ')}.`);
+                },
               },
-            },
-            RARITY_SHORT[r] ?? r,
-          );
-        }),
+              RARITY_SHORT[r] ?? r,
+            );
+          }),
+        ),
+        rarityCheck(bordered, (on, box) => {
+          run(box, (d) => {
+            const found = chaseRules(d).find((b) => readChaseRule(b).name === c.name);
+            if (found) setRarityBorder(found, on);
+          });
+          host.status(on ? `${c.name}: border in its rarity colour. Save to see it in game.` : `${c.name}: the chase border.`);
+        }, `border:${c.name}`),
       ),
       level,
       h(

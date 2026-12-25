@@ -117,6 +117,10 @@ test('follows the player through the hand, the medallions included', async () =>
   expect(after.map(({ cell, room }) => ({ cell, room }))).toEqual(before.filter((m) => m !== lab).map(({ cell, room }) => ({ cell, room })));
   expect(after.map((m) => m.number)).toEqual(after.map((_, n) => String(n + 1)));
   await page.screenshot({ path: 'test-results/temple-followed.png' });
+  // The console closes, and the plan goes with it.
+  const { data, width, height } = readPng(HAND_PNG);
+  await hook((h, png) => h.templeScreen(png), writePng({ data: new Uint8Array(data.length).fill(90), width, height }).toString('base64'));
+  await expect.poll(visible, { timeout: 10_000 }).toBe(false);
 });
 
 test('shows the snake an emptied board would take', async () => {
@@ -146,6 +150,31 @@ test('opens on an all but empty temple by its title; the hotkey closes it', asyn
 
   expect(await hook((h) => h.screenCheck({}))).toEqual([]);
   await expect.poll(visible).toBe(false);
+});
+
+test('takes clicks only while the pointer is over its panel', async () => {
+  expect(await hook((h, png) => h.templeShot(png), HAND)).toBe(true);
+  const page = await planner();
+  await expect(page.locator('body')).toHaveAttribute('data-ready', 'cards', { timeout: 20_000 });
+  // The pointer goes where the test says, and what the window is told about clicks is kept.
+  await app.evaluate(({ BrowserWindow, screen }) => {
+    const win = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('/temple/'))!;
+    const g = globalThis as unknown as { pointer: { x: number; y: number }; clickThrough: unknown[][] };
+    g.pointer = { x: 0, y: 0 };
+    g.clickThrough = [];
+    screen.getCursorScreenPoint = () => ({ x: win.getBounds().x + g.pointer.x, y: win.getBounds().y + g.pointer.y });
+    win.setIgnoreMouseEvents = (...args: unknown[]) => void g.clickThrough.push(args);
+  });
+  const point = (x: number, y: number) => app.evaluate((_e, p) => void ((globalThis as unknown as { pointer: unknown }).pointer = p), { x: Math.round(x), y: Math.round(y) });
+  const told = () => app.evaluate(() => (globalThis as unknown as { clickThrough: unknown[][] }).clickThrough.at(-1));
+  const panel = (await page.locator('#panel').boundingBox())!;
+  await point(panel.x + panel.width / 2, panel.y + 5);
+  await expect.poll(told).toEqual([false]);
+  await point(panel.x - 5, panel.y + 5);
+  // Never with `forward`: its mouse hook would hold up the game.
+  await expect.poll(told).toEqual([true]);
+  await point(panel.x + panel.width - 5, panel.y + panel.height - 5);
+  await expect.poll(told).toEqual([false]);
 });
 
 test('leaves every other screen to the rest of the screen check', async () => {

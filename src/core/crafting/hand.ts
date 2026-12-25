@@ -1,19 +1,19 @@
 import { affixLimits, countSide, magicOnly, modRanges, sortAffixes } from './item';
 import { modKey } from './pools';
+import { noMoreCrafted, runesOn } from './runes';
 import type { Affix, CraftItem, CraftMod, CraftRarity } from './types';
 
 /**
  * Setting an item up by hand: any modifier in any free place, at any value.
  * It costs nothing and no currency's rules apply, but the result is still an
- * item the game could have: the number of modifiers, their item levels and
- * one of a kind are kept to.
+ * item the game could have: the number of modifiers, their item levels, one of
+ * a kind and the runes some need are kept to.
  */
 
 /** What makes a modifier special. Crafted, desecrated and Bloodforged ones come once per item. */
 export type AffixFlags = Pick<Affix, 'crafted' | 'fractured' | 'desecrated' | 'bloodforged'>;
 
 const ONCE = [
-  ['crafted', 'It already has a crafted modifier.'],
   ['desecrated', 'It already has a desecrated modifier.'],
   ['bloodforged', 'It already has a Bloodforged modifier.'],
 ] as const;
@@ -53,6 +53,9 @@ export function cantSet(item: CraftItem, mod: CraftMod, flags: AffixFlags = {}, 
   if (mod.level > item.itemLevel) return `Needs item level ${mod.level}. Click the item level to change it.`;
   const gone = makesWay(item, mod, place);
   const rest = { ...item, affixes: item.affixes.filter((a) => !gone.includes(a)) };
+  if (mod.rune && !runesOn(item).includes(mod.rune)) return `Needs ${mod.rune} in a socket first.`;
+  const crafted = flags.crafted ? noMoreCrafted(item, rest.affixes) : null;
+  if (crafted) return crafted;
   for (const [flag, reason] of ONCE) if (flags[flag] && rest.affixes.some((a) => a[flag])) return reason;
   const side = mod.side;
   if (countSide(rest, side) < affixLimits(rest, magicOnly(item) ? 'Magic' : 'Rare')[side]) return null;

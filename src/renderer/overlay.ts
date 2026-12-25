@@ -590,7 +590,7 @@ interface LineOptions {
   range?: { min?: number; max?: number; minOnly?: boolean; set: (r: Range) => void };
   /** Hover text for the line. */
   title?: string;
-  /** Small tags after the text (fractured, q20...). */
+  /** Small tags after the text (crafted, q20...). */
   tags?: (HTMLElement | null)[];
 }
 
@@ -679,9 +679,12 @@ function statGutter(stat: StatFilterDraft): LineOptions['gutter'] {
 function statLine(stat: StatFilterDraft, affixToggle?: (on: boolean) => void): HTMLElement {
   const pseudo = stat.source === 'pseudo';
   const text: (Node | string)[] = pseudo && stat.itemValue !== undefined ? kv(stat.label, formatAmount(stat.itemValue)) : [stat.label];
-  // Implicits and runes have their own section; other sources (fractured,
-  // desecrated, crafted...) sit among the prefixes and suffixes, so say so.
-  const tags: (HTMLElement | null)[] = ['explicit', 'pseudo', 'implicit', 'rune', 'enchant'].includes(stat.source) ? [] : [tag(stat.source)];
+  // Fractured and desecrated mods are searched like any other prefix or
+  // suffix (matchMod in search-provider.ts), so they look like one too.
+  const source = stat.source === 'fractured' || stat.source === 'desecrated' ? 'explicit' : stat.source;
+  // Implicits and runes have their own section; other sources (crafted,
+  // sanctified...) sit among the prefixes and suffixes, so say so.
+  const tags: (HTMLElement | null)[] = ['explicit', 'pseudo', 'implicit', 'rune', 'enchant'].includes(source) ? [] : [tag(source)];
   if (stat.raised) {
     const { percent, rolled } = stat.raised;
     tags.push(tag(`${percent}% increased`, `Rolled "${rolled}". The item's quality raises it by ${percent}%, and listings show it raised.`));
@@ -690,7 +693,7 @@ function statLine(stat: StatFilterDraft, affixToggle?: (on: boolean) => void): H
   tags.push(weightSlot({ kind: 'stat', id: stat.id, label: stat.label }));
   return ttLine({
     text,
-    tone: pseudo ? 'total' : stat.source,
+    tone: pseudo ? 'total' : source,
     on: stat.enabled,
     onToggle: affixToggle ?? ((on) => (stat.enabled = on)),
     gutter: affixToggle ? undefined : statGutter(stat),

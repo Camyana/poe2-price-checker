@@ -2,10 +2,12 @@
 // its loot filter item class, level requirement and defence type. Used by the
 // loot filter designer's "Chase bases" picker.
 //
-// Data: Path of Building PoE2 fork (MIT), src/Data/Bases/*.lua.
+// Data: Path of Building PoE2 fork (MIT), src/Data/Bases/*.lua. Bases a game
+// patch added come from the game's own table until PoB has them.
 // Run: node scripts/build-base-data.mjs
 
 import { mkdir, writeFile } from 'node:fs/promises';
+import { gameBases } from './game-additions.mjs';
 
 const REPO = 'PathOfBuildingCommunity/PathOfBuilding-PoE2';
 const BRANCH = 'dev';
@@ -43,6 +45,7 @@ function classOf(type, sub) {
 }
 
 const byName = new Map();
+const known = new Set(); // every base PoB has, the ones left out too
 for (const file of FILES) {
   const res = await fetch(`${RAW}/${file}.lua`);
   if (!res.ok) throw new Error(`${file}.lua: HTTP ${res.status}`);
@@ -50,6 +53,7 @@ for (const file of FILES) {
   // Each base is a flat table that ends with "}" alone on a line.
   for (const m of src.matchAll(/itemBases\["[^"]+"\] = \{(.*?)\n\}/gs)) {
     const body = m[1];
+    known.add(field(body, 'name'));
     if (/\n\thidden = true/.test(body)) continue; // unique-only or unobtainable
     const name = field(body, 'name');
     const type = field(body, 'type');
@@ -63,6 +67,15 @@ for (const file of FILES) {
     const seen = byName.get(name);
     if (!seen || level < seen.l) byName.set(name, entry);
   }
+}
+
+for (const [name, { type, sub, level }] of Object.entries(await gameBases())) {
+  // Runemastered bases are only ever the upgrade of a unique.
+  if (known.has(name) || name.startsWith('Runemastered ')) continue;
+  const cls = classOf(type, sub);
+  if (!cls) continue;
+  byName.set(name, { n: name, c: cls, l: level, ...(ARMOUR_SLOTS.has(type) && DEFENCES[sub] ? { d: DEFENCES[sub] } : {}) });
+  console.log(`Added ${name} (${cls}, level ${level}).`);
 }
 
 const bases = [...byName.values()].sort((a, b) => a.c.localeCompare(b.c) || a.l - b.l || a.n.localeCompare(b.n));

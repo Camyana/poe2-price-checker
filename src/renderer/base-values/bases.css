@@ -3,6 +3,8 @@
 @font-face {
   font-family: 'Item Lines';
   src: local('Fontin SmallCaps'), local('Fontin-SmallCaps'), url('../fonts/MarcellusSC-Regular.ttf') format('truetype');
+  /* Fontin's "ffi" ligature is an empty glyph: without this, Affinity reads "A nity". */
+  font-feature-settings: 'liga' 0;
 }
 
 :root {
@@ -18,7 +20,7 @@
   --muted: #a39b8f;
   --faint: #7d766c;
   --radius: 10px;
-  --serif: 'Item Lines', 'Cinzel', Georgia, 'Times New Roman', serif;
+  --serif: 'Game Font', 'Item Lines', 'Cinzel', Georgia, 'Times New Roman', serif;
   color-scheme: dark;
 }
 

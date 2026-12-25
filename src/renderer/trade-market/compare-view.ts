@@ -9,6 +9,7 @@
 import type { BuildChange, StatChange } from '../../core/pob/compare';
 import type { BuildState, BuildView, CompareView, GemView, ItemCard, SheetPart, SheetRow, SheetSkill, SheetState, SkillOption } from '../../shared/trade-market-ipc';
 import { doll, el, glyph, itemCard, slotName } from './doll';
+import { missingText, workingText } from './pob-status';
 
 export interface CompareHandlers {
   onSlot(slot: string): void;
@@ -26,7 +27,7 @@ export interface CompareHandlers {
 }
 
 /** What Compare needs to know about Path of Building and the build's skills. */
-export type PobInfo = Pick<BuildState, 'engine' | 'skills' | 'picked'>;
+export type PobInfo = Pick<BuildState, 'engine' | 'skills' | 'picked' | 'edits'>;
 
 type Tab = 'offence' | 'defence' | 'other';
 const TABS: { id: Tab; label: string }[] = [
@@ -49,7 +50,8 @@ export function renderCompare(root: HTMLElement, view: CompareView, build: Build
 
   const head = el('header', 'cmp-head');
   const titles = el('div', 'cmp-titles');
-  titles.append(el('div', 'cmp-kicker', 'Compare with your build'));
+  const changed = pob.edits && (pob.edits.gems.length || Object.keys(pob.edits.items).length);
+  titles.append(el('div', 'cmp-kicker', changed ? 'Compare with your build, your changes in it' : 'Compare with your build'));
   titles.append(el('h2', `cmp-title rarity-text-${view.item.rarity.toLowerCase()}`, view.item.name ?? view.item.base));
   titles.append(el('div', 'cmp-origin', `${view.origin}${view.item.name ? ` · ${view.item.base}` : ''}`));
   const close = el('button', 'icon-btn cmp-close');
@@ -201,10 +203,10 @@ function pobNotice(sheet: SheetState | undefined, pob: PobInfo, handlers: Compar
   if (engine.state === 'missing' || (sheet?.state === 'unavailable' && sheet.message === 'missing')) {
     box.classList.add('missing');
     box.append(el('b', undefined, 'Needs Path of Building'));
-    box.append(el('p', undefined, `${what} come from Path of Building (PoE2) on this PC. Install it and the numbers show here.`));
+    box.append(el('p', undefined, missingText(engine, `${what} come from`)));
     const row = el('div', 'pob-notice-actions');
-    if (handlers.onGetPob) row.append(actionButton('Get Path of Building', handlers.onGetPob, 'gold'));
-    if (handlers.onRetryPob) row.append(actionButton('I installed it', handlers.onRetryPob, 'ghost'));
+    if (handlers.onRetryPob) row.append(actionButton('Try again', handlers.onRetryPob, 'gold'));
+    if (handlers.onGetPob) row.append(actionButton('Get Path of Building', handlers.onGetPob, 'ghost'));
     box.append(row);
     return box;
   }
@@ -221,7 +223,7 @@ function pobNotice(sheet: SheetState | undefined, pob: PobInfo, handlers: Compar
   }
   box.classList.add('working');
   const spin = el('span', 'pob-spin');
-  box.append(spin, el('span', undefined, engine.state === 'starting' && !pob.skills ? 'Starting Path of Building and reading your build...' : 'Path of Building is working it out...'));
+  box.append(spin, el('span', undefined, workingText(engine, engine.state === 'starting' && !pob.skills ? 'Starting Path of Building and reading your build...' : 'Path of Building is working it out...')));
   return box;
 }
 
@@ -420,6 +422,9 @@ function skillCard(s: SheetSkill, options: SkillOption[] | undefined): HTMLEleme
   card.append(panelHead(option, option?.name ?? s.name, s.weaponSet));
   const used = s.weaponSet ? `weapon set ${s.weaponSet}` : 'your other weapon set';
   const note = s.otherSet ? el('p', 'set-note', `${option?.name ?? s.name} is used with ${used}, so the new weapon (in the other set) doesn't change it.`) : undefined;
+  if (s.was || s.fresh) {
+    card.append(el('p', 'set-note', s.was ? `Swapped from ${s.was}: the first number is ${s.was}'s.` : "New in your build, so there's nothing before it."));
+  }
   const body = el('div', 'skill-part');
   if (s.parts.length > 1) {
     const chosen = option?.parts?.find((p) => p.selected)?.id;

@@ -243,6 +243,20 @@ end
 
 local handlers = { }
 
+--- The totals PoB saves in a build file (PlayerStat), as it works them out now: the side panel reads them once the
+--- build's gems or items were changed in the app (the saved ones are the build's from before).
+local function totals(out)
+	local list = setmetatable({ }, { __jsontype = "object" })
+	local function add(stat, value)
+		if stat and type(value) == "number" and value == value and math.abs(value) < math.huge then list[stat] = value end
+	end
+	for _, s in ipairs(build.displayStats or { }) do
+		if s.stat and not s.childStat then add(s.stat, out[s.stat]) end
+	end
+	for _, stat in ipairs(build.extraSaveStats or { }) do add(stat, out[stat]) end
+	return list
+end
+
 --- The build's own numbers for the passive tree's before → after, kept until the next build loads.
 local beforeCache = { }
 
@@ -266,6 +280,9 @@ function handlers.load(args)
 	local out = build.calcsTab.mainOutput or { }
 	return {
 		skills = skillList(),
+		-- The skills with every gem, for the Skills tab (gems.lua).
+		groups = handlers.gemGroups(),
+		totals = totals(out),
 		level = build.characterLevel,
 		className = build.spec and build.spec.curClassName,
 		ascendancy = build.spec and build.spec.curAscendClassName,
@@ -650,6 +667,93 @@ function handlers.passives(args)
 end
 
 ---------------------------------------------------------------------------
+-- Changes to the build's gems and items: the build as imported against the build as changed
+---------------------------------------------------------------------------
+--
+-- PoB has one build loaded at a time, and the changed build is a build of its
+-- own (its XML with the changes in it). So the imported build's numbers are
+-- kept here under a key while it's loaded (snapshot), and the changed one is
+-- compared with them once that is loaded (versus).
+
+--- key -> { base = { out, flags }, picks = { ["group:skill:statSet"] = { out, flags } or { error } } }
+local snapshots, snapshotOrder = { }, { }
+local SNAPSHOTS_MAX = 3
+
+local function pickKey(pick)
+	return string.format("%d:%d:%s", pick.group or 0, pick.skill or 1, tostring(pick.statSet or ""))
+end
+
+--- args: key, skills (picks). Keeps the loaded build's numbers under the key.
+function handlers.snapshot(args)
+	local snap = snapshots[args.key]
+	if not snap then
+		snap = { picks = { } }
+		snapshots[args.key] = snap
+		snapshotOrder[#snapshotOrder + 1] = args.key
+		if #snapshotOrder > SNAPSHOTS_MAX then snapshots[table.remove(snapshotOrder, 1)] = nil end
+	end
+	if not snap.base then
+		local out, flags = runPick(nil)
+		snap.base = { out = out, flags = flags }
+	end
+	for _, pick in ipairs(args.skills or { }) do
+		local key = pickKey(pick)
+		if not snap.picks[key] then
+			local ok, out, flags = pcall(runPick, pick)
+			snap.picks[key] = ok and { out = out, flags = flags } or { error = tostring(out) }
+		end
+	end
+	return { kept = true }
+end
+
+--- args: key (a snapshot's), pairs ({ before = pick or nil for a skill the build didn't have, after = pick }).
+--- The sheet of the loaded build against the snapshot, as compare answers it.
+function handlers.versus(args)
+	local snap = snapshots[args.key]
+	if not snap then error("The build's own numbers are gone.", 0) end
+	local newOut, newFlags = runPick(nil)
+	local flags = { }
+	for k, v in pairs(snap.base.flags or { }) do flags[k] = v end
+	for k, v in pairs(newFlags or { }) do flags[k] = flags[k] or v end
+	local result = { offence = { } }
+	result.defence = rows("defence", snap.base.out, newOut, flags, true)
+	result.other = rows("other", snap.base.out, newOut, flags, false)
+	for _, pair in ipairs(args.pairs or { }) do
+		local pick = pair.after
+		local ok, res = pcall(function()
+			local was = pair.before and snap.picks[pickKey(pair.before)] or nil
+			if was and was.error then was = nil end
+			local after, afterFlags = runPick(pick)
+			local group = build.skillsTab.socketGroupList[pick.group]
+			local activeSkill = group and group.displaySkillList and group.displaySkillList[pick.skill or 1]
+			local both = { }
+			for k, v in pairs(was and was.flags or { }) do both[k] = v end
+			for k, v in pairs(afterFlags or { }) do both[k] = both[k] or v end
+			return {
+				group = pick.group,
+				skill = pick.skill or 1,
+				statSet = pick.statSet,
+				weaponSet = skillWeaponSet(pick.group, nil),
+				name = activeSkill and skillName(activeSkill) or nil,
+				rows = rows("offence", was and was.out or { }, after, both, true),
+			}
+		end)
+		result.offence[#result.offence + 1] = ok and res or { group = pick.group, skill = pick.skill or 1, statSet = pick.statSet, error = tostring(res) }
+	end
+	return result
+end
+
+-- The Skills tab's gems have their own file.
+assert(loadfile(appDir .. "/gems.lua"))(handlers, {
+	build = function() return build end,
+	iconOf = iconOf,
+	gemColour = gemColour,
+	skillName = skillName,
+	weaponSetsOf = weaponSetsOf,
+	runPick = runPick,
+})
+
+---------------------------------------------------------------------------
 -- Jewel maker: PoB's jewel bases, the mods each can roll, the unique jewels
 ---------------------------------------------------------------------------
 
@@ -773,6 +877,12 @@ function handlers.jewelCheck(args)
 		radius = radius and radius.label or item.jewelRadiusLabel, limit = item.limit, lines = lines,
 	}
 end
+
+---------------------------------------------------------------------------
+-- Item maker: item-maker.lua adds itemData and itemCheck
+---------------------------------------------------------------------------
+
+dofile(appDir .. "/item-maker.lua")(handlers, { understood = understood, build = function() return build end })
 
 --- Entry point for the host: op name and JSON arguments in, JSON out.
 function POE2PC_CALL(op, argsJson)

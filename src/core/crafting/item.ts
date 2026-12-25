@@ -120,6 +120,7 @@ export function blankItem(item: CraftItem): CraftItem {
     itemLevel: item.itemLevel,
     implicits: item.implicits,
     enchants: [],
+    ...(item.sockets ? { sockets: item.sockets } : {}),
     affixes: [],
   };
 }

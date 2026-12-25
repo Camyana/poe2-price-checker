@@ -16,8 +16,11 @@
 //
 // Re-run after a game patch, once CraftedExile has been refreshed (it says the
 // game version it was built from, printed at the end). Until then
-// game-ranges.mjs brings the mods it has up to the game's numbers.
+// game-ranges.mjs brings the mods it has up to the game's numbers, and
+// game-additions.mjs adds the new mods, odds and bases it lacks, and the
+// modifiers that runes let on an item, which it never had.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { addCraftBases, addCrafts, addRunes, fixEssences } from './game-additions.mjs';
 import { updateRanges } from './game-ranges.mjs';
 
 const REPO = 'XtremeBOSSNL/crafted-exile';
@@ -131,6 +134,12 @@ const data = {
   pools,
   bases,
 };
+if (!local) {
+  await addCrafts(data);
+  await addCraftBases(data);
+  await addRunes(data);
+  await fixEssences(data);
+}
 await mkdir('src/core/crafting', { recursive: true });
 await writeFile(OUT, JSON.stringify(data));
 await writeFile('src/core/crafting/CRAFTED-EXILE-LICENSE.txt', license);
@@ -140,11 +149,11 @@ await writeFile('src/core/crafting/CRAFTED-EXILE-LICENSE.txt', license);
 // simulator's currencies have (test/crafting.test.ts checks none is missing).
 const ART_ROOT = 'Art/2DItems/Currency/';
 const ART_FOLDERS = new Set(['', 'Abyss', 'ConquerorsofWraeclast', 'Essence', 'Expedition2', 'Omens']);
-const CRAFTS = /^(Greater |Perfect )?(Orb of (Transmutation|Augmentation|Alchemy|Annulment)|(Regal|Exalted|Chaos|Divine|Fracturing|Vaal) Orb)$|Essence of | (Alloy|Jawbone|Rib|Collarbone|Cranium|Iron|Hide|Gold|Bloodstone)$|^(Omen|Bloodvial) of /;
+const CRAFTS = /^(Greater |Perfect )?(Orb of (Transmutation|Augmentation|Alchemy|Annulment)|(Regal|Exalted|Chaos|Divine|Fracturing|Vaal) Orb)$|Essence of |^Bloodbound Essence$| (Alloy|Jawbone|Rib|Collarbone|Cranium|Iron|Hide|Gold|Bloodstone)$|^(Omen|Bloodvial) of |^Artificer's Orb$|^(Vorana's Carnage|Uhtred's Sidereus|Katla's Gloom|Kolr's Hunt|Medved's Tending|Thrud's Might|Serle's Triumph|Astrid's Creativity)$/;
 const art = {};
 for (const item of Object.values(JSON.parse(localItems ? await readFile(localItems, 'utf8') : await get(ITEMS)))) {
   const file = item.visual_identity?.dds_file ?? '';
-  if (item.release_state !== 'released' || !['StackableCurrency', 'Omen'].includes(item.item_class)) continue;
+  if (item.release_state !== 'released' || !['StackableCurrency', 'Omen', 'SoulCore'].includes(item.item_class)) continue;
   if (!file.startsWith(ART_ROOT) || !CRAFTS.test(item.name)) continue;
   const path = file.slice(ART_ROOT.length).replace(/\.dds$/, '');
   if (ART_FOLDERS.has(path.includes('/') ? path.split('/')[0] : '')) art[item.name] = path;

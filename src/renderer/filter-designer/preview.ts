@@ -1,8 +1,14 @@
 import {
   DEFAULT_FONT_SIZE,
+  hexToRgba,
   NAMED_COLOR_HEX,
+  RARITY_COLORS,
+  rarityBorders,
+  readStyle,
   rgbaToCss,
+  type FilterBlock,
   type FilterStyle,
+  type ItemRarity,
   type Visibility,
 } from '../../core/filter';
 import { icon } from './icons';
@@ -78,6 +84,36 @@ export function itemLabel(style: FilterStyle, text: string, visibility: Visibili
   if (visibility === 'Minimal') el.classList.add('minimal-item');
   if (visibility === 'Off') el.classList.add('off-item');
   return el;
+}
+
+/**
+ * A rule's label with its rarity border, when it is ticked for one: the
+ * colour of the drop's `rarity`, or a stretch of each colour the rule can
+ * give. `style` stands in for the rule's own when other rules add to it.
+ */
+export function ruleLabel(
+  block: FilterBlock,
+  text: string,
+  visibility: Visibility | 'Off' = 'Show',
+  scale = 0.5,
+  { style = readStyle(block), rarity }: { style?: FilterStyle; rarity?: ItemRarity } = {},
+): HTMLElement {
+  const el = itemLabel(style, text, visibility, scale);
+  const all = rarityBorders(block);
+  const colors = (all.length && rarity ? [hexToRgba(RARITY_COLORS[rarity])] : all).map((c) => rgbaToCss(c, ''));
+  if (colors.length) el.style.borderColor = colors[0]!;
+  if (colors.length > 1) {
+    const stops = colors.map((c, i) => `${c} ${(i / colors.length) * 100}% ${((i + 1) / colors.length) * 100}%`);
+    el.style.borderImage = `linear-gradient(90deg, ${stops.join(', ')}) 1`;
+  }
+  return el;
+}
+
+/** The "Rarity border" checkbox. `change` also gets the box, which `place` finds again after a redraw. */
+export function rarityCheck(on: boolean, change: (on: boolean, box: HTMLInputElement) => void, place = 'border'): HTMLElement {
+  const input = h('input', { type: 'checkbox', class: 'rarity-border', 'data-place': place, checked: on });
+  input.addEventListener('change', () => change(input.checked, input));
+  return h('label', { class: 'rarity-check', title: 'Border in the colour of the item\'s rarity: white for normal, blue for magic, yellow for rare' }, input, 'Rarity border');
 }
 
 /** What playAlert last did, for tests. */

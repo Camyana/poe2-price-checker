@@ -10,9 +10,11 @@
 //                                             ModJewel.lua, Bases/*.lua)
 //
 // Re-run after a game patch (PoB usually updates within a day or two; until
-// then game-ranges.mjs brings the mods it has up to the game's numbers).
+// then game-ranges.mjs brings the mods it has up to the game's numbers, and
+// game-additions.mjs adds the bases it lacks).
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { gameBases } from './game-additions.mjs';
 import { updateRanges } from './game-ranges.mjs';
 
 const REPO = 'PathOfBuildingCommunity/PathOfBuilding-PoE2';
@@ -186,7 +188,15 @@ async function buildBases() {
 }
 
 const [mods, bases] = await Promise.all([buildMods(), buildBases()]);
-if (!localDir) await updateRanges(mods);
+if (!localDir) {
+  await updateRanges(mods);
+  // Bases Path of Building doesn't have yet.
+  for (const [name, { type, sub, tags }] of Object.entries(await gameBases())) {
+    if (bases[name]) continue;
+    bases[name] = { type, sub, tags };
+    console.log(`Added ${name} (${[type, sub].filter(Boolean).join(', ')}).`);
+  }
+}
 const out = {
   source: `https://github.com/${REPO} (${BRANCH}), MIT. Item data (c) Grinding Gear Games.`,
   generated: new Date().toISOString().slice(0, 10),

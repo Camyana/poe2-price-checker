@@ -10,6 +10,8 @@
  * How the codebase fits together, and how to build and test it: AGENTS.md.
  */
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, shell, Tray, type MenuItemConstructorOptions } from 'electron';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PoeNinjaMarket } from '../core/pricing/currency-market';
 import { ExchangeHistory } from '../core/pricing/exchange-history';
@@ -46,7 +48,7 @@ import { featureTiles } from '../core/dashboard';
 import { checkKeybind, KEYBINDS, keybindRows, type HotkeyId } from '../core/keybinds';
 import { BaseValuesWindow } from './base-values';
 import { CurrencyExchangeWindow } from './currency-exchange';
-import { PobEngine } from './pob-engine/engine';
+import { checkShippedPob, createPobEngine } from './pob-engine/setup';
 import { TradeMarketWindow } from './trade-market';
 import { OverlayWindow } from './overlay-window';
 import { PriceCheckService } from './price-check-service';
@@ -63,6 +65,7 @@ import { uniqueArtFile } from './unique-art-store';
 import { lastPricesFile } from './last-prices-file';
 import { Updater } from './updater';
 import { AppearanceWindow, OverlayAppearance } from './appearance';
+import { useGameFont } from './game-font';
 import { hotkeyMenuLines, withKey, type HotkeyProblems } from '../core/hotkey-menu';
 
 const isDev = process.argv.includes('--dev');
@@ -79,7 +82,18 @@ if (process.env.POE2PC_USER_DATA) app.setPath('userData', process.env.POE2PC_USE
 // The Map history's player loads videos from its own scheme, which must be known before ready.
 registerMapMediaScheme();
 
-if (!app.requestSingleInstanceLock()) {
+// --check-pob=<file>: tries out the copy of Path of Building this build ships, writes how it went and quits (scripts/check-pob.mjs).
+const checkPobTo = process.argv.find((a) => a.startsWith('--check-pob='))?.slice('--check-pob='.length);
+
+if (checkPobTo) {
+  // Its own settings folder: it can run beside the app, and leaves the player's alone.
+  app.setPath('userData', mkdtempSync(join(tmpdir(), 'poe2pc-check-pob-')));
+  void app.whenReady().then(async () => {
+    const result = await checkShippedPob().catch((err: unknown) => ({ ok: false, error: String(err) }));
+    writeFileSync(checkPobTo, JSON.stringify(result, null, 2));
+    app.exit(result.ok ? 0 : 1);
+  });
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   // The log goes to logs/app.log in the settings folder as well as the terminal.
@@ -138,6 +152,7 @@ async function start(): Promise<void> {
   store.load();
   // Before any window is made: it styles each overlay page as it loads.
   const overlayAppearance = new OverlayAppearance(() => store.get().appearance);
+  useGameFont(join(app.getPath('userData'), 'fonts'));
 
   const hotkeys = new HotkeyManager();
   // Escape is only grabbed while a popup (price overlay or tier panel) is open, so the game keeps it otherwise.
@@ -225,29 +240,11 @@ async function start(): Promise<void> {
   // history, saved searches and Path of Building compare. It shares the
   // overlay's league, trade client and rate limiter. e2e runs note the pages
   // it would open in the browser and read PoB builds from a test folder.
-  // Path of Building's own calculations for the Trade market's Compare: the
-  // PoB (PoE2) installed on this PC, run without its window in a utility
-  // process. e2e runs use it only when pointed at a PoB checkout and a stock
-  // LuaJIT (POE2PC_POB_DIR, POE2PC_POB_LUA).
-  const pobLua = process.env.POE2PC_POB_LUA;
-  const pob =
-    !e2e || pobLua
-      ? new PobEngine({
-          hostScript: join(__dirname, 'pob-host.js'),
-          // LuaJIT reads bridge.lua itself, and it can't read inside app.asar (electron-builder unpacks dist/pob).
-          appDir: join(__dirname, '../pob').replace('app.asar', 'app.asar.unpacked'),
-          userDir: join(app.getPath('userData'), 'pob-engine'),
-          ...(pobLua
-            ? {
-                lua: {
-                  lib: pobLua,
-                  ...(process.env.POE2PC_POB_CPATH ? { cpath: process.env.POE2PC_POB_CPATH } : {}),
-                  luaPath: '../runtime/lua/?.lua;../runtime/lua/?/init.lua',
-                },
-              }
-            : {}),
-        })
-      : undefined;
+  // Path of Building's own calculations for the Trade market's Compare and the
+  // Path of Building page, from the copy of PoB the app ships, run without its
+  // window in a utility process. e2e runs use it only when given a stock
+  // LuaJIT (POE2PC_POB_LUA) and a PoB to run (e2e/trade-market.spec.ts, e2e/pob-copies.spec.ts).
+  const pob = !e2e || process.env.POE2PC_POB_LUA ? createPobEngine() : undefined;
   const tradeMarket = new TradeMarketWindow({
     context: () => service.context(),
     checker: () => service.currentChecker(),

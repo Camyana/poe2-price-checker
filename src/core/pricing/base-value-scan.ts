@@ -103,8 +103,8 @@ export class TradeSiteBreak extends Error {
  * Prices the bases that are due, one at a time. It steps aside for price
  * checks like the sale tracker does, spreads its searches out, and ends at
  * the first refusal: the player's own checks need the trade site more. A
- * first run over all of NeverSink's bases (about 170, and 20 or so lower item
- * levels) takes around three hours.
+ * first run (about 210 bases, and 60 or so lower item levels) takes around five
+ * hours.
  */
 export class BaseValueScan {
   private readonly provider = new SearchProvider();

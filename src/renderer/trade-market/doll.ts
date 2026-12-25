@@ -6,6 +6,7 @@
  * item's art when the build came with it (poe.ninja does; a PoB file
  * doesn't), else an outline of what goes there.
  */
+import type { ItemSocket } from '../../core/pob/item-sockets';
 import type { BuildSlotView, BuildView, ItemCard } from '../../shared/trade-market-ipc';
 
 export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -40,7 +41,7 @@ const GLYPHS: Record<Glyph, string[]> = {
 
 const SHIELDS = new Set(['Shields', 'Tower Shields', 'Bucklers', 'Crest Shields', 'Targes']);
 
-function glyphFor(slot: string, itemClass?: string): Glyph {
+export function glyphFor(slot: string, itemClass?: string): Glyph {
   if (itemClass === 'Quivers') return 'quiver';
   if (itemClass === 'Bows' || itemClass === 'Crossbows') return 'bow';
   if (itemClass && SHIELDS.has(itemClass)) return 'shield';
@@ -72,6 +73,45 @@ export function glyph(kind: Glyph): SVGSVGElement {
   return svg;
 }
 
+// ---------------------------------------------------------------- rune sockets
+
+/** One socket with the rune in it, or empty. */
+function socketPicture(s: ItemSocket): HTMLElement {
+  const box = el('span', `rune-socket${s.rune === undefined ? ' empty' : ''}`);
+  if (s.icon) {
+    const img = el('img');
+    img.src = s.icon;
+    img.alt = '';
+    img.draggable = false;
+    img.addEventListener('error', () => img.replaceWith(el('span', 'rune-any')));
+    box.append(img);
+  } else if (s.rune !== undefined) box.append(el('span', 'rune-any'));
+  return box;
+}
+
+/** An item's sockets laid over its picture in a column, as in game; two columns when they don't fit under each other. */
+export function socketsOver(sockets: readonly ItemSocket[] | undefined, rows: number): HTMLElement[] {
+  if (!sockets?.length) return [];
+  const box = el('span', `rune-sockets${sockets.length > rows ? ' wide' : ''}`);
+  box.append(...sockets.map(socketPicture));
+  return [box];
+}
+
+/** What's in the sockets, by name: the same runes together. */
+function socketLines(sockets: readonly ItemSocket[]): HTMLElement {
+  const box = el('div', 'ic-runes');
+  const groups = new Map<string | undefined, ItemSocket[]>();
+  for (const s of sockets) groups.set(s.rune, [...(groups.get(s.rune) ?? []), s]);
+  // The empty ones last.
+  for (const [rune, same] of [...groups].sort((a, b) => Number(a[0] === undefined) - Number(b[0] === undefined))) {
+    const line = el('div', `ic-rune${rune ? '' : ' plain'}`);
+    const n = same.length;
+    line.append(...same.map(socketPicture), el('span', undefined, rune || `${rune === undefined ? `${n > 1 ? n : ''} empty ` : `${n} `}socket${n > 1 ? 's' : ''}`.trim()));
+    box.append(line);
+  }
+  return box;
+}
+
 // ---------------------------------------------------------------- item tooltips
 
 export function rarityClass(rarity: string): string {
@@ -90,6 +130,7 @@ export function itemCard(card: ItemCard, opts: { art?: boolean } = {}): HTMLElem
       img.loading = 'lazy';
       art.append(img);
     } else art.append(glyph(classGlyph(card.itemClass)));
+    art.append(...socketsOver(card.sockets, 3));
     box.append(art);
   }
   const head = el('div', 'ic-head');
@@ -104,8 +145,12 @@ export function itemCard(card: ItemCard, opts: { art?: boolean } = {}): HTMLElem
     for (const line of lines) s.append(el('div', 'ic-line', line));
     body.append(s);
   };
-  section('ic-props', [...(card.itemClass ? [card.itemClass.replace(/s$/, '')] : []), ...card.properties]);
+  section('ic-props', [...(card.itemClass ? [oneOf(card.itemClass)] : []), ...card.properties]);
   section('ic-req', [...(card.requirements ? [`Requires ${card.requirements}`] : []), ...(card.itemLevel !== undefined ? [`Item Level: ${card.itemLevel}`] : [])]);
+  if (card.sockets?.length) {
+    if (body.childElementCount) body.append(el('div', 'ic-sep'));
+    body.append(socketLines(card.sockets));
+  }
   const implicitSide = new Set(['implicit', 'rune', 'enchant', 'skill']);
   const implicit = card.mods.filter((m) => implicitSide.has(m.source));
   const explicit = card.mods.filter((m) => !implicitSide.has(m.source));
@@ -124,6 +169,13 @@ export function itemCard(card: ItemCard, opts: { art?: boolean } = {}): HTMLElem
   }
   box.append(body);
   return box;
+}
+
+/** The game's name for a kind of item, for one of them: "Body Armours" -> "Body Armour". */
+function oneOf(itemClass: string): string {
+  if (itemClass === 'Boots' || itemClass === 'Gloves') return itemClass;
+  if (itemClass === 'Foci') return 'Focus';
+  return itemClass.replace(/([Ss])taves$/, '$1taff').replace(/s$/, '');
 }
 
 /** A glyph by item class alone (an item not in a slot yet). */
@@ -239,6 +291,8 @@ export function doll(opts: DollOptions): HTMLElement {
       art.append(img);
     } else art.append(glyph(glyphFor(slot, filled?.item.itemClass)));
     box.append(art);
+    // Compare's small squares only pick the slot.
+    if (!opts.compact) box.append(...socketsOver(filled?.item.sockets, place ? place[3] + 1 : 3));
     if (filled && !filled.item.icon && !opts.compact) box.append(el('span', 'slot-name', filled.item.name ?? filled.item.base));
     if (isTarget && opts.incoming) {
       const ghost = el('span', 'slot-incoming');

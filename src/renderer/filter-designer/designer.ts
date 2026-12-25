@@ -44,7 +44,10 @@ import {
   readStyle,
   rgbaToHex,
   searchCatalog,
+  hasRarityBorder,
   serializeFilter,
+  setRarityBorder,
+  takesRarityBorder,
   setVisibility,
   shadows,
   isCurrencyLike,
@@ -85,6 +88,7 @@ import {
   withoutGenerated,
   withTts,
   withItemSounds,
+  withRarityBorders,
   itemSounds,
   groupSounds,
   type SoundGroup,
@@ -136,12 +140,13 @@ import * as preview from './preview';
 import { buildNavButton, renderBuildView, RELOAD_COMMAND } from './build-view';
 // Currency tab
 import { divinesText, exaltedPerDivine, formatExalted, marketCount, renderCurrencyView, type CurrencyHost } from './currency-view';
-import { chaseCard } from './chase-view';
+import { chaseCard, type ChaseHost } from './chase-view';
+import { gearTierCard } from './gear-tier-view';
 // Simple mode: setup wizard and plain pages for new players
 import { icon as uiIcon } from './icons';
 import { closeWizardIfOpen, openWizard, renderSimple, setupPending, showPage, simplePage, type SimpleHost } from './simple-view';
 import { defaultLabel, itemSoundField, ruleSoundRow, tierSoundChanged, useDefaultSounds, type SoundHost } from './sound-view';
-import { beam, clearClips, h, hasGameSounds, itemLabel, loadGameSounds, minimapIcon, playAlert, playClip, styleBadges } from './preview';
+import { beam, clearClips, h, hasGameSounds, itemLabel, loadGameSounds, minimapIcon, playAlert, playClip, rarityCheck, ruleLabel, styleBadges } from './preview';
 
 declare global {
   interface Window {
@@ -977,7 +982,8 @@ const ownSounds = (doc: FilterDocument): Set<string> => new Set(itemSounds(doc).
  * where it has them.
  */
 function output(): { text: string; rules: number; items: number } {
-  const text = currentText();
+  // Borders first, so the [SAY] and [SOUND] copies are made of the [BORDER] rules too.
+  const text = withRarityBorders(currentText());
   const on = ttsOn();
   const key = `${on}#${on ? ttsKey() : ''}#${state.file?.name}`;
   if (!outputCache || outputCache.version !== state.version || outputCache.key !== key) {
@@ -1549,7 +1555,6 @@ function renderSearch(): void {
   }
   for (const item of results) {
     const block = state.doc ? itemShownBy(state.doc, item.name) : undefined;
-    const style = block ? readStyle(block) : {};
     box.append(
       h(
         'button',
@@ -1560,7 +1565,7 @@ function renderSearch(): void {
         icon(item.name),
         h('span', { class: 'result-text' }, h('span', { class: 'result-name' }, item.name), h('span', { class: 'result-cat' }, item.category)),
         block
-          ? h('span', { class: 'result-tier' }, itemLabel(style, tierShort(block), effectiveVisibility(block), 0.32))
+          ? h('span', { class: 'result-tier' }, ruleLabel(block, tierShort(block), effectiveVisibility(block), 0.32))
           : h('span', { class: 'result-tier none', title: 'No rule names this item' }, '—'),
       ),
     );
@@ -1625,12 +1630,15 @@ function renderTiers(): void {
     return;
   }
   if (state.view === 'chase') {
+    const host: ChaseHost = { doc: () => state.doc, edit: (change) => edit(change), status };
+    const tiers = gearTierCard(host);
     main.append(
       h(
         'div',
         { class: 'bx bx-chase' },
         h('div', { class: 'tiers-head' }, h('span', { class: 'head-icon' }, uiIcon('target', 22)), h('h1', {}, 'Chase bases')),
-        h('section', { class: 'bx-card' }, chaseCard({ doc: () => state.doc, edit: (change) => edit(change), status })),
+        h('section', { class: 'bx-card' }, chaseCard(host)),
+        tiers && h('section', { class: 'bx-card' }, tiers),
       ),
     );
     return;
@@ -2319,7 +2327,7 @@ function itemRuleRow(name: string, rule: ItemRule): HTMLElement {
         renderAll();
       },
     },
-    h('div', { class: 'item-rule-look' }, itemLabel(readStyle(b), name, vis, 0.3)),
+    h('div', { class: 'item-rule-look' }, ruleLabel(b, name, vis, 0.3)),
     h(
       'div',
       { class: 'item-rule-text' },
@@ -2496,7 +2504,7 @@ function tierCard(block: FilterBlock): HTMLElement {
       'div',
       { class: 'tier-head' },
       h('span', { class: 'tier-name', title: tierTag(block) || undefined }, tierLabel(block)),
-      itemLabel(style, sample, vis, 0.42),
+      ruleLabel(block, sample, vis, 0.42),
       styleBadges(style),
       h('span', { class: `vis vis-${vis.toLowerCase()}` }, vis === 'Off' ? 'Off' : vis),
     ),
@@ -2873,7 +2881,7 @@ function itemSection(name: string): HTMLElement {
   } else if (placement.block) {
     section.append(
       h('div', { class: 'field-label' }, 'Shown by'),
-      h('div', { class: 'placement' }, itemLabel(readStyle(placement.block), name, effectiveVisibility(placement.block), 0.5), h('span', { title: tierShort(placement.block) }, tierLabel(placement.block))),
+      h('div', { class: 'placement' }, ruleLabel(placement.block, name, effectiveVisibility(placement.block), 0.5), h('span', { title: tierShort(placement.block) }, tierLabel(placement.block))),
     );
     if (placement.conditions.length) {
       section.append(h('div', { class: 'cond-chips', title: 'This rule only catches the item when all of these hold' }, ...placement.conditions.map((c) => h('span', { class: 'cond-chip' }, c))));
@@ -3132,6 +3140,9 @@ function styleSection(block: FilterBlock): HTMLElement {
   // Colours
   section.append(colorField('Text', 'textColor', style.textColor, apply));
   section.append(colorField('Border', 'borderColor', style.borderColor, apply));
+  if (takesRarityBorder(block)) {
+    section.append(rarityCheck(hasRarityBorder(block), (on) => edit((doc) => setRarityBorder(blocks(doc).find((b) => b.id === id)!, on))));
+  }
   section.append(colorField('Background', 'backgroundColor', style.backgroundColor, apply));
 
   // Beam
@@ -3266,7 +3277,7 @@ function refreshInspectorPreview(): void {
   const sample = state.item && listedItems(block).includes(state.item) ? state.item : (listedItems(block)[0] ?? classSample(block));
   const m = style.minimapIcon;
   box.replaceChildren(
-    h('div', { class: 'ground' }, beam(style, true), itemLabel(style, sample, effectiveVisibility(block), 0.62)),
+    h('div', { class: 'ground' }, beam(style, true), ruleLabel(block, sample, effectiveVisibility(block), 0.62)),
     h('div', { class: 'preview-meta' }, m && m !== 'none' ? minimapIcon(m.color, m.shape, m.size) : h('span', { class: 'muted' }, 'No minimap icon')),
   );
 }

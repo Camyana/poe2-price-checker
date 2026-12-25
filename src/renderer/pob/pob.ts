@@ -2,14 +2,16 @@
  * The Path of Building page (work in progress): the build the Trade market
  * compares with, laid out like Path of Building but drawn as pictures. A
  * side panel with the character and PoB's numbers, then tabs: Items (the
- * equipment screen; a slot opens its item and "find one like it"), Skills
- * (each skill as the game's skill panel draws it, and which ones Compare
- * shows DPS for), Passive tree (the build's passives lit on PoB's tree, see
+ * equipment screen; a slot opens its item and "find one like it"), Create
+ * item (make any gear or change one worn, see item-maker.ts), Skills
+ * (each skill as the game's skill panel draws it, its gems swapped, added
+ * and set, see gems.ts), Passive tree (the build's passives lit on PoB's tree, see
  * tree-view.ts), Compare an item (a step-by-step guide, then paste) and
  * Import build. Everything comes from src/main/trade-market.ts over
  * `window.tradeMarket`, the same as the Trade market page.
  */
 import { classArt, classArtCss } from '../../core/class-art';
+import { isEditSlot } from '../../core/pob/build-edits';
 import { centreAscendancy, passiveChanges, passiveCounts, pickedOption, type PobPassives, type TreeLayout, type TreeNode } from '../../core/pob/tree';
 import { groupHits, markWords, searchWords, type PassiveHit, type PassiveHitGroup } from '../../core/pob/tree-search';
 import {
@@ -22,7 +24,6 @@ import {
   type ItemCard,
   type PinInput,
   type PobTab,
-  type SkillOption,
   type StashResult,
   type Strictness,
   type TradeMarketBridge,
@@ -33,10 +34,14 @@ import {
 } from '../../shared/trade-market-ipc';
 import { buildWizard } from '../trade-market/build-wizard';
 import { CompareHost } from '../trade-market/compare-host';
-import { activeGem, gemIcon, panelHead, sheetPanel } from '../trade-market/compare-view';
-import { classGlyph, doll, el, glyph, hideTooltip, itemCard, showTooltip } from '../trade-market/doll';
+import { activeGem, gemIcon, sheetPanel } from '../trade-market/compare-view';
+import { classGlyph, doll, el, glyph, hideTooltip, itemCard, showTooltip, slotName } from '../trade-market/doll';
+import { missingText, workingText } from '../trade-market/pob-status';
 import { $, button, POB_DOWNLOAD, toast } from '../trade-market/ui';
+import { buildChanges, changeCounts, countWords, editDone } from './changes';
+import { GemsTab } from './gems';
 import { jewelPicture } from './jewel-art';
+import { ItemMakerPage } from './item-maker';
 import { jewelMakerOpen, openJewelMaker } from './jewel-maker';
 import { TreeView, type SetFilter, type TreeIcons } from './tree-view';
 
@@ -74,6 +79,20 @@ const cmp = new CompareHost({
     toast('Load your build first: the item is compared with it as soon as it loads.');
   },
   pin: (input) => pin(input),
+});
+
+const gemsTab = new GemsTab({ api, state: () => state, apply: (s) => apply(s), pickSkills: (ids) => pickSkills(ids), pickMax: PICK_MAX });
+/** The Create item tab, which keeps itself up to date. */
+const itemMaker = new ItemMakerPage({
+  api,
+  state: () => state,
+  apply: (s) => apply(s),
+  pickSkills: (ids) => pickSkills(ids),
+  importBuild: () => setTab('import'),
+  makeJewel: () => {
+    setTab('tree');
+    makeJewel();
+  },
 });
 
 async function pin(input: PinInput): Promise<void> {
@@ -115,8 +134,8 @@ function setTab(next: PobTab): void {
 }
 
 function renderTabs(): void {
-  // The passive tree takes the whole width: the numbers that matter there are beside it.
-  document.body.classList.toggle('tab-tree', tab === 'tree');
+  // The passive tree and the item creator take the whole width: the numbers that matter there are beside them.
+  document.body.classList.toggle('tab-wide', tab === 'tree' || tab === 'make');
   for (const b of document.querySelectorAll<HTMLButtonElement>('.pob-tab')) {
     const on = b.dataset.tab === tab;
     b.classList.toggle('on', on);
@@ -127,9 +146,9 @@ function renderTabs(): void {
   chip.className = `engine-chip ${engine?.state ?? 'missing'}`;
   chip.replaceChildren();
   if (!engine || engine.state === 'missing') {
-    chip.append(button('Get Path of Building ↗', 'link', () => api.openExternal(POB_DOWNLOAD), "Path of Building (PoE2) isn't on this PC: its numbers need it"));
+    chip.append(button('No Path of Building: try again', 'link', () => void api.retryPob().then(apply), engine?.message));
   } else {
-    const label = { idle: 'found', starting: 'reading the build', ready: 'ready', failed: "didn't work" }[engine.state];
+    const label = { idle: '', downloading: `downloading ${engine.progress ?? 0}%`, starting: 'reading the build', ready: 'ready', failed: "didn't work" }[engine.state];
     chip.append(el('span', 'engine-dot'), `PoB ${engine.version ?? ''} ${label}`.replace(/\s+/g, ' '));
     if (engine.message) chip.title = engine.message;
   }
@@ -164,6 +183,8 @@ function portrait(v: BuildView): HTMLElement {
 
 /** Class art sheets loaded already (the side panel redraws often). */
 const loadedArt = new Set<string>();
+/** Refresh was clicked with changes in the build: the next click drops them. */
+let refreshAsked = false;
 
 function renderSide(): void {
   const side = $('pob-side');
@@ -189,9 +210,42 @@ function renderSide(): void {
   card.append(who);
   side.append(card);
   const tools = el('div', 'side-tools');
-  if (v.source) tools.append(button('Refresh', 'btn ghost small', () => loadBuild(v.source!), 'Load it again from where it came from (a poe.ninja character changes as it is played)'));
+  const changed = changeCounts(b);
+  if (v.source) {
+    // Loading it again drops the gems and items changed here: said first, done on the second click.
+    const sure = changed.all && refreshAsked;
+    const refresh = button(
+      sure ? 'Drop my changes and refresh' : 'Refresh',
+      'btn ghost small',
+      () => {
+        if (changed.all && !refreshAsked) {
+          refreshAsked = true;
+          renderSide();
+          return;
+        }
+        refreshAsked = false;
+        loadBuild(v.source!);
+      },
+      changed.all ? 'Loads the build again as it is there, without what you changed here' : 'Load it again from where it came from (a poe.ninja character changes as it is played)',
+    );
+    tools.append(refresh);
+  }
   tools.append(button('Change build', 'btn ghost small', () => setTab('import')));
   side.append(tools);
+  if (changed.all) {
+    const words = [changed.gems ? countWords(changed.gems, 'gem change') : '', changed.items ? countWords(changed.items, 'item') + ' changed' : ''].filter(Boolean).join(', ');
+    const note = button('', 'side-changed', () => {
+      if (!changed.gems) {
+        openSlot = undefined;
+        setTab('items');
+        return;
+      }
+      setTab('skills');
+      gemsTab.showChanges();
+    });
+    note.append(el('b', undefined, words), el('span', undefined, 'See what your changes do'));
+    side.append(note);
+  }
 
   // The main skill, as the game's skill panel draws its gem.
   const main = b.skills?.find((s) => s.main);
@@ -217,7 +271,7 @@ function renderSide(): void {
     }
     side.append(group);
   }
-  side.append(el('p', 'side-foot', "Totals as Path of Building saved them with the build."));
+  side.append(el('p', 'side-foot', changed.all ? 'Totals as Path of Building works them out with your changes.' : 'Totals from Path of Building.'));
 }
 
 // ---------------------------------------------------------------- main area
@@ -225,14 +279,21 @@ function renderSide(): void {
 /** What the main area shows: redrawn only when this changes. */
 function mainSignature(): string {
   const b = state?.build;
+  // The Skills tab redraws what changed by itself.
+  if (tab === 'skills' && b?.view && b.gems && b.skills) return 'skills';
+  if (tab === 'make') return tab;
   return JSON.stringify([
     tab,
     openSlot,
     b?.view?.label,
     b?.view?.slots.length,
+    b?.edits?.rev,
+    // What the changed items do shows beside them.
+    tab === 'items' && changesShown() ? [b?.edits?.working, b?.edits?.sheet, b?.edits?.undo.items] : undefined,
     b?.loading,
     b?.error,
     b?.engine.state,
+    tab === 'skills' ? b?.engine.progress : undefined,
     b?.skills?.map((s) => s.id),
     b?.picked,
     state?.pins.map((p) => p.id),
@@ -249,9 +310,14 @@ function renderMain(force = false): void {
   const main = $('pob-main');
   main.replaceChildren();
   hideTooltip();
+  gemsTab.hideTip();
+  itemMaker.hidden();
   const page = el('div', `pob-pane pane-${tab}`);
   if (tab === 'items') page.append(...itemsTab());
-  else if (tab === 'skills') page.append(...skillsTab());
+  else if (tab === 'make') {
+    page.append(itemMaker.root);
+    itemMaker.shown();
+  } else if (tab === 'skills') page.append(...skillsTab());
   else if (tab === 'tree') page.append(...treeTab());
   else if (tab === 'compare') page.append(...compareTab());
   else page.append(...importTab());
@@ -276,6 +342,9 @@ function needBuild(what: string): HTMLElement {
 
 // Items: the equipment screen, and the item in the slot opened.
 
+/** Whether the Items tab shows what the changed items do. */
+const changesShown = (): boolean => !openSlot && !!state?.build.edits && changeCounts(state.build).items > 0;
+
 function itemsTab(): HTMLElement[] {
   const v = state?.build.view;
   if (!v) return [paneHead('Items', 'Your gear on an equipment screen.'), needBuild('Its gear shows here as in game: point at an item to read it, click one to find something like it on the trade site.')];
@@ -297,6 +366,7 @@ function itemsTab(): HTMLElement[] {
   if (shown) {
     right.append(el('div', 'detail-kicker', shown.label));
     right.append(itemCard(shown.item, { art: true }));
+    right.append(changeActions(shown.slot, true));
     const find = el('div', 'find-box');
     find.append(el('div', 'find-title', `Find a ${shown.label.toLowerCase()} like this on the trade site`));
     const choices: [Strictness, string, string][] = [
@@ -310,15 +380,43 @@ function itemsTab(): HTMLElement[] {
       find.append(b);
     }
     right.append(find);
+  } else if (openSlot && isEditSlot(openSlot)) {
+    const hint = el('div', 'detail-hint');
+    hint.append(el('b', undefined, `${slotName(openSlot)} is empty`), changeActions(openSlot, false));
+    right.append(hint);
+  } else if (changesShown()) {
+    right.append(el('div', 'detail-kicker', 'What your changes do'));
+    right.append(...buildChanges(state!.build, 'items', { api, apply, pickSkills }));
   } else {
     const hint = el('div', 'detail-hint');
     hint.append(glyph('ring'), el('b', undefined, 'Pick a slot'));
-    hint.append(el('p', undefined, 'Point at an item to read it. Click one to see it here and search the trade site for something like it.'));
+    hint.append(el('p', undefined, 'Point at an item to read it. Click one to see it here, change it, or search the trade site for something like it.'));
     hint.append(button('Compare a new item instead', 'btn ghost small', () => setTab('compare')));
     right.append(hint);
   }
   grid.append(right);
   return [paneHead('Items', `${v.slots.length} items equipped · weapon set ${v.weaponSet} in use`), grid];
+}
+
+/** Changing what's in a slot: edit it, make something new for it, put the build's own item back. */
+function changeActions(slot: string, filled: boolean): HTMLElement {
+  const row = el('div', 'item-actions');
+  if (!isEditSlot(slot)) {
+    // A jewel: its own maker, and the sockets on the tree.
+    if (filled) row.append(button('Make a jewel', 'btn', () => {
+      setTab('tree');
+      makeJewel();
+    }));
+    return row;
+  }
+  const open = (work: Promise<void>) => {
+    setTab('make');
+    void work;
+  };
+  if (filled) row.append(button('Edit this item', 'btn gold', () => open(itemMaker.edit({ source: 'slot', slot })), 'Change its stats, runes, quality and more'));
+  row.append(button(filled ? 'Make a new one' : 'Make one for this slot', filled ? 'btn' : 'btn gold', () => open(itemMaker.makeFor(slot))));
+  if (state?.build.edits?.items[slot] !== undefined) row.append(button('Put your build\u2019s own back', 'btn ghost', () => void itemMaker.takeOff(slot)));
+  return row;
 }
 
 function findLike(slot: string, level: Strictness): void {
@@ -332,62 +430,48 @@ function findLike(slot: string, level: Strictness): void {
   });
 }
 
-// Skills: each skill as the game's skill panel draws it.
+/** Under "the app has no copy of Path of Building": have it try again, or get PoB itself. */
+function missingActions(after?: () => void): HTMLElement {
+  const row = el('div', 'pob-notice-actions');
+  const again = () =>
+    void api.retryPob().then((s) => {
+      apply(s);
+      after?.();
+    });
+  row.append(button('Try again', 'btn gold small', again), button('Get Path of Building ↗', 'btn ghost small', () => api.openExternal(POB_DOWNLOAD)));
+  return row;
+}
+
+// Skills: each skill as the game's skill panel draws it, its gems changed in place (gems.ts).
 
 function skillsTab(): HTMLElement[] {
   const b = state?.build;
-  const head = paneHead('Skills', 'Each skill with its supports. Tick the ones Compare should show the DPS change for.');
+  const head = paneHead('Skills', 'Click any gem to swap it or change it. Path of Building works out what that does to your build.');
   if (!b?.view) return [head, needBuild('Its skills show here with their gems, read by Path of Building.')];
-  if (!b.skills) {
+  if (!b.skills || !b.gems) {
     const box = el('div', `pob-notice ${b.engine.state === 'missing' ? 'missing' : b.engine.state === 'failed' ? 'failed' : 'working'}`);
     if (b.engine.state === 'missing') {
       box.append(el('b', undefined, 'Needs Path of Building'));
-      box.append(el('p', undefined, 'Your skills and their DPS come from Path of Building (PoE2) on this PC. Install it and they show here.'));
-      box.append(button('Get Path of Building ↗', 'btn gold small', () => api.openExternal(POB_DOWNLOAD)));
+      box.append(el('p', undefined, missingText(b.engine, 'Your skills and their DPS come from')));
+      box.append(missingActions());
     } else if (b.engine.state === 'failed') {
       box.append(el('b', undefined, "Path of Building didn't work"));
       box.append(el('p', undefined, b.engine.message ?? ''));
       box.append(button('Try again', 'btn ghost small', () => void api.retryPob().then(apply)));
-    } else box.append(el('span', 'spinner'), 'Path of Building is reading your build...');
+    } else box.append(el('span', 'spinner'), workingText(b.engine, 'Path of Building is reading your build...'));
     return [head, box];
   }
-  const picked = new Set(b.picked);
-  const grid = el('div', 'skills-grid');
-  for (const o of b.skills) grid.append(skillCard(o, picked));
-  const count = el('div', 'skills-count', `${picked.size} of ${PICK_MAX} shown in Compare`);
-  return [head, count, grid];
+  gemsTab.refresh();
+  return [head, gemsTab.root];
 }
 
-function skillCard(o: SkillOption, picked: Set<string>): HTMLElement {
-  const on = picked.has(o.id);
-  const card = el('article', `skill-tile${on ? ' on' : ''}${o.main ? ' main' : ''}`);
-  card.dataset.id = o.id;
-  card.append(panelHead(o, o.name));
-  const foot = el('div', 'skill-tile-foot');
-  const tags = el('div', 'skill-tags');
-  if (o.main) tags.append(el('span', 'skill-tag main', '★ Main skill'));
-  for (const p of o.parts ?? []) tags.append(el('span', `skill-tag${p.selected ? ' sel' : ''}`, p.name));
-  if (o.weaponSets?.length) tags.append(el('span', 'skill-tag', `Weapon set ${o.weaponSets.join(' or ')}`));
-  foot.append(tags);
-  const toggle = button(on ? '✓ In Compare' : 'Show in Compare', `btn small ${on ? 'pinned-on' : 'ghost'} skill-toggle`, () => {
-    const ids = state!.build.picked.filter((id) => id !== o.id);
-    if (!on) {
-      if (ids.length >= PICK_MAX) {
-        toast(`Compare shows ${PICK_MAX} skills at most: take one off first.`);
-        return;
-      }
-      ids.push(o.id);
-    }
-    state!.build.picked = ids;
-    renderMain(true);
-    void api.pickSkills(ids).then((r) => {
-      if (r?.ok && cmp.view) cmp.show(r, undefined, true);
-    });
+/** Compare, the tree and what the changes do show DPS for these skills. */
+function pickSkills(ids: string[]): void {
+  state!.build.picked = ids;
+  if (tab === 'skills') gemsTab.refresh();
+  void api.pickSkills(ids).then((r) => {
+    if (r?.ok && cmp.view) cmp.show(r, undefined, true);
   });
-  toggle.setAttribute('aria-pressed', String(on));
-  foot.append(toggle);
-  card.append(foot);
-  return card;
 }
 
 // Passive tree: Path of Building's tree with the build's passives lit. Click
@@ -858,8 +942,8 @@ function changesPane(s: TreeShown): HTMLElement[] {
   if (treeEditNote === 'missing') {
     const box = el('div', 'pob-notice missing');
     box.append(el('b', undefined, 'Needs Path of Building'));
-    box.append(el('p', undefined, 'Changing passives and seeing what that does comes from Path of Building (PoE2) on this PC. Install it and the tree can be changed here.'));
-    box.append(button('Get Path of Building ↗', 'btn gold small', () => api.openExternal(POB_DOWNLOAD)));
+    box.append(el('p', undefined, missingText(state?.build.engine, 'Changing passives and seeing what that does comes from')));
+    box.append(missingActions(() => openTreeEdit(s)));
     return [box];
   }
   if (treeEditNote) {
@@ -870,7 +954,7 @@ function changesPane(s: TreeShown): HTMLElement[] {
   }
   if (!treeEdit) {
     const box = el('div', 'pob-notice working');
-    box.append(el('span', 'spinner'), ' Path of Building is reading your tree...');
+    box.append(el('span', 'spinner'), ` ${workingText(state?.build.engine, 'Path of Building is reading your tree...')}`);
     return [box];
   }
   if (!treeEdit.edited) return [howToEdit()];
@@ -938,12 +1022,7 @@ function changesPane(s: TreeShown): HTMLElement[] {
     sheetPanel(treeEdit.sheet, { engine: b.engine, ...(b.skills ? { skills: b.skills } : {}), picked: b.picked }, {
       onSlot: () => undefined,
       onClose: () => undefined,
-      onPickSkills: (ids) => {
-        state!.build.picked = ids;
-        void api.pickSkills(ids).then((r) => {
-          if (r?.ok && cmp.view) cmp.show(r, undefined, true);
-        });
-      },
+      onPickSkills: pickSkills,
       onRetryPob: () => void api.retryPob().then(apply),
       onGetPob: () => api.openExternal(POB_DOWNLOAD),
     }),
@@ -1674,8 +1753,10 @@ function apply(next: TradeMarketState): void {
   renderTabs();
   renderSide();
   renderMain();
+  if (tab === 'make') itemMaker.stateChanged();
   // The jewel stash and the skills picked show beside the tree.
   if (tab === 'tree' && treeShown) refreshTree();
+  if (tab === 'skills') gemsTab.refresh();
   cmp.stateChanged();
 }
 
@@ -1697,6 +1778,11 @@ function wire(): void {
       stashText(text);
       return;
     }
+    // On the Create item tab it opens to be changed.
+    if (tab === 'make') {
+      void itemMaker.edit({ source: 'text', text });
+      return;
+    }
     pasteText = text;
     comparePasted(text);
   });
@@ -1711,7 +1797,19 @@ function wire(): void {
     else if (tab === 'tree' && e.ctrlKey && e.key.toLowerCase() === 'z' && treeEdit?.undo && !(e.target as HTMLElement | null)?.closest('input, textarea')) {
       e.preventDefault();
       sendTreeEdit({ op: 'undo' });
+    } else if (tab === 'make' && e.ctrlKey && e.key.toLowerCase() === 'z' && !jewelMakerOpen() && !(e.target as HTMLElement | null)?.closest('input:not([type="range"]):not([type="number"]), textarea')) {
+      if (itemMaker.undoLast()) e.preventDefault();
     }
+    // On the Items tab, the last item put on or taken off.
+    else if (tab === 'items' && e.ctrlKey && e.key.toLowerCase() === 'z' && state?.build.edits?.undo.items) {
+      e.preventDefault();
+      void api.undoBuildEdit('items').then((r) => editDone(r, apply));
+    }
+    // The same on the Skills tab, for its gems; Escape closes the gem open.
+    else if (tab === 'skills' && e.ctrlKey && e.key.toLowerCase() === 'z' && !(e.target as HTMLElement | null)?.closest('input:not([type=range]):not([type=checkbox]), textarea')) {
+      e.preventDefault();
+      gemsTab.undo();
+    } else if (tab === 'skills' && e.key === 'Escape') gemsTab.close();
   });
   api.onUpdate(apply);
   api.onTreeUpdate(setTreeEdit);

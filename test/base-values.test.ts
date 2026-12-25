@@ -8,6 +8,7 @@ import { baseQuery, BaseValueScan, quoteFrom, TradeSiteBreak } from '../src/core
 import {
   ASKED_FRESH_MS,
   CHEAP_MS,
+  DAY_MS,
   dueSearches,
   FRESH_MS,
   quoteKey,
@@ -118,6 +119,11 @@ describe('what to price', () => {
     };
     expect(names(dueSearches([spear, robe], quotes, FRESH_MS - 1))).toEqual([]);
     expect(names(dueSearches([spear, robe], quotes, FRESH_MS))).toEqual(['Vile Robe 82', 'Vile Robe 0']);
+    const dagger: BaseCheck = { base: 'Ritual Dagger', itemClass: 'Daggers', kind: 'sockets', min: 2, levels: [82] };
+    const middling: BaseQuotes = { [quoteKey(dagger, 82)]: { at: 0, listed: 9, value: 1 } };
+    expect(names(dueSearches([dagger], middling, DAY_MS - 1))).toEqual([]);
+    expect(names(dueSearches([dagger], middling, DAY_MS))).toEqual(['Ritual Dagger 82']);
+    expect(names(dueSearches([dagger], middling, ASKED_FRESH_MS, true))).toEqual(['Ritual Dagger 82']);
     expect(names(dueSearches([spear, robe], quotes, CHEAP_MS))).toEqual(['Vile Robe 82', 'Vile Robe 0', 'Akoyan Spear 82']);
     expect(names(dueSearches([spear, robe], quotes, ASKED_FRESH_MS, true))).toEqual(['Vile Robe 82', 'Vile Robe 0']);
   });

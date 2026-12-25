@@ -569,11 +569,22 @@ function movePanel(x: number, y: number): void {
   panel.style.left = `${left / zoom}px`;
   panel.style.top = `${top / zoom}px`;
   panel.style.maxHeight = `${(innerHeight - top - 8) / zoom}px`;
+  tellPlace();
 }
+
+let held = false;
+/** Main lets clicks through to the game everywhere but on the panel. */
+function tellPlace(): void {
+  const { x, y, width, height } = panel.getBoundingClientRect();
+  api.panel({ x, y, width, height }, held);
+}
+new ResizeObserver(tellPlace).observe(panel);
 
 titlebar.addEventListener('pointerdown', (e) => {
   if ((e.target as Element).closest('button')) return;
   titlebar.setPointerCapture(e.pointerId);
+  held = true;
+  tellPlace();
   const box = panel.getBoundingClientRect();
   const off = { x: e.clientX - box.left, y: e.clientY - box.top };
   const move = (m: PointerEvent) => movePanel(m.clientX - off.x, m.clientY - off.y);
@@ -582,6 +593,8 @@ titlebar.addEventListener('pointerdown', (e) => {
     'lostpointercapture',
     () => {
       titlebar.removeEventListener('pointermove', move);
+      held = false;
+      tellPlace();
       const now = panel.getBoundingClientRect();
       localStorage.setItem(PLACE_KEY, JSON.stringify({ x: now.left / innerHeight, y: now.top / innerHeight }));
     },
@@ -589,8 +602,6 @@ titlebar.addEventListener('pointerdown', (e) => {
   );
 });
 
-panel.addEventListener('mouseenter', () => api.hover(true));
-panel.addEventListener('mouseleave', () => api.hover(false));
 document.getElementById('close')!.addEventListener('click', () => api.close());
 window.addEventListener('resize', placePanel);
 

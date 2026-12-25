@@ -1,6 +1,7 @@
 import data from './gear-bases.json';
 import { blocks, findLine, type BlockLine, type FilterBlock, type FilterDocument, type FilterNode } from './document';
 import { parentTiers, type ParentTier } from './parent-tiers';
+import { hasRarityBorder, setRarityBorder } from './rarity-borders';
 import { applyStyle, readStyle, type FilterStyle } from './style';
 
 /**
@@ -319,7 +320,8 @@ function insertAt(doc: FilterDocument): { index: number; first: boolean } {
 
 /**
  * Adds a chase base (or updates it when it is already there). New rules
- * take the look of the chase rules already in the filter, else `look`.
+ * take the look of the chase rules already in the filter (rarity borders
+ * included), else `look`.
  */
 export function addChase(doc: FilterDocument, wanted: ChaseBase, look: ChaseLook = 'chase'): void {
   const group = wanted.group ? findGroup(wanted.group) : undefined;
@@ -346,6 +348,7 @@ export function addChase(doc: FilterDocument, wanted: ChaseBase, look: ChaseLook
   };
   const style = lookOf ? readStyle(lookOf) : lookStyle(doc, look) ?? CHASE_STYLE;
   applyStyle(block, Object.fromEntries(STYLE_KEYS.map((k) => [k, style[k]])));
+  if (lookOf) setRarityBorder(block, hasRarityBorder(lookOf));
   const { index, first } = insertAt(doc);
   const added: FilterNode[] = first
     ? [{ kind: 'raw', lines: [MARKER, ''] }, block, { kind: 'raw', lines: [''] }]

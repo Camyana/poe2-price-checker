@@ -68,11 +68,15 @@ leave that slot empty or pick another key.
   look-alikes asked 2-4 div, Slipstrike Vests with the same evasion and
   resistances 1-2 div), so try it both ways. It starts on. Uniques have no
   such line: their name pins them (`src/core/pricing/base-type.ts`).
-- The tooltip uses the game's own font, Fontin SmallCaps, when it's installed
-  on your PC (free for personal use from
-  [exljbris](https://www.exljbris.com/fontin.html); install
-  `Fontin-SmallCaps.ttf` and restart the app). Otherwise it uses the bundled
-  Marcellus SC (SIL Open Font License, `src/renderer/fonts/OFL.txt`).
+- The tooltip uses the game's own font, Fontin SmallCaps, if you give the app
+  a copy: download it from [exljbris](https://www.exljbris.com/fontin.html)
+  (free for personal use), put `Fontin-SmallCaps.ttf` in
+  `%APPDATA%\poe2-price-checker\fonts` and restart the app. Otherwise it uses
+  the bundled Marcellus SC (SIL Open Font License,
+  `src/renderer/fonts/OFL.txt`). Don't install Fontin SmallCaps in Windows:
+  the game then uses that copy in place of its own, and its "ffi" is blank, so
+  Suffix reads "Su x" in game. If you did, uninstall it in Windows Settings >
+  Personalisation > Fonts and restart the game.
 - Lines without a number (Prospero's Coin suffixes like "Strikes deal Splash
   Damage", unique effects) are filters too. A line the trade site has no
   filter for is shown greyed out. Relic lines are searched as the site's
@@ -92,6 +96,10 @@ leave that slot empty or pick another key.
   not +2. The same stat on two affixes (a hybrid and a pure "increased
   Physical Damage") is searched as their sum, as the trade site keeps one
   number for it.
+- Fractured and desecrated mods are searched and shown like any other: a mod
+  finds every copy that has it, whichever way it got there. An amulet with
+  one of each found nothing on 2026-12-24 while it asked for the same two
+  mods fractured and desecrated on the listing too.
 - Mods that catalyst quality raises are searched at what the item gives, as
   the trade site lists them: a +3 Melee Skills roll with 34% attack quality
   shows as **+4**, tagged **34% increased** (hover the tag for the roll).
@@ -512,6 +520,17 @@ Building's PoE2 data; rebuild it after a patch with
 `node scripts/build-base-data.mjs`. Code: `src/core/filter/chase-bases.ts`,
 `src/renderer/filter-designer/chase-view.ts`.
 
+**Rarity borders** (the Chase page, in both modes): "Rarity border" under a
+chase base's rarities gives its label a border in the colour of the item that
+dropped: white for normal, blue for magic, yellow for rare. The "Tiered gear"
+card below has the same box for each tier the game marks on unidentified gear
+(Tier 5 the best), and so has a rule's own panel in Advanced. A filter can only
+set a border's colour, not its width. A ticked rule carries a
+`# @border rarity` comment; saving writes a `[BORDER]` copy of it above for
+each rarity it lets through, and opening the filter takes those out again.
+Code: `src/core/filter/rarity-borders.ts`,
+`src/renderer/filter-designer/gear-tier-view.ts`.
+
 **Currency tab.** **Currency** in the sidebar lists every item sold on the
 Currency Exchange (currency, fragments, abyss bones, uncut and lineage gems,
 essences, soul cores, idols, runes, omens, expedition, delirium, breach,
@@ -621,11 +640,10 @@ these on top:
   guess is wrong), the two items show side by side, and the build's totals
   before and after: life, energy shield, mana, armour, evasion, resistances
   against their cap, attributes against what your gear needs, spirit and
-  movement speed. With Path of Building (PoE2) installed on this PC, its own
-  calculations run in the background and the change shows under
-  **Offensive**, **Defensive** and **Other**, with the damage of the skills
-  you pick; without it, the totals are worked out from the build's saved
-  numbers and damage isn't shown.
+  movement speed. Path of Building's own calculations run in the background
+  and the change shows under **Offensive**, **Defensive** and **Other**, with
+  the damage of the skills you pick. You don't need PoB installed: the app
+  comes with its own copy (see below).
 - **Inbox**: another program can hand the app searches and listings through a
   folder ([docs/inbox.md](docs/inbox.md)).
 
@@ -633,13 +651,35 @@ these on top:
 
 Pick **Path of Building** on the dashboard (**WIP** too). It shows the build
 loaded in the Trade market laid out like PoB, as pictures: the totals down
-the side, then **Items**, **Skills**, **Passive tree**, **Compare an item**
-(paste an item to see what it would change) and **Import build**. On the
+the side, then **Items**, **Create item**, **Skills**, **Passive tree**,
+**Compare an item** (paste an item to see what it would change) and **Import
+build**. On **Skills**, click any gem to swap it: every support that fits is
+listed with what it does to the skill's DPS, best first. You can add supports and whole
+skills, set a gem's level, quality and corruption, turn it off or take it
+out, and **What your changes do** shows your build before and after. On the
 passive tree you can search for a passive by name, effect or type (Ctrl+F),
 click passives to take or drop them, and try jewels in any socket, from a
 stash of jewels you keep or make yourself. Your build stays as it is: changes
-are only tried here. The tree's edits, and the numbers they change, are worked
-out by Path of Building itself, so they need PoB (PoE2) installed.
+are only tried here, with Undo and a way back to your own gems and items. The
+edits, and the numbers they change, are worked out by Path of Building itself.
+
+**Create item** makes any weapon, armour, jewellery, flask or charm, or changes
+one you wear, one you made before, or one copied from the game. Pick a base or
+a unique, add stats by tier and set their rolls with sliders, put in runes, and
+set quality, catalysts, corruption and an anointment. Desecrated, essence and
+alloy stats are in the lists too, and only what can roll on the item is
+offered. The item card and what wearing it would do to your damage and defences
+follow each change. **Put it on** has your build wear it on every tab, **Keep
+in My items** saves it for later, and **Copy for Path of Building** takes it to
+PoB.
+
+The app comes with the parts of [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
+that do its calculations (MIT; its `LICENSE.md` is in `resources\pob`), so
+PoB doesn't have to be installed. When PoB brings out a new version, usually
+within days of a game patch, the app downloads what changed from PoB's GitHub
+while you use these pages, tries the new version out, and moves to it only if
+it works (kept in `pob\` in the settings folder). A PoB you have installed is
+left alone; the app only runs it when its own copy doesn't start.
 
 ### Currency exchange
 
@@ -667,26 +707,27 @@ league and today's divine, chaos and exalt rates. Prices come from poe.ninja
 
 ### Valuable bases
 
-Pick **Valuable bases** on the dashboard or from the tray menu (`npm run
-bases` starts the app with it open) to see what white bases are worth picking
-up: Exceptional ones with an extra augment socket, Exceptional ones with 27%
-quality or more, and plain ones crafters pay for. The list is the one your
-loot filter already highlights, in its own colours (NeverSink's, if the filter
-picked in the game has none), and a few that sell well though the filter
+Pick **Valuable bases** on the dashboard or from the tray menu (`npm run bases`
+starts the app with it open) to see what white bases are worth picking up:
+Exceptional ones with an extra augment socket, Exceptional ones with 27%
+quality or more, and plain ones crafters pay for. The list is the one your loot
+filter already highlights, in its own colours (NeverSink's, if the filter
+picked in the game has none), and others that sell well though the filter
 doesn't rank them, marked **Not on your filter's list**. It starts with those
 worth 1 divine or more; the buttons at the top narrow it to one kind or to 5 or
 10 divine, or show everything.
 
 **Goes for** is the middle of the 3 cheapest sellers' asks at the item level
-crafters want, and next to it what one with a lower item level goes for.
-Bases with fewer than 3 sellers are listed apart, because one hopeful ask
-isn't a price. **Trade** opens the listings in your browser. Prices come from
-the trade site, one search a minute to leave room for your own price checks,
-so the first full list takes around 3 hours. It carries on while you use other
-pages, and **Stop** pauses it. If the trade site asks for a break, pricing
-stops for an hour. After that, opening the page prices the valuable ones again
-when they are over 6 hours old and the cheap ones every 3 days. **Update
-prices** does the valuable ones now.
+crafters want, and next to it what one with a lower item level goes for. Bases
+with fewer than 3 sellers are listed apart, because one hopeful ask isn't a
+price. **Trade** opens the listings in your browser. Prices come from the trade
+site, one search a minute to leave room for your own price checks, so the first
+full list takes around 5 hours, the best sellers first. It carries on while you
+use other pages, and **Stop** pauses it. If the trade site asks for a break,
+pricing stops for an hour. After that, opening the page prices those worth 3
+divine or more again when they are over 6 hours old, the other valuable ones
+every day and the cheap ones every 3 days. **Update prices** does the valuable
+ones now.
 
 ### My sales
 
@@ -995,19 +1036,22 @@ are community-tested numbers from Early Access and may change in 1.0.
 ### Crafting simulator
 
 Hover a Normal, Magic or Rare item in game and press **Ctrl+T**. An overlay
-opens beside your inventory with a copy of the item, and clicking a currency
-uses it on that copy; nothing happens to the real one. It is three see-through
-panels: the currencies, the item with what it can roll, and the history.
+opens beside your inventory with two screens, switched at the top: **Craft**,
+where you try currencies on a copy of the item, and **Find a path**, which works
+out the cheapest way to make the item you want. Nothing happens to the real one.
+
+**Craft** is three see-through panels: the currencies, the item with what it can
+roll, and the history.
 
 - **Currencies:** every basic orb with its Greater and Perfect kinds in rows, the
   essences and alloys that work on the item, abyssal bones with the Well of
-  Souls' three choices, Forgemarks and Bloodvials, and the omens that change
-  them. One that can't be used is dimmed; point at it to see why.
+  Souls' three choices, Forgemarks and Bloodvials, the runes that change what
+  can be crafted, and the omens. One that can't be used is dimmed; point at it to see why.
 - **What can roll:** point at a currency and the list below shows the chance
   of every modifier it could add to the item as it is now. Click a stat for
   its tiers, with item level, weight and chance. Below them, on the same side,
-  is what only the Well of Souls, essences and alloys, or Bloodvials give (the
-  coloured buttons go there). **Corruption** has the Vaal Orb's enchantments.
+  is what only the Well of Souls, essences and alloys, a rune, or Bloodvials give
+  (the coloured buttons go there). **Corruption** has the Vaal Orb's enchantments.
 - **Setting it by hand:** the **+** beside a modifier or a tier puts it on the
   item, for free. Click a modifier on the item to change its value, tier or
   whether it's fractured, or to replace it with the next one you pick; the ✕
@@ -1018,6 +1062,34 @@ panels: the currencies, the item with what it can roll, and the history.
 - **Undo** and **Redo** move one step, **My item** starts over from the
   hovered item and **Blank** from its base with nothing on it. The line under
   the currencies adds up what you used, at poe.ninja's prices.
+
+**Find a path** starts from a base of the same kind, in three steps:
+
+1. **Stats:** press **+** beside what you want, up to five, prefixes and
+   suffixes side by side. They go on the item on the left, where **−** and **+**
+   ask for a tier worse or better and **Take your item's stats** copies the
+   hovered one's. Start from a white base, or from a blue one that already has a
+   stat or two of them (yours, or one you'd buy like that), and say what one
+   costs, its item level and its sockets.
+   Stats only a rune, an essence or the Well of Souls gives are in the list too;
+   a rune they need is named under the item.
+2. **Path:** the cheapest way there, by every currency, omen, essence, bone,
+   Forgemark and rune for sale, giving up and starting on a new base included.
+   It shows the average cost, the chance per base, how often each step comes up
+   (click one to see on which items), what to buy, and a chart of what it costs
+   in thousands of simulated crafts. Two or three stats take seconds, five up to
+   a minute; it shows the best path so far and can be stopped. Close the window
+   and play on: the search goes on, also while you look at other items.
+3. **Follow:** go along it one step at a time on a simulated item, or run it to
+   the end. Press Ctrl+T over the real item after each currency and it says what
+   to do next with that one instead.
+
+**Runes:** six let modifiers roll that the item can't have otherwise (Vorana's
+Carnage on helmets, Uhtred's Sidereus on boots, Katla's Gloom and Kolr's Hunt on
+gloves, Medved's Tending on body armours, Thrud's Might on weapons), Serle's
+Triumph makes room for a fourth suffix and Astrid's Creativity for a second
+crafted modifier. They need an empty socket, which an Artificer's Orb adds, and
+all but Astrid's stay in it for good.
 
 Special modifiers have a look of their own: runes for a desecrated one that
 isn't revealed yet and green once it is, light blue for crafted, tan for
@@ -1035,8 +1107,12 @@ estimates** (poe2db). Some are missing, and jewels, swords, axes, daggers,
 claws, flails, traps, flasks and charms have none at all: those get a
 stand-in from similar modifiers, marked `~`. The simulator also has to guess
 the odds of a Vaal Orb and how often desecrated modifiers turn up at the Well
-of Souls, which nobody has published. Quality, catalysts, sockets and runes
-aren't simulated.
+of Souls, which nobody has published. The runes' modifiers have no published
+weights either: each gets that of the item's middle prefix or suffix. Quality,
+catalysts and the runes that turn elemental modifiers into others (Aldur's)
+aren't simulated. A path rests on the same numbers, and says so when a stat you
+want only has a stand-in. It leaves out Vaal Orbs, Divine Orbs,
+Bloodvials, Mark of the Abyssal Lord, Omen of Abyssal Echoes and what an unfinished item would sell for.
 
 Ctrl+T is only taken while the game or this app is in front, so a browser
 keeps its new tab key. The game sees it too: with a skill in the T slot of
@@ -1081,6 +1157,15 @@ gyan.dev's essentials). A copy run from source uses `build\ffmpeg` too. The
 build's own `LICENSE` and `README.txt` (its licence, GPL v3 for gyan.dev's
 builds, and where its source is) are copied beside it. It adds about 100 MB
 to the installed app.
+
+**Path of Building.** Both builds also pack `build\pob` into the app
+(`resources\pob`): the 68 MB of PoB (PoE2) its calculations need, without its
+window and art. `scripts/pob.mjs` (`npm run pob`) fills it before each build
+from PoB's latest release on GitHub, checks every file against PoB's own list,
+and keeps what hasn't changed. A copy run from source uses `build\pob` too,
+if you ran that; without it, the PoB installed on the PC or a download.
+`npm run check-pob` starts the build in `release\win-unpacked` just long
+enough to test its copy; a release isn't published unless that passes.
 
 ### Publish a release (auto-update)
 
@@ -1155,7 +1240,7 @@ General > **Open**) opens it; save it, then choose **Reload settings file**
 | `crafting.scale` | `1` | Zoom for the crafting simulator, `0.6` to `1.5`. Its title bar has a slider for it. |
 | `overlay.inventoryWidthRatio` | `0.6163` | Inventory panel width ÷ screen height. Nudge it if the overlay overlaps the panel or leaves a gap. |
 | `appearance.theme` | `tooltip` | Colour theme for every overlay: `tooltip`, `obsidian`, `midnight`, `ember`, `verdant`, `amethyst` or `contrast`. Set it in **Overlay appearance...**. |
-| `appearance.font` | `game` | Item text font: `game` (Fontin SmallCaps if installed, else Marcellus SC), `classic` (Constantia) or `clean` (Segoe UI). |
+| `appearance.font` | `game` | Item text font: `game` (your own Fontin SmallCaps file, else Marcellus SC), `classic` (Constantia) or `clean` (Segoe UI). |
 | `appearance.textScale` | `1` | Text size for every overlay, `0.8` to `1.4`. The price check keeps its width (use `overlay.scale` to zoom all of it). |
 | `appearance.opacity` | `0.97` | How solid the overlay panels are, `0.6` to `1`. Screen check tags stay solid. |
 | `atlas.passives` | `[]` | The Atlas passives you have that depend on a map's biome, as `"Water Adept"` or `"Water Mastery: Gold"`. Set by the picker on the biome panel (Ctrl+Q over a map). |

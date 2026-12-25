@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
@@ -104,6 +104,16 @@ test('restyles the open price check as settings change, and saves them', async (
   await expect.poll(() => rootVar(overlay, '--accent')).toBe('#d9a74a');
   await expect.poll(() => savedConfig().appearance).toEqual({ theme: 'tooltip', font: 'game', textScale: 1, opacity: 0.97 });
   expect(savedConfig().overlay.scale).toBe(1);
+});
+
+test("draws item lines in the player's own font file from the data folder", async () => {
+  // Any font will do: the real one can't be shipped, not even as a fixture.
+  mkdirSync(join(userData, 'fonts'), { recursive: true });
+  copyFileSync(join(root, 'src/renderer/fonts/MarcellusSC-Regular.ttf'), join(userData, 'fonts', 'Fontin-SmallCaps.ttf'));
+  const overlay = await priceCheck(item('rare-body-quality.txt'));
+  const status = () => overlay.evaluate(() => [...document.fonts].find((f) => f.family.includes('Game Font'))?.status);
+  await expect.poll(status).toBe('loaded');
+  expect(await overlay.locator('.tt-text').first().evaluate((n) => getComputedStyle(n).fontFamily)).toMatch(/^"Game Font"/);
 });
 
 test('styles overlays opened after the change, and leaves other windows alone', async () => {

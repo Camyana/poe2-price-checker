@@ -23,6 +23,8 @@ export interface CraftMod {
   tags?: string[];
   /** The abyss lord whose mod this is (only from the Well of Souls). */
   lord?: AbyssLord;
+  /** The rune an item needs in a socket before it can roll this. */
+  rune?: string;
 }
 
 export interface RawPool {
@@ -33,6 +35,10 @@ export interface RawPool {
   corrupted: number[];
   /** Essence or alloy name -> the mod it puts on these items. */
   essences: Record<string, number>;
+  /** What the essences that pick one of a few at random can add. */
+  oneOf?: Record<string, number[]>;
+  /** Rune name -> what these items can roll as well with it in a socket, like `pool`. */
+  runes?: Record<string, RawPool['pool']>;
 }
 
 export interface CraftData {
@@ -63,12 +69,17 @@ export interface Family {
 /** Everything that can end up on one kind of item. */
 export interface ItemPool {
   name: string;
+  /** What orbs can add, with the modifiers of the runes the pool is for (CraftPools.of). */
   mods: PoolMod[];
   families: Family[];
   desecrated: CraftMod[];
   bloodforged: CraftMod[];
   corrupted: CraftMod[];
   essences: Map<string, CraftMod>;
+  /** The essences that add one of a few at random (any of the three attributes), with all of those. */
+  oneOf: Map<string, CraftMod[]>;
+  /** What each rune would add to `mods`, whether it's in or not. */
+  runes: Map<string, PoolMod[]>;
 }
 
 /** One modifier on the item being crafted. */
@@ -102,6 +113,8 @@ export type CraftRarity = 'Normal' | 'Magic' | 'Rare';
 export interface StatLine {
   line: string;
   values: number[];
+  /** From a rune in a socket: its name for the ones that matter to crafting (runes.ts), else empty. */
+  rune?: string;
 }
 
 export interface CraftItem {
@@ -117,6 +130,8 @@ export interface CraftItem {
   implicits: StatLine[];
   /** Enchantments and runes: shown, and left alone by crafting. */
   enchants: StatLine[];
+  /** Sockets for runes, filled ones too. */
+  sockets?: number;
   affixes: Affix[];
   corrupted?: boolean;
   sanctified?: boolean;

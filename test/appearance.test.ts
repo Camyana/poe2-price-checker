@@ -1,10 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   appearanceCss,
   appearanceVars,
   DEFAULT_APPEARANCE,
+  gameFontCss,
   isOverlayPage,
   normalizeAppearance,
   normalizeOverlayScale,
@@ -88,6 +89,15 @@ describe('appearance settings', () => {
         expect(size, `${file}: ${size}`).toMatch(/var\(--text-scale\)/);
       }
     }
+  });
+
+  it("turns ligatures off wherever the game's font may be drawn: its ffi is an empty glyph", () => {
+    const files = readdirSync(renderer, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.css'));
+    const faces = files.flatMap((f) => [...css(f).matchAll(/@font-face\s*{[^}]*}/g)].map((m) => ({ f, rule: m[0] })));
+    const fontin = faces.filter(({ rule }) => /local\('Fontin/.test(rule));
+    expect(fontin.length).toBeGreaterThan(0);
+    for (const { f, rule } of fontin) expect(rule, f).toContain("font-feature-settings: 'liga' 0;");
+    expect(gameFontCss('file:///C:/fonts/Fontin-SmallCaps.ttf')).toContain("font-feature-settings: 'liga' 0;");
   });
 
   it('styles only the overlay pages', () => {

@@ -12,6 +12,7 @@ import {
   type ItemKind,
 } from './item';
 import { candidates, pickOne, pickWeighted, runScenario, type Scenario } from './roll';
+import { ADDS_SOCKET, emptySockets, EXTRA_SUFFIX, noMoreCrafted, roomForRune, runesFor, runesOn, socketRune, socketsOf, usualSockets, type CraftRune } from './runes';
 import type { Affix, CraftItem, CraftMod, ItemPool, Pending, Random, Side } from './types';
 
 /**
@@ -23,7 +24,7 @@ import type { Affix, CraftItem, CraftMod, ItemPool, Pending, Random, Side } from
  * Souls, and what the Mark of the Abyssal Lord is worth.
  */
 
-export type ActionTab = 'orbs' | 'essences' | 'abyss' | 'forge';
+export type ActionTab = 'orbs' | 'essences' | 'abyss' | 'forge' | 'runes';
 /** Normal, Greater or Perfect. */
 export type OrbTier = 0 | 1 | 2;
 
@@ -134,6 +135,7 @@ export const OMEN_ROWS: Record<ActionTab, [string, OmenId[]][]> = {
     ['Well', ['boneReroll']],
   ],
   forge: [],
+  runes: [],
 };
 
 function sideFrom(omens: ReadonlySet<OmenId>, prefix: OmenId, suffix: OmenId): Side | undefined {
@@ -440,6 +442,8 @@ export function essenceTier(name: string, all: ReadonlyMap<string, unknown>): Es
 export interface EssenceAction extends CraftAction {
   essence: EssenceTier;
   mod: CraftMod;
+  /** What it can add, one at random: nearly always just that one. */
+  mods: CraftMod[];
 }
 
 const MARK_OF_THE_ABYSS = /Mark of the Abyssal Lord/i;
@@ -448,7 +452,7 @@ export const isAbyssMark = (affix: Affix) => !!affix.mod?.lines.some((l) => MARK
 /** How an essence marks its modifier. The Breach's quality mod is locked on from the start. */
 export const essenceFlags = (id: string): Partial<Affix> => ({ crafted: true, ...(/Breach$/.test(id) ? { fractured: true } : {}) });
 
-/** The essences and alloys that work on an item, each with the mod it puts there. */
+/** The essences and alloys that work on an item, each with the mod it puts there. Assumed: one that picks an attribute picks none that's there already. */
 export function essenceActions(pool: ItemPool): EssenceAction[] {
   return [...pool.essences]
     .filter(([, mod]) => mod.side !== '-')
@@ -457,22 +461,25 @@ export function essenceActions(pool: ItemPool): EssenceAction[] {
       const swaps = essence === 'Perfect' || essence === 'Special';
       const side = mod.side as Side;
       const extra = essenceFlags(id);
+      const mods = pool.oneOf.get(id) ?? [mod];
+      const fitting = (item: CraftItem) => mods.filter((m) => !m.groups.some((g) => takenGroups(item).has(g)));
+      const roll = (item: CraftItem, random: Random) => rollAffix(pickOne(fitting(item), random)!, random, extra);
       const shared = ({ item }: CraftContext) =>
         first(
           locked(item),
           rarityIs(item, swaps ? 'Rare' : 'Magic'),
-          item.affixes.some((a) => a.crafted) && 'It already has a crafted modifier.',
+          noMoreCrafted(item),
           mod.level > item.itemLevel && `Needs item level ${mod.level} or higher.`,
-          mod.groups.some((g) => takenGroups(item).has(g)) && 'It already has a modifier of this kind.',
+          !fitting(item).length && 'It already has a modifier of this kind.',
         );
       const label = id.replace(/^(Lesser |Greater |Perfect )?Essence of (the )?/, '').replace(/ Alloy$/, '');
-      const base = { id, label, tab: 'essences' as const, essence, mod };
+      const base = { id, label, tab: 'essences' as const, essence, mod, mods };
       if (!swaps) {
         return {
           ...base,
-          info: 'Makes a Magic item Rare and adds this modifier.',
+          info: `Makes a Magic item Rare and adds ${mods.length > 1 ? 'one of these modifiers' : 'this modifier'}.`,
           check: (ctx) => shared(ctx) ?? first(magicOnly(ctx.item) && 'Flasks and charms can’t be Rare.'),
-          apply: ({ item }, random) => ({ item: withAffix({ ...item, rarity: 'Rare' }, rollAffix(mod, random, extra)) }),
+          apply: ({ item }, random) => ({ item: withAffix({ ...item, rarity: 'Rare' }, roll(item, random)) }),
         };
       }
       // It has to leave room for its own mod: with that side full, only a mod
@@ -483,10 +490,10 @@ export function essenceActions(pool: ItemPool): EssenceAction[] {
       };
       return {
         ...base,
-        info: 'Removes a random modifier from a Rare item and adds this one.',
+        info: `Removes a random modifier from a Rare item and adds ${mods.length > 1 ? 'one of these' : 'this one'}.`,
         omens: ['essencePrefix', 'essenceSuffix'],
         check: (ctx) => shared(ctx) ?? first(!targets(ctx).length && 'No modifier it could remove to make room.'),
-        apply: (ctx, random) => ({ item: withAffix(without(ctx.item, pickOne(targets(ctx), random)!), rollAffix(mod, random, extra)) }),
+        apply: (ctx, random) => ({ item: withAffix(without(ctx.item, pickOne(targets(ctx), random)!), roll(ctx.item, random)) }),
       };
     });
 }
@@ -713,6 +720,53 @@ export function forgeActions(pool: ItemPool, itemClass: string): CraftAction[] {
     ),
   );
   return [...marks, ...vials, reforge];
+}
+
+// ---------- Runes ----------
+
+/** What each rune lets happen, for the player. */
+function runeInfo({ id, line, replaceable }: CraftRune, pool: ItemPool): string {
+  const more = pool.runes.get(id);
+  const what = more
+    ? `Goes in a socket and lets the item roll ${more.length} more modifiers (${line.replace(/^Can roll | modifiers$/g, '')}).`
+    : id === EXTRA_SUFFIX
+      ? 'Goes in a socket and makes room for a fourth suffix on a Rare item.'
+      : 'Goes in a socket and lets the item have a second crafted modifier, from an essence or an alloy.';
+  return `${what} ${replaceable ? 'It can’t be taken out, but another rune can take its place.' : 'It stays in the item for good.'}`;
+}
+
+const addSocket: CraftAction = {
+  id: ADDS_SOCKET,
+  label: 'Add a socket',
+  tab: 'runes',
+  info: 'Adds a socket for a rune.',
+  check: ({ item }) => first(locked(item), socketsOf(item) >= usualSockets(item) && 'It has all the sockets an orb can add.'),
+  apply: ({ item }) => ({ item: { ...item, sockets: socketsOf(item) + 1 }, note: `Now ${socketsOf(item) + 1} ${socketsOf(item) ? 'sockets' : 'socket'}.` }),
+};
+
+/** The Artificer's Orb and the runes that change what can be crafted on an item. None for the kinds without sockets. */
+export function runeActions(pool: ItemPool, item: Pick<CraftItem, 'base' | 'itemClass'>): CraftAction[] {
+  const runes = runesFor(pool, item).map(
+    (rune): CraftAction => ({
+      id: rune.id,
+      label: rune.label,
+      tab: 'runes',
+      info: runeInfo(rune, pool),
+      check: ({ item }) =>
+        first(
+          locked(item),
+          runesOn(item).includes(rune.id) && 'An item can only have one of these.',
+          !roomForRune(item) &&
+            (socketsOf(item) < usualSockets(item) ? `No empty socket. An ${ADDS_SOCKET} adds one.` : socketsOf(item) ? 'Every socket has a rune in it that stays.' : 'It has no socket.'),
+        ),
+      apply: ({ item }) => {
+        const full = !emptySockets(item);
+        const { item: next, gone } = socketRune(item, rune.id);
+        return { item: next, note: `${rune.line}.${full && gone ? ` It took the place of ${gone.rune || 'the rune that was there'}.` : ''}` };
+      },
+    }),
+  );
+  return runes.length ? [addSocket, ...runes] : [];
 }
 
 // ---------- Using one ----------

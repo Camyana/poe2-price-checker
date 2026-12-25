@@ -1,5 +1,5 @@
 /**
- * Weighs an item's stats: which of them raise its price (Cam asked
+ * Weighs an item's stats: which of them raise its price (the player asked
  * 2026-12-17: price check a unique with no stat selected, then press a
  * button to see which stats make it worth more; then "can weapons also
  * have dps checked" and "don't restrict this to uniques").
@@ -24,6 +24,7 @@ import { expectedOf } from './estimate';
 import { comparedRarity } from './rarity';
 import type { Listing, Price, PriceResult, PropertyFilterDraft, SearchDraft, StatFilterDraft } from './types';
 import { describeCheckError } from '../trade/check-error';
+import { explicitId } from '../trade/stat-index';
 import { isWaystoneDraft } from './waystone';
 
 /** How much a line raises the price: drives it, some, none, or no other copy listed has a value this good. */
@@ -288,8 +289,8 @@ export function sameOnEveryCopy(line: WeighLine, listings: Listing[]): boolean {
   const items = listings.filter((l) => !l.own && l.item).map((l) => l.item!);
   if (items.length < 3) return false;
   const want = plain(line.label);
-  const ids = [line.id, ...(line.anyOf ?? [])];
-  return items.every((item) => item.mods.some((m) => m.stat !== undefined && ids.includes(m.stat) && plain(m.text) === want));
+  const ids = [line.id, ...(line.anyOf ?? [])].map(explicitId);
+  return items.every((item) => item.mods.some((m) => m.stat !== undefined && ids.includes(explicitId(m.stat)) && plain(m.text) === want));
 }
 
 /**

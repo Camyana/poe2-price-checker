@@ -28,6 +28,8 @@ export class CompareHost {
   view?: CompareView;
   /** What it shows of Path of Building, to redraw only when that changes. */
   private drawn = '';
+  /** The changes to the build it was compared with (BuildEditsView.rev). */
+  private rev = 0;
 
   constructor(private readonly opts: CompareHostOptions) {
     const { api, box } = opts;
@@ -71,6 +73,13 @@ export class CompareHost {
 
   /** The page's state changed: Path of Building started, read the build or failed, and the view says so. */
   stateChanged(): void {
+    const edits = this.opts.state()?.build.edits;
+    const rev = edits?.rev ?? 0;
+    if (rev !== this.rev && !edits?.working) {
+      // The build was changed: the item is compared with it as it is now.
+      this.rev = rev;
+      if (this.view?.slot) void this.opts.api.compareSlot(this.view.slot).then((r) => this.view && this.show(r, undefined, true));
+    }
     if (this.view && !this.opts.box.hidden && this.signature() !== this.drawn) this.draw(true);
   }
 

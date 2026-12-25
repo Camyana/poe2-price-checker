@@ -31,7 +31,7 @@ import type {
   StatFilterDraft,
   UniqueChoice,
 } from './types';
-import { cleanModText, type StatIndex, type StatMatch } from '../trade/stat-index';
+import { cleanModText, explicitId, type StatIndex, type StatMatch } from '../trade/stat-index';
 
 /** The trade site's "Exalted or Divine Orbs" price option. */
 export const EXALTED_OR_DIVINE = 'exalted_divine';
@@ -404,6 +404,21 @@ function joinedMod(mods: ItemMod[]): ItemMod {
 const MAX_STAT_LINES = 4;
 
 /**
+ * The trade stat a price check searches a mod line by. Whether a mod is
+ * fractured or desecrated doesn't matter to its price, so those are searched
+ * as the explicit stat, which finds the mod on any copy (see explicitId).
+ */
+function matchMod(index: StatIndex, mod: ItemMod, options: Parameters<StatIndex['match']>[1]): StatMatch | undefined {
+  if (mod.source !== 'fractured' && mod.source !== 'desecrated') return index.match(mod, options);
+  // Its own list first: it has fewer stats worded alike to confuse it with.
+  const match = index.match(mod, options) ?? index.match({ ...mod, source: 'explicit' }, options);
+  if (!match) return undefined;
+  const out: StatMatch = { ...match, id: explicitId(match.id) };
+  if (match.alternatives) out.alternatives = match.alternatives.map(explicitId);
+  return out;
+}
+
+/**
  * A stat the site words over several lines, starting at item.mods[i]: the
  * longest run of lines of one kind whose joined words are exactly the
  * site's. Loose wordings don't count here: two separate stats must never
@@ -420,7 +435,7 @@ function multiLineStat(
   while (end < item.mods.length && end - i < MAX_STAT_LINES && item.mods[end]!.source === source) end++;
   for (let n = end - i; n >= 2; n--) {
     const mod = joinedMod(item.mods.slice(i, i + n));
-    const match = index.match(mod, { local: isLocalLine(item.itemClass, mod.text), sanctum, exact: true });
+    const match = matchMod(index, mod, { local: isLocalLine(item.itemClass, mod.text), sanctum, exact: true });
     if (match) return { match, lines: n };
   }
   return { lines: 1 };
@@ -528,7 +543,7 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
     // found" over "Your other Modifiers to Rarity of Items found do not
     // apply" is one stat, not plain rarity).
     let { match, lines } = heartMod ? { match: undefined, lines: 1 } : multiLineStat(item, i, index, sanctum);
-    match ??= index.match(mod, { local: isLocalLine(item.itemClass, mod.text), sanctum });
+    match ??= matchMod(index, mod, { local: isLocalLine(item.itemClass, mod.text), sanctum });
     // A Heart of the Well's mod is searched by the pool's own stat, so it is
     // found even if the stat list words it differently.
     if (heartMod && !match) match = heartMatch(heartMod, mod);
@@ -536,7 +551,7 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
     // wrapped): try it joined with the next line.
     const next = item.mods[i + 1];
     if (!match && next && next.source === mod.source) {
-      match = index.match(joinedMod(item.mods.slice(i, i + 2)), { sanctum });
+      match = matchMod(index, joinedMod(item.mods.slice(i, i + 2)), { sanctum });
       if (match) lines = 2;
     }
     for (let j = 1; j < lines; j++) joinedInto.add(i + j);

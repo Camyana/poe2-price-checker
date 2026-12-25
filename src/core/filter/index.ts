@@ -20,6 +20,7 @@ export * from './voices';
 export * from './strictness';
 export * from './build';
 export * from './chase-bases';
+export * from './rarity-borders';
 export * from './currency-tiers';
 export * from './themes';
 export * from './file-names';

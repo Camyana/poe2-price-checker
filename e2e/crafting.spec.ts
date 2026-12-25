@@ -14,8 +14,8 @@ let app: ElectronApplication;
 
 test.beforeEach(async () => {
   trade = await startMockTradeServer();
-  // The real 15 Dec 2026 prices.
-  ninja = await startNinja();
+  // The real 15 Dec 2026 prices, with 24 Dec's for the runes, which it has none of.
+  ninja = await startNinja({ Runes: [["Uhtred's Sidereus", 0.405, 112], ["Serle's Triumph", 0.555, 67]], Currency: [["Artificer's Orb", 0.0033, 39]] });
   app = await electron.launch({
     args: [root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
     env: {
@@ -69,7 +69,7 @@ test('crafts on a copy of the hovered item, with the odds, the cost and undo', a
   const window = await bounds();
   expect(window).toMatchObject({ visible: true, focusable: false });
   // The window is as tall as its content.
-  expect(await page.evaluate(() => document.getElementById('panel')!.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
+  expect(await page.evaluate(() => document.getElementById('app')!.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
 
   // Pointing at a currency shows what it does and the chance of each mod.
   await orb(page, 'Exalted Orb').hover();
@@ -251,6 +251,183 @@ test('sets an item up by hand', async () => {
   await expect(affixes(page)).toHaveCount(3);
 });
 
+/** The two screens, by the switch at the top. */
+const screen = (page: Page, name: 'Craft' | 'Find a path') => page.locator('.mode', { hasText: name }).click();
+const pathTab = (page: Page, name: 'Stats' | 'Path' | 'Follow') => page.locator('.path-tab', { hasText: name });
+/** The + of a stat, and what it's now part of. */
+const want = (page: Page, text: string) => page.locator('#path .family-row', { hasText: text }).first().locator('.want');
+
+test('crafts with runes: a socket first, then the modifiers it lets in', async () => {
+  const page = await craft(fixture('rare-boots-speed'));
+  await page.locator('.rail-tab', { hasText: 'Runes' }).click();
+  // Only what works on boots.
+  await expect(orb(page, "Kolr's Hunt")).toHaveCount(0);
+  await orb(page, "Uhtred's Sidereus").hover();
+  await expect(page.locator('.info-text')).toContainText('No empty socket');
+  await orb(page, "Artificer's Orb").click();
+  await expect(page.locator('#item .socket')).toHaveCount(1);
+  await orb(page, "Uhtred's Sidereus").click();
+  await expect(page.locator('#sim .tooltip')).toContainText('Can roll Chronomancy modifiers');
+  await expect(page.locator('#sim .family-row', { hasText: 'while Sprinting' }).locator('.chance')).toHaveText(/%/);
+  await shot(page, 'runes');
+  await expect(page.locator('.spent-count')).toHaveText(['×1', '×1']);
+});
+
+test('finds the cheapest path to the stats picked, and follows it', async () => {
+  test.setTimeout(90_000);
+  const page = await craft(fixture('rare-boots-speed'));
+  const open = await bounds();
+  await screen(page, 'Find a path');
+  await expect(page.locator('#sim')).toBeHidden();
+  await expect(page.locator('.want-row')).toHaveCount(0);
+  await expect(page.locator('.plan-find')).toHaveAttribute('aria-disabled', 'true');
+  expect((await bounds()).width).toBe(open.width);
+
+  // A stat's best tier with its +, or one of its tiers.
+  await page.locator('#path .family-row', { hasText: 'increased Movement Speed' }).first().locator('.family').click();
+  await page.locator('#path .tier', { hasText: '30% increased Movement Speed' }).getByRole('button').click();
+  await want(page, 'to Fire Resistance').click();
+  await want(page, 'to Cold Resistance').click();
+  await expect(page.locator('.want-row')).toHaveCount(3);
+  await expect(page.locator('.want-row').first()).toContainText('30% increased Movement Speed or better');
+  // Tier by tier, and out again.
+  const fire = page.locator('.want-row', { hasText: 'Fire' });
+  await fire.getByRole('button', { name: 'One tier worse will do' }).click();
+  await expect(fire).toContainText('or better');
+  await page.locator('.want-row', { hasText: 'Cold' }).getByRole('button', { name: /^Leave out/ }).click();
+  await expect(page.locator('.want-row')).toHaveCount(2);
+  await shot(page, 'path-stats');
+
+  await page.locator('.plan-find').click();
+  await expect(page.locator('.plan-summary')).toContainText(/(ex|div)on average/, { timeout: 60_000 });
+  await expect(page.locator('.plan-spread')).toContainText('9 in 10 under', { timeout: 15_000 });
+  await expect(page.locator('.chart .bar')).not.toHaveCount(0);
+  await expect(page.locator('.plan-step').last()).toContainText('start on a new base');
+  await expect(page.locator('.shopping-row')).not.toHaveCount(0);
+  await page.locator('.plan-step').nth(1).click();
+  await expect(page.locator('.plan-when')).toHaveCount(1);
+  await shot(page, 'path-route');
+
+  // Step by step: it names each currency in turn, and uses it on a copy.
+  await pathTab(page, 'Follow').click();
+  await expect(page.locator('.next-box .step-name')).toHaveText(/Orb/);
+  const first = await page.locator('.next-box .step-name').textContent();
+  await page.getByRole('button', { name: 'Do it here' }).click();
+  const done = page.locator('#path .step');
+  await expect(done).toHaveCount(2);
+  await expect(done.last()).toContainText(first!);
+  // Back to the white base, then all of it, base after base.
+  await done.first().click();
+  await expect(page.locator('#path .step.undone')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Run until one is finished' }).click();
+  await expect(page.locator('.next-box')).toContainText('It has every stat you want.', { timeout: 15_000 });
+  await expect(page.locator('.next-box')).toContainText(/Finished after [\d,]+ bases?/);
+  await expect(page.locator('#path .affix.good')).toHaveCount(2);
+  await shot(page, 'path-follow');
+  // It can go on in the other screen.
+  await page.getByRole('button', { name: 'Open it in Craft' }).click();
+  await expect(page.locator('#path')).toBeHidden();
+  await expect(page.locator('#sim .affix', { hasText: 'increased Movement Speed' })).toHaveCount(1);
+
+  // Another kind of item has a target of its own; this one is still there afterwards.
+  await screen(page, 'Find a path');
+  await craft(fixture('rare-ring-advanced'));
+  await expect(page.locator('#path .item-base').first()).toHaveText('Sapphire Ring');
+  await expect(page.locator('.want-row')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Take your item’s stats' }).click();
+  await expect(page.locator('.want-row')).not.toHaveCount(0);
+  await craft(fixture('rare-boots-speed'));
+  await expect(page.locator('.want-row')).toHaveCount(2);
+  await expect(page.locator('.target-cost')).toBeVisible();
+});
+
+test('finds a path through a rune, and says its odds are stand-ins', async () => {
+  test.setTimeout(90_000);
+  const page = await craft(fixture('rare-boots-speed'));
+  await screen(page, 'Find a path');
+  await want(page, 'increased Cooldown Recovery Rate').click();
+  await expect(page.locator('.needs')).toContainText("Uhtred's Sidereus");
+  // With one rune that stays, there's no socket left for another.
+  await expect(page.locator('#path .slot.extra')).toHaveCount(0);
+  await page.locator('.plan-find').click();
+  await expect(page.locator('.plan-step', { hasText: "Uhtred's Sidereus" })).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('.plan-warning')).toContainText('stand-in');
+  await expect(page.locator('.shopping-row', { hasText: "Artificer's Orb" })).toContainText(/×\d/);
+});
+
+test('starts a path from a blue base, picked or your own', async () => {
+  test.setTimeout(90_000);
+  const page = await craft(fixture('rare-boots-speed'));
+  await screen(page, 'Find a path');
+  await want(page, 'increased Movement Speed').click();
+  await want(page, 'to Fire Resistance').click();
+  await page.locator('.plan-find').click();
+  await expect(page.locator('.plan-summary')).toBeVisible({ timeout: 60_000 });
+
+  // The rarest stat is a first guess at what it has; one a side is all that fits.
+  await page.locator('.segment', { hasText: 'Blue base' }).click();
+  const chip = (text: string) => page.locator('.start-chip', { hasText: text });
+  await expect(chip('Movement Speed')).toHaveAttribute('aria-pressed', 'true');
+  await expect(chip('Fire Resistance')).toHaveAttribute('aria-pressed', 'false');
+  await chip('Movement Speed').click();
+  await expect(page.locator('.plan-find')).toHaveAttribute('aria-disabled', 'true');
+  await chip('Movement Speed').click();
+  await page.locator('.plan-find').click();
+  await expect(page.locator('.plan-summary')).toContainText('From a white base at 5 ex it was', { timeout: 60_000 });
+  await expect(page.locator('.shopping-row', { hasText: 'Blue base' })).toHaveCount(1);
+  await expect(page.locator('.plan-step', { hasText: 'Transmutation' })).toHaveCount(0);
+  await shot(page, 'path-blue');
+  await pathTab(page, 'Follow').click();
+  await expect(page.locator('#path .affix.good')).toHaveCount(1);
+  await expect(page.locator('#path .step').first()).toContainText('Blue base');
+
+  // A blue item from the game: what it has is what the base has.
+  const own = "Item Class: Boots\nRarity: Magic\nRunner's Vaal Greaves of the Brute\n--------\nArmour: 310\n--------\nRequires: Level 70, 120 Str\n--------\nItem Level: 82\n--------\n25% increased Movement Speed\n+12 to Strength";
+  await craft(own);
+  await pathTab(page, 'Stats').click();
+  await page.getByRole('button', { name: 'Your item’s', exact: true }).click();
+  await expect(chip('Movement Speed')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.start-other')).toHaveText([/25% increased Movement Speed/, /\+12 to Strength/]);
+});
+
+test('goes on searching with the window closed, and with another item on it', async () => {
+  test.setTimeout(90_000);
+  const page = await craft(fixture('rare-boots-speed'));
+  await screen(page, 'Find a path');
+  for (const text of ['increased Movement Speed', 'to maximum Life', 'to Fire Resistance']) await want(page, text).click();
+  await page.locator('.plan-find').click();
+  await expect(page.locator('.plan-progress')).toBeVisible();
+  await craft(fixture('rare-ring-advanced'));
+  await expect(page.locator('.target-end')).toContainText('Still searching for Vaal Greaves');
+  await page.locator('#close').click();
+  await expect.poll(async () => (await bounds()).visible).toBe(false);
+  await expect(page.locator('.target-end')).toContainText('Still searching');
+  await page.waitForTimeout(12_000);
+  await craft(fixture('rare-boots-speed'));
+  // Not seen yet, so the path comes first and not the way along it.
+  await expect(page.locator('.plan-summary')).toBeVisible({ timeout: 30_000 });
+  await expect(pathTab(page, 'Path')).toHaveAttribute('aria-current', 'step');
+});
+
+test('says when a path rests on stand-in weights, and can be stopped', async () => {
+  const page = await craft(fixture('rare-jewel-advanced'));
+  await screen(page, 'Find a path');
+  await page.locator('#path .family-row .want').first().click();
+  await page.locator('.plan-find').click();
+  await expect(page.locator('.plan-warning')).toContainText('stand-ins', { timeout: 30_000 });
+
+  // Many at once take long enough to watch.
+  await craft(fixture('rare-ring-advanced'));
+  for (const side of ['P', 'S']) for (let i = 0; i < 2; i++) await page.locator(`#path .stat-column.side-${side} .family-row .want[aria-disabled="false"]:not(.on)`).first().click();
+  await expect(page.locator('.want-row')).toHaveCount(4);
+  await page.locator('.plan-find').click();
+  await expect(page.locator('.plan-progress')).toContainText('best so far', { timeout: 30_000 });
+  await shot(page, 'path-searching');
+  await page.getByRole('button', { name: 'Stop searching' }).click();
+  await expect(page.locator('.plan-progress')).toHaveCount(0);
+  await expect(page.locator('.plan-find')).toBeVisible();
+});
+
 test('keeps a craft while it is closed, and says what it can’t craft', async () => {
   let page = await craft();
   await expect(page.locator('.message')).toHaveText('Hover an item in game and press Ctrl+T to craft on a copy of it.');
@@ -297,7 +474,7 @@ test('has a size slider of its own, remembered', async () => {
     expect(now.x).toBeGreaterThanOrEqual(0);
     // Everything still fits: nothing is cut off at the side or below.
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
-    expect(await page.evaluate(() => document.getElementById('panel')!.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.getElementById('app')!.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(1);
     await shot(page, `size-${scale * 100}`);
   }
   // Only the simulator changed size, and it opens that way next time.

@@ -1,6 +1,7 @@
-import { essenceFlags, ORBS, type CraftAction, type OrbTier } from './actions';
+import { essenceFlags, ORBS, type CraftAction, type EssenceAction, type OrbTier } from './actions';
 import type { AffixFlags } from './hand';
 import { modText, openSides, takenGroups } from './item';
+import { essenceMods } from './pools';
 import type { Affix, CraftItem, CraftMod, Family, ItemPool, Side } from './types';
 
 /** One tier in the "What can roll" list. */
@@ -66,7 +67,7 @@ function familyRow(family: Family, item: CraftItem, chances: ReadonlyMap<CraftMo
   };
 }
 
-export type SpecialKind = 'desecrated' | 'essence' | 'bloodforged';
+export type SpecialKind = 'desecrated' | 'essence' | 'rune' | 'bloodforged';
 
 /** A modifier no orb adds. */
 export interface SpecialMod {
@@ -74,22 +75,34 @@ export interface SpecialMod {
   text: string;
   /** What it's like once it's on an item. */
   flags: AffixFlags;
-  /** The abyss lord or the essence it's from. */
+  /** The abyss lord, the essence or the rune it's from. */
   from?: string;
 }
 
-/** The modifiers on one side that only bones, only essences and alloys, or only Bloodvials give. */
+/** The modifiers on one side that only bones, only essences and alloys, only Bloodvials give, or that need a rune the pool isn't for. */
 export function specialMods(pool: ItemPool, side: Side): { kind: SpecialKind; mods: SpecialMod[] }[] {
   const ordinary = new Set(pool.mods.map((m) => m.mod));
   const only = (mods: CraftMod[], flags: AffixFlags): SpecialMod[] =>
     mods.filter((m) => m.side === side).map((mod) => ({ mod, text: modText(mod), flags, ...(mod.lord ? { from: mod.lord } : {}) }));
-  const essences = [...pool.essences].filter(([, mod]) => mod.side === side && !ordinary.has(mod));
+  const essences = essenceMods(pool).filter(([, mod]) => mod.side === side && !ordinary.has(mod));
+  const runes = [...pool.runes].flatMap(([from, mods]) => mods.map((m) => ({ mod: m.mod, from }))).filter(({ mod }) => mod.side === side && !ordinary.has(mod));
   const groups: { kind: SpecialKind; mods: SpecialMod[] }[] = [
     { kind: 'desecrated', mods: only(pool.desecrated, { desecrated: true }) },
     { kind: 'essence', mods: essences.map(([from, mod]) => ({ mod, text: modText(mod), flags: essenceFlags(from), from })) },
+    { kind: 'rune', mods: runes.map(({ mod, from }) => ({ mod, text: modText(mod), flags: {}, from })) },
     { kind: 'bloodforged', mods: only(pool.bloodforged, { bloodforged: true, fractured: true }) },
   ];
   return groups.filter((g) => g.mods.length);
+}
+
+/** What an essence adds: "+(17-20) to Strength, Dexterity or Intelligence" where it's one of a few. */
+export function essenceText({ mods }: EssenceAction): string {
+  const texts = mods.map(modText);
+  const first = texts[0]!;
+  let same = first.length;
+  while (!texts.every((t) => t.startsWith(first.slice(0, same)))) same--;
+  const rest = texts.map((t) => t.slice(same));
+  return texts.length < 2 ? first : `${first.slice(0, same)}${rest.slice(0, -1).join(', ')} or ${rest[rest.length - 1]}`;
 }
 
 /** The tiers of an affix's stat next to its own, for one step up or down; none for mods outside the ordinary pool. */

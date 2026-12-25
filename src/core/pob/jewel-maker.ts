@@ -177,11 +177,13 @@ export function clampRoll(range: Range, value: number | undefined): number {
 /** The line with each range swapped for its roll (the middle when not given). */
 export function rollLine(line: string, values: readonly (number | undefined)[] = []): string {
   let i = 0;
-  return line.replace(RANGE, (_all, a: string, b: string) => {
+  const out = line.replace(RANGE, (_all, a: string, b: string) => {
     const dp = Math.max(decimals(a), decimals(b));
     const range = { min: Math.min(Number(a), Number(b)), max: Math.max(Number(a), Number(b)), step: 10 ** -dp };
     return String(clampRoll(range, values[i++]));
   });
+  // A range that goes below zero ("+(-30-30)%") rolls as "-10%", not "+-10%".
+  return out.replace(/\+-(?=\d)/g, '-');
 }
 
 // ------------------------------------------------------------ unique jewels
@@ -194,6 +196,17 @@ export interface UniqueLine {
   groups?: number[];
   /** PoB's line flags kept for the item text: enchant (Megalomaniac's "Allocates"), desecrated (Heart of the Well). */
   flags?: string[];
+  /** The modifier's kinds ("life", "fire"), which catalysts work by. */
+  tags?: string[];
+  /** One of the lines "Implicits: N" counts. */
+  implicit?: boolean;
+}
+
+/** A unique's base in one version ("Midnight Braid": a Rawhide Belt before 1.0, a Linen Belt since). */
+export interface UniqueBase {
+  name: string;
+  versions?: number[];
+  variants?: number[];
 }
 
 export interface UniqueJewel {
@@ -206,6 +219,8 @@ export interface UniqueJewel {
   limit?: string;
   radius?: string;
   versions: string[];
+  /** PoB's own pick, when the current version isn't the last it lists. */
+  selectedVersion?: number;
   variants: string[];
   /** Variant groups (Pale Sovereign's Demand picks one Lesser, one Moderate and one Greater Affinity). */
   groups: number[];
@@ -218,6 +233,12 @@ export interface UniqueJewel {
   hiddenVariants: number[];
   lines: UniqueLine[];
   flavour?: string;
+  /** Its bases by version, when that changed. */
+  bases?: UniqueBase[];
+  /** Rune sockets it drops with. */
+  sockets?: number;
+  /** The level it needs, when that isn't its base's. */
+  level?: number;
 }
 
 /** "1,3" or "1-3" -> [1, 3] / [1, 2, 3]. */
@@ -245,15 +266,47 @@ function cleanSource(text: string): string {
   return text.replace(/\b[a-z]+\{([^}]*)\}/g, '$1');
 }
 
-/** A unique jewel from PoB's unique list (Data/Uniques/jewel.lua's text). */
-export function parseUnique(raw: string, flavour?: string): UniqueJewel {
+/** The base lines of a unique: usually its second line, but one whose base changed lists each with its version, and a few come after the versions. */
+function uniqueBases(all: string[], isBase: (name: string) => boolean): { bases: UniqueBase[]; at: Set<number> } {
+  const bases: UniqueBase[] = [];
+  const at = new Set<number>();
+  for (let i = 1; i < all.length; i++) {
+    const name = all[i]!.replace(/\{[^}]*\}/g, '').trim();
+    if (isBase(name)) {
+      const base: UniqueBase = { name };
+      const version = /\{version:([^}]*)\}/.exec(all[i]!);
+      const variant = /\{variant:([^}]*)\}/.exec(all[i]!);
+      if (version) base.versions = idList(version[1]!);
+      if (variant) base.variants = idList(variant[1]!);
+      bases.push(base);
+      at.add(i);
+    } else if (bases.length || !/^[A-Z][\w ]*:/.test(all[i]!)) break;
+  }
+  return { bases, at };
+}
+
+/** Patch labels: "Pre 0.4.0", "0.2.0", "Current". */
+const PATCH_LABEL = /^(Pre \d|Current\b|\d+\.\d+(\.\d+)?\b)/i;
+
+/**
+ * A unique from PoB's unique lists (Data/Uniques/jewel.lua's text and its
+ * siblings). `isBase` knows base names, for the uniques whose base isn't
+ * plainly on their second line.
+ */
+export function parseUnique(raw: string, flavour?: string, isBase?: (name: string) => boolean): UniqueJewel {
   const all = raw.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '');
   const name = all[0] ?? '';
-  const base = all[1] ?? '';
+  const found = isBase ? uniqueBases(all, isBase) : undefined;
+  const named = found?.bases.length ? found : undefined;
+  // The last base listed is the current one.
+  const base = named ? named.bases[named.bases.length - 1]!.name : (all[1] ?? '');
   const u: UniqueJewel = { key: `${name}|${base}`, name, base, versions: [], variants: [], groups: [], selectedGroups: {}, alts: 0, selectedAlts: [], hiddenVariants: [], lines: [] };
   if (flavour) u.flavour = flavour;
+  if (named && named.bases.length > 1) u.bases = named.bases;
   const groups = new Set<number>();
-  for (const line of all.slice(2)) {
+  let implicits = 0;
+  for (const [at, line] of all.entries()) {
+    if (at === 0 || (named ? named.at.has(at) : at === 1)) continue;
     let m: RegExpExecArray | null;
     if ((m = /^Source:\s*(.+)$/.exec(line))) u.source = cleanSource(m[1]!);
     else if ((m = /^League:\s*(.+)$/.exec(line))) u.league = m[1]!;
@@ -268,7 +321,11 @@ export function parseUnique(raw: string, flavour?: string): UniqueJewel {
     else if ((m = /^Selected Variant Group:\s*(\d+)\s*=\s*(\d+)/.exec(line))) u.selectedGroups[Number(m[1])] = Number(m[2]);
     else if ((m = /^Has Alt Variant(?: (Two|Three|Four|Five))?:\s*true/i.exec(line))) u.alts = Math.max(u.alts, altIndex(m[1]));
     else if ((m = /^Selected Alt Variant(?: (Two|Three|Four|Five))?:\s*(\d+)/i.exec(line))) u.selectedAlts[altIndex(m[1]) - 1] = Number(m[2]);
-    else if (/^(Selected Version|Implicits|Requires|LevelReq|Item Level|Has Alt Variant[^:]*|Selected Alt Variant[^:]*):/.test(line)) continue;
+    else if ((m = /^Implicits:\s*(\d+)/.exec(line))) implicits = Number(m[1]);
+    else if ((m = /^Sockets:\s*(.+)$/.exec(line))) u.sockets = m[1]!.split(/[\s-]+/).filter((s) => s === 'S').length;
+    else if ((m = /^(?:LevelReq:|Requires Level)\s*(\d+)/.exec(line))) u.level = Number(m[1]);
+    else if ((m = /^Selected Version:\s*(\d+)/.exec(line))) u.selectedVersion = Number(m[1]);
+    else if (/^(Requires|Item Level|Base Type Id|Crafted|Allow Duplicate Variants|Has Alt Variant[^:]*|Selected Alt Variant[^:]*):/.test(line)) continue;
     else {
       const entry: UniqueLine = { text: line };
       const text = line.replace(/\{(\w+)(?::([^}]*))?\}/g, (_all, tag: string, value: string | undefined) => {
@@ -278,15 +335,26 @@ export function parseUnique(raw: string, flavour?: string): UniqueJewel {
         else if (tag === 'group') {
           entry.groups = idList(value);
           for (const g of entry.groups) groups.add(g);
-        }
+        } else if (tag === 'tags') entry.tags = value.split(',').map((t) => t.trim()).filter(Boolean);
         return '';
       });
       entry.text = text.trim();
+      if (implicits > 0) {
+        entry.implicit = true;
+        implicits--;
+      }
       // A tag-only line still counts: it makes a "none" option (No Greater Affinity) pickable.
       if (entry.text || entry.variants) u.lines.push(entry);
     }
   }
   u.groups = [...groups].sort((a, b) => a - b);
+  // Among real choices, the ones that stand for an old patch ("Life (Pre 0.4.0)") aren't offered.
+  if (!patchVariants(u)) {
+    u.variants.forEach((v, i) => {
+      if (/\(Pre \d[\d.]*\)|^Pre \d/i.test(v) && !u.hiddenVariants.includes(i + 1)) u.hiddenVariants.push(i + 1);
+    });
+    if (u.hiddenVariants.length >= u.variants.length) u.hiddenVariants = [];
+  }
   return u;
 }
 
@@ -303,14 +371,14 @@ export interface UniquePick {
   rolls?: Record<number, number[]>;
 }
 
-/** The version a made unique uses: always the latest. */
+/** The version a made unique uses: always the current one. */
 function versionOf(u: UniqueJewel): number | undefined {
-  return u.versions.length ? u.versions.length : undefined;
+  return u.versions.length ? (u.selectedVersion ?? u.versions.length) : undefined;
 }
 
 /** Variants that only stand for old patches ("Pre 0.4.0", "Current"): the maker always uses the current one. */
 export function patchVariants(u: UniqueJewel): boolean {
-  return u.variants.length > 0 && u.variants.every((v) => /^(Pre \d|Current\b)/i.test(v));
+  return u.variants.length > 0 && u.variants.every((v) => PATCH_LABEL.test(v));
 }
 
 function groupEligible(u: UniqueJewel, group: number, variant: number): boolean {
@@ -378,9 +446,11 @@ export function uniqueChoices(u: UniqueJewel, pick: UniquePick = {}): UniqueChoi
       if (v === undefined) break;
       chosen.push(v);
     }
+    // One of Morior Invictus's picks is the patch it dropped in: that one stays "Current", and the others don't offer it.
+    const patch = (v: number) => PATCH_LABEL.test(u.variants[v - 1]!);
     return chosen.map((value, i) => {
       const others = new Set(chosen.filter((_, j) => j !== i));
-      const options = offered.filter((v) => !others.has(v)).map((v) => ({ value: v, label: u.variants[v - 1]! }));
+      const options = offered.filter((v) => (patch(value) ? v === value : !others.has(v) && !patch(v))).map((v) => ({ value: v, label: u.variants[v - 1]! }));
       return i === 0 ? { id: 'variant', options, value } : { id: `alt:${i}`, alt: i, options, value };
     });
   }
@@ -395,7 +465,7 @@ function resolvedPick(u: UniqueJewel, pick: UniquePick): { variants: number[]; g
     if (c.group !== undefined) groups[c.group] = c.value;
     else variants.push(c.value);
   }
-  if (!variants.length) variants.push(u.variants.length);
+  if (!variants.length) variants.push(u.selectedVariant ?? u.variants.length);
   return { variants, groups };
 }
 
@@ -418,6 +488,8 @@ export interface UniqueShownLine {
   /** With the rolls put in. */
   rolled: string;
   flags?: string[];
+  tags?: string[];
+  implicit?: boolean;
   ranges: Range[];
   values: number[];
 }
@@ -433,9 +505,20 @@ export function uniqueLines(u: UniqueJewel, pick: UniquePick = {}): UniqueShownL
     const values = ranges.map((r, i) => clampRoll(r, given[i]));
     const shown: UniqueShownLine = { index, text: line.text, rolled: rollLine(line.text, values), ranges, values };
     if (line.flags) shown.flags = line.flags;
+    if (line.tags) shown.tags = line.tags;
+    if (line.implicit) shown.implicit = true;
     out.push(shown);
   });
   return out;
+}
+
+/** The base it has with these picks: the current version's, or the variant's. */
+export function uniqueBase(u: UniqueJewel, pick: UniquePick = {}): string {
+  if (!u.bases) return u.base;
+  const { variants } = resolvedPick(u, pick);
+  const version = versionOf(u);
+  const fits = u.bases.find((b) => (!b.versions || (version !== undefined && b.versions.includes(version))) && (!b.variants || variants.some((v) => b.variants!.includes(v))));
+  return fits?.name ?? u.base;
 }
 
 /** Lines that describe a jewel rather than give it a modifier. */
@@ -538,10 +621,10 @@ export function magicName(data: JewelData, pick: CraftPick): string {
 const NAME_FIRST = ['Ancient', 'Blood', 'Bramble', 'Brood', 'Carrion', 'Cataclysm', 'Dread', 'Eagle', 'Ember', 'Gale', 'Ghoul', 'Glyph', 'Grim', 'Havoc', 'Hollow', 'Kraken', 'Mind', 'Miracle', 'Morbid', 'Oblivion', 'Pandemonium', 'Rapture', 'Rune', 'Sol', 'Soul', 'Storm', 'Tempest', 'Vengeance', 'Vortex', 'Woe', 'Wrath'];
 const NAME_SECOND = ['Bead', 'Eye', 'Facet', 'Glimmer', 'Heart', 'Ornament', 'Prism', 'Spark', 'Splinter', 'Star', 'Stone', 'Tear'];
 
-/** A rare-style name ("Storm Glimmer"), from a number so tests can pin it. */
-export function rareName(seed = Math.random()): string {
-  const n = Math.floor(Math.abs(seed) * NAME_FIRST.length * NAME_SECOND.length) % (NAME_FIRST.length * NAME_SECOND.length);
-  return `${NAME_FIRST[n % NAME_FIRST.length]} ${NAME_SECOND[Math.floor(n / NAME_FIRST.length)]}`;
+/** A rare-style name ("Storm Glimmer"), from a number so tests can pin it; `second` is the words it can end in. */
+export function rareName(seed = Math.random(), second: readonly string[] = NAME_SECOND): string {
+  const n = Math.floor(Math.abs(seed) * NAME_FIRST.length * second.length) % (NAME_FIRST.length * second.length);
+  return `${NAME_FIRST[n % NAME_FIRST.length]} ${second[Math.floor(n / NAME_FIRST.length)]}`;
 }
 
 // ------------------------------------------------------------ what the uniques do

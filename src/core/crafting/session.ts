@@ -102,7 +102,7 @@ export class CraftSession {
   }
 
   context(omens: ReadonlySet<OmenId>) {
-    return { pool: this.pools.pool(this.item.pool), item: this.item, omens };
+    return { pool: this.pools.of(this.item), item: this.item, omens };
   }
 
   /** Uses a currency; returns why not when it can't be used. */
@@ -129,6 +129,11 @@ export class CraftSession {
     const before = this.taken[this.at - 2]?.item ?? this.start;
     if (last?.label === BY_HAND && goesOn(before, last.item, item)) this.at--;
     this.add(BY_HAND, item, [], note);
+  }
+
+  /** Takes steps made elsewhere from the item as it is now (plan-run.ts). */
+  play(steps: Pick<Step, 'label' | 'item' | 'spent'>[]): void {
+    for (const { label, item, spent } of steps) this.add(label, item, spent);
   }
 
   /** A new step replaces the undone ones. */

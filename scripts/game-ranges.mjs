@@ -9,8 +9,8 @@
 const REPO = 'https://raw.githubusercontent.com/repoe-fork/poe2/master';
 const NUMBER = /\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)|-?\d+(?:\.\d+)?/g;
 
-/** "[Fire|Fire Damage]" and "[Spell]", the export's keyword links, as the game shows them. */
-const plain = (text) => text.replace(/\[(?:[^\]|]*\|)?([^\]]*)\]/g, '$1').split('\n').map((l) => l.trim()).filter(Boolean);
+/** The export's text as lines, with its keyword links ("[Fire|Fire Damage]", "[Spell]") as the game shows them. */
+export const asLines = (text) => text.replace(/\[(?:[^\]|]*\|)?([^\]]*)\]/g, '$1').split('\n').map((l) => l.trim()).filter(Boolean);
 const template = (line) => line.replace(NUMBER, '#').toLowerCase();
 /** A "(min-max)" or a number as [min, max]; the export writes "10% reduced" ranges the other way round. */
 const range = (m) => (m[1] === undefined ? [Number(m[0]), Number(m[0])] : [Number(m[1]), Number(m[2])].sort((a, b) => a - b));
@@ -18,7 +18,7 @@ const ranges = (line) => [...line.matchAll(NUMBER)].map(range);
 
 /** `lines` with the numbers of the same lines in `text`; the same array when none differ. */
 export function withRanges(lines, text) {
-  const fresh = plain(text);
+  const fresh = asLines(text);
   let changed = false;
   const out = lines.map((line) => {
     const match = fresh.find((l) => template(l) === template(line));
@@ -46,7 +46,7 @@ async function get(path) {
  */
 export async function updateRanges(mods) {
   try {
-    const [version, table] = await Promise.all([get('version.txt'), get('data/mods.json')]);
+    const [version, table] = await Promise.all([get('exported-version.txt'), get('data/mods.json')]);
     const game = JSON.parse(table);
     const changed = [];
     for (const mod of mods) {

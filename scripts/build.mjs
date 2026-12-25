@@ -133,8 +133,9 @@ await Promise.all([
   }),
   build({
     ...common,
-    entryPoints: ['src/renderer/crafting/crafting.ts'],
-    outfile: 'dist/renderer/crafting/crafting.js',
+    // The page, and the worker that looks for the cheapest way.
+    entryPoints: ['src/renderer/crafting/crafting.ts', 'src/renderer/crafting/plan-worker.ts'],
+    outdir: 'dist/renderer/crafting',
     platform: 'browser',
     format: 'iife',
   }),

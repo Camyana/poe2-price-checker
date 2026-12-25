@@ -9,6 +9,7 @@ build/voice-pack/
 build/voice-pack.nsh
 build/voices/
 build/ffmpeg/
+build/pob/
 
 # Kept on this PC only, never pushed to GitHub
 backups/

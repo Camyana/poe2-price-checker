@@ -2,7 +2,8 @@ import { parseItem, splitSections } from '../item/parser';
 import type { ItemMod, ParsedItem } from '../item/types';
 import { lineRanges, modTemplate } from '../mods/mod-db';
 import { modBlocks, type ModBlock } from '../mods/tier-check';
-import type { CraftPools } from './pools';
+import { essenceMods, type CraftPools } from './pools';
+import { runeOfLine } from './runes';
 import type { Affix, CraftItem, CraftMod, CraftRarity, ItemPool, Side, StatLine } from './types';
 
 export class CraftImportError extends Error {
@@ -24,7 +25,11 @@ export function importItem(pools: CraftPools, text: string): CraftItem {
   const base = findBase(pools, item);
   if (!base) throw new CraftImportError(`The simulator has no modifiers for ${item.itemClass || 'this kind of item'}.`);
 
-  const pool = pools.pool(base.pool);
+  // A plain copy doesn't say which line belongs to which rune, or how many share one: one each, at most.
+  const enchants = item.mods
+    .filter((m) => m.source === 'enchant' || m.source === 'rune')
+    .map((m) => ({ ...statLine(m), ...(m.source === 'rune' ? { rune: runeOfLine(m.text) ?? '' } : {}) }));
+  const pool = pools.of({ pool: base.pool, enchants });
   return {
     rarity: item.rarity as CraftRarity,
     ...(item.name ? { name: item.name } : {}),
@@ -34,7 +39,8 @@ export function importItem(pools: CraftPools, text: string): CraftItem {
     // Jewels and gear always carry one; 82 is the most a drop gets from a T15 map.
     itemLevel: item.itemLevel ?? 82,
     implicits: item.mods.filter((m) => m.source === 'implicit').map(statLine),
-    enchants: item.mods.filter((m) => m.source === 'enchant' || m.source === 'rune').map(statLine),
+    enchants,
+    ...(item.sockets ? { sockets: item.sockets } : {}),
     affixes: item.rarity === 'Normal' ? [] : readAffixes(pools, pool, text, item),
     ...(item.corrupted ? { corrupted: true } : {}),
     ...(item.sanctified ? { sanctified: true } : {}),
@@ -85,7 +91,7 @@ function findBase(pools: CraftPools, item: ParsedItem): { name: string; itemClas
 function readAffixes(pools: CraftPools, pool: ItemPool, text: string, item: ParsedItem): Affix[] {
   const { blocks, advanced } = modBlocks(text, item);
   // Ordinary mods first: they win when an essence gives the same one.
-  const own = modTable(pool, () => [...pool.mods.map((m) => m.mod), ...pool.desecrated, ...pool.bloodforged, ...pool.essences.values()]);
+  const own = modTable(pool, () => [...pool.mods.map((m) => m.mod), ...pool.desecrated, ...pool.bloodforged, ...essenceMods(pool).map(([, m]) => m)]);
   // An older item can carry a mod its kind no longer rolls.
   const any = modTable(pools, () => pools.data.mods.filter((m) => m.side !== '-'));
   const found: Affix[] = [];

@@ -10,7 +10,7 @@ const bridge: TempleBridge = {
   onState: (listener) => {
     ipcRenderer.on(TEMPLE_IPC.state, (_event, state: TempleState) => listener(state));
   },
-  hover: (over) => ipcRenderer.send(TEMPLE_IPC.hover, over),
+  panel: (place, held) => ipcRenderer.send(TEMPLE_IPC.panel, place, held),
   reread: () => ipcRenderer.send(TEMPLE_IPC.reread),
   close: () => ipcRenderer.send(TEMPLE_IPC.close),
 };

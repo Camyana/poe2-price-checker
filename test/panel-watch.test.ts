@@ -3,12 +3,12 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   changedShare,
+  edited,
   GONE_SHARE,
   gridFromBgrx,
   gridSize,
   isBlank,
   rowsArea,
-  watchChanges,
   watchPanel,
   type CellGrid,
 } from '../src/core/panel-watch';
@@ -188,10 +188,7 @@ describe('watchPanel', () => {
   });
 });
 
-describe('watchChanges', () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
-
+describe('edited', () => {
   const dark = solid(10, 40, [20, 18, 15]);
   /** The dark area with cards on these rows: a bronze line across it for each. */
   const cards = (...rows: number[]): CellGrid => {
@@ -199,49 +196,15 @@ describe('watchChanges', () => {
     for (const r of rows) for (let c = 2; c < 8; c++) rgb.set([120, 90, 50], (r * 10 + c) * 3);
     return { ...dark, rgb };
   };
-  function watch(pictures: (CellGrid[] | undefined | Error)[]) {
-    let n = 0;
-    const onChange = vi.fn();
-    const onError = vi.fn();
-    const grab = async () => {
-      const p = pictures[Math.min(n++, pictures.length - 1)];
-      if (p instanceof Error) throw p;
-      return p;
-    };
-    return { handle: watchChanges({ grab, onChange, onError, intervalMs: 300 }), onChange, onError };
-  }
 
-  it('speaks up once for a card that goes, when the rest have closed up', async () => {
-    const [three, sliding, two] = [cards(5, 15, 25), cards(8, 13, 22), cards(10, 20)];
-    const { onChange } = watch([[three], [three], [sliding], [two], [two]]);
-    await vi.advanceTimersByTimeAsync(300 * 4);
-    expect(onChange).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(300);
-    expect(onChange).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(onChange).toHaveBeenCalledTimes(1);
+  it('sees a card go, in either area', () => {
+    expect(edited([cards(5, 15, 25)], [cards(10, 20)])).toBe(true);
+    expect(edited([dark, cards(9, 12)], [dark, cards(9)])).toBe(false);
+    expect(edited([dark, cards(9, 12)], [dark, dark])).toBe(true);
   });
 
-  it('watches every area, again and again', async () => {
-    const [a, b] = [cards(5), cards(9)];
-    const { onChange } = watch([[a, a], [a, a], [a, b], [a, b], undefined, [a, b], [b, b], [b, b]]);
-    await vi.advanceTimersByTimeAsync(300 * 8);
-    expect(onChange).toHaveBeenCalledTimes(2);
-  });
-
-  it('takes no notice of something passing by', async () => {
-    const { onChange } = watch([[cards(5)], [cards(5)], [cards(9)], [cards(5)]]);
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it('gives up on a screen it cannot see, and stops when told', async () => {
-    const black = watch([[solid(4, 4, [0, 0, 0])]]);
-    await vi.advanceTimersByTimeAsync(300);
-    expect(black.onError).toHaveBeenCalledTimes(1);
-    const { handle, onChange } = watch([[cards(5)], [cards(9)]]);
-    handle.stop();
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(onChange).not.toHaveBeenCalled();
+  it('takes no notice of flicker', () => {
+    const flicker = { ...dark, rgb: dark.rgb.map((v, i) => v + ((i % 7) - 3) * 3) };
+    expect(edited([dark], [flicker])).toBe(false);
   });
 });

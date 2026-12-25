@@ -4,7 +4,7 @@ import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { parseItem } from '../src/core/item/parser';
 import { buildSummary, parseBuild, PobBuildError, slotLabel } from '../src/core/pob/build';
-import { buildEffect, diffItems, guessSlot, slotsFor } from '../src/core/pob/compare';
+import { buildEffect, diffItems, guessSlot, handsHold, slotsFor } from '../src/core/pob/compare';
 import { applyRange, baseClass, isPobItemText, pobItemHeader, pobItemText } from '../src/core/pob/item';
 import { children, parseXml, XmlError } from '../src/core/pob/xml';
 import { BuildSourceError, decodeBuildCode, loadPastedBuild, ninjaCharacter, ninjaIcons, ninjaModel } from '../src/main/pob-sources';
@@ -146,6 +146,24 @@ describe('comparing with a build', () => {
     expect(slotsFor('Jewels', build)).toEqual(['Jewel 26196']);
     expect(guessSlot(ring, build)).toBe('Ring 1');
     expect(guessSlot({ itemClass: 'Jewels', baseType: 'Emerald' }, build)).toBe('Jewel 26196');
+  });
+
+  it('knows what both hands can hold, and the passive it takes', () => {
+    expect(handsHold('Bows', 'Quivers')).toBe(true);
+    expect(handsHold('Bows', 'Bucklers')).toBe(false);
+    expect(handsHold('Bows', 'Wands')).toBe('Arcane Archery');
+    expect(handsHold(undefined, 'Quivers')).toBe(false);
+    expect(handsHold(undefined, 'Foci')).toBe(true);
+    expect(handsHold('Two Hand Maces', 'Tower Shields')).toBe("Giant's Blood");
+    expect(handsHold('Two Hand Maces', 'Quivers')).toBe(false);
+    expect(handsHold('Quarterstaves', 'Bucklers')).toBe(false);
+    expect(handsHold('Staves', 'Foci')).toBe('Instruments of Power');
+    expect(handsHold('Talismans', 'Sceptres')).toBe('Lord of the Wilds');
+    expect(handsHold('One Hand Maces', 'One Hand Swords')).toBe(true);
+    expect(handsHold('One Hand Maces', 'Two Hand Swords')).toBe("Giant's Blood");
+    expect(handsHold('One Hand Maces', 'Spears')).toBe(false);
+    expect(handsHold('Wands', 'Wands')).toBe(false);
+    expect(handsHold('Sceptres', 'Targes')).toBe(true);
   });
 
   it('adds up what changes, and what that does to the build', () => {
