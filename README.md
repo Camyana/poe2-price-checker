@@ -179,6 +179,13 @@ leave that slot empty or pick another key.
 - Hover a listing to see the item. A green ▲ or red ▼ beside a line means it
   is higher or lower than the same stat on your item (hover the arrow for
   yours); equal stats, and stats your item lacks, get no arrow.
+- **Listings**, at the top left, opens the market listings beside the
+  overlay: every item the search found as a full tooltip, with its art, mod
+  tiers, price, gold fee and seller, and the same highlights and arrows.
+  Scrolling down fetches more, ten at a time, up to the first 100 the trade
+  site gives. On each item, the left button copies it (for Path of Building)
+  and the right one opens that seller's listing on the trade site. The panel
+  follows your searches and closes with the overlay.
 - **Esc** or the × button closes it.
 - Right-click the tray icon for the app's windows, a list of its hotkeys,
   **Overlay appearance...** (theme, font, text size, opacity), sign-in and
@@ -1333,7 +1340,9 @@ General > **Open**) opens it; save it, then choose **Reload settings file**
    overlay's check); reruns, Weigh stats and the sale tracker don't.
 5. **Overlay** (`src/main/overlay-window.ts` + `src/renderer/`) shows the
    result beside the cursor without stealing focus. Edited drafts are sent
-   back and re-run by the same provider.
+   back and re-run by the same provider. Its Listings button opens a second
+   window (`src/main/listings-panel.ts` + `src/renderer/listings/`) with the
+   same search's items, fetching more through `SearchProvider.more`.
 
 ### Rate limits
 

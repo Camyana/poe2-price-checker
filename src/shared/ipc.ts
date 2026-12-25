@@ -30,6 +30,9 @@ export const IPC = {
   /** The overlay asks to weigh a unique's rolls; main answers on `weights` as each search comes back. */
   weigh: 'overlay:weigh',
   weights: 'overlay:weights',
+  /** The Listings button: opens or closes the listings panel; main says on `listingsOpen` which it is now. */
+  toggleListings: 'overlay:toggle-listings',
+  listingsOpen: 'overlay:listings-open',
 } as const;
 
 /** The small slice of a parsed item the overlay needs to show a header. */
@@ -111,4 +114,7 @@ export interface OverlayBridge {
   weigh(draft: SearchDraft): void;
   /** Progress and result of weigh(), after every search it makes. */
   onWeights(listener: (report: WeighReport) => void): void;
+  /** Opens the panel with the search's market listings beside the overlay, or closes it. */
+  toggleListings(): void;
+  onListingsOpen(listener: (open: boolean) => void): void;
 }

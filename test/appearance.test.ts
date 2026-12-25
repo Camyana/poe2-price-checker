@@ -104,6 +104,7 @@ describe('appearance settings', () => {
     const dist = 'file:///D:/Dev/poe2-price-checker/dist/renderer';
     expect(isOverlayPage(`${dist}/index.html`)).toBe(true);
     expect(isOverlayPage(`${dist}/tiers/index.html`)).toBe(true);
+    expect(isOverlayPage(`${dist}/listings/index.html`)).toBe(true);
     expect(isOverlayPage(`${dist}/reveal/index.html`)).toBe(true);
     expect(isOverlayPage(`${dist}/biomes/index.html`)).toBe(true);
     expect(isOverlayPage(`${dist}/guide/index.html`)).toBe(true);

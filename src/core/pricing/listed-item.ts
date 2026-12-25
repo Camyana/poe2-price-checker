@@ -67,6 +67,8 @@ export interface ListedItem {
   baseType: string;
   /** Normal, Magic, Rare, Unique, Gem, Currency... */
   rarity: string;
+  /** Its art (trade site image URL). */
+  icon?: string;
   identified: boolean;
   itemLevel?: number;
   /** Item level was one of the search's filters. */
@@ -179,6 +181,8 @@ export function listedItem(raw: unknown): ListedItem | undefined {
   // Magic items have no separate name: their typeLine is the whole name.
   if (name) item.name = stripMarkup(name);
   else if (rarity === 'Magic' && str(raw.typeLine) && raw.typeLine !== baseType) item.name = stripMarkup(raw.typeLine as string);
+  const icon = str(raw.icon);
+  if (icon) item.icon = icon;
   const ilvl = num(raw.ilvl);
   if (ilvl) item.itemLevel = ilvl;
   if (requirements.length) item.requirements = requirements.join(', ');

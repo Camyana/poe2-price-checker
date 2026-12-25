@@ -8,6 +8,7 @@ const common = { bundle: true, sourcemap: true, logLevel: 'info', target: 'es202
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/renderer/guide', { recursive: true });
 await mkdir('dist/renderer/tiers', { recursive: true });
+await mkdir('dist/renderer/listings', { recursive: true });
 await mkdir('dist/renderer/reveal', { recursive: true });
 await mkdir('dist/renderer/biomes', { recursive: true });
 await mkdir('dist/renderer/temple', { recursive: true });
@@ -156,6 +157,21 @@ await Promise.all([
   }),
   build({
     ...common,
+    entryPoints: ['src/preload/listings.ts'],
+    outfile: 'dist/preload/listings.js',
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron'],
+  }),
+  build({
+    ...common,
+    entryPoints: ['src/renderer/listings/listings.ts'],
+    outfile: 'dist/renderer/listings/listings.js',
+    platform: 'browser',
+    format: 'iife',
+  }),
+  build({
+    ...common,
     entryPoints: ['src/preload/money-guides.ts'],
     outfile: 'dist/preload/money-guides.js',
     platform: 'node',
@@ -297,6 +313,8 @@ await cp('src/renderer/guide/index.html', 'dist/renderer/guide/index.html');
 await cp('src/renderer/guide/guide.css', 'dist/renderer/guide/guide.css');
 await cp('src/renderer/tiers/index.html', 'dist/renderer/tiers/index.html');
 await cp('src/renderer/tiers/tiers.css', 'dist/renderer/tiers/tiers.css');
+await cp('src/renderer/listings/index.html', 'dist/renderer/listings/index.html');
+await cp('src/renderer/listings/listings.css', 'dist/renderer/listings/listings.css');
 await cp('src/renderer/reveal/index.html', 'dist/renderer/reveal/index.html');
 await cp('src/renderer/reveal/reveal.css', 'dist/renderer/reveal/reveal.css');
 await cp('src/renderer/biomes/index.html', 'dist/renderer/biomes/index.html');

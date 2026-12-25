@@ -266,6 +266,8 @@ export interface Listing {
   online?: boolean;
   /** Bought straight from the seller's merchant tab: they needn't be online. */
   instantBuyout?: boolean;
+  /** The instant buyout's gold fee. */
+  fee?: number;
   /** What the seller actually asks, when `amount` was converted to another currency. */
   asked?: { amount: number; currency: string };
   /**
@@ -306,6 +308,14 @@ export interface PriceSummary {
    * above are then in exalted.
    */
   shown?: { min: Price; median: Price };
+}
+
+/** The next listings of a trade search (SearchProvider.more). */
+export interface MoreListings {
+  listings: Listing[];
+  /** How many of the search's listings have been fetched now, these included. */
+  fetched: number;
+  currencyIcons?: Record<string, string>;
 }
 
 /** 1 `per` is worth `amount` of `currency`, e.g. 1 divine = 70 exalted. */
@@ -359,6 +369,12 @@ export interface PriceResult {
   listings: Listing[];
   summary: PriceSummary | null;
   tradeUrl?: string;
+  /**
+   * Trade searches: the site's id for the search and the ids of every listing
+   * it found (the site gives the first 100), for fetching more than the
+   * `fetched` first ones shown here (SearchProvider.more).
+   */
+  found?: { id: string; listings: string[]; fetched: number };
   /** Item art URL, when the API provides one. */
   icon?: string;
   /** Divine to exalted rate used for the prices, for bulk exchange results. */

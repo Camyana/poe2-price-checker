@@ -4,7 +4,7 @@
  * the Trade market compares listings with a build's items this way.
  */
 import { baseClass } from '../pob/item';
-import { listedItem, type ListedMod } from '../pricing/listed-item';
+import { listedItem, type ListedItem, type ListedMod } from '../pricing/listed-item';
 
 const SUFFIX: Partial<Record<ListedMod['kind'], string>> = {
   enchant: ' (enchant)',
@@ -21,7 +21,11 @@ const IMPLICIT_SIDE = new Set<ListedMod['kind']>(['enchant', 'rune', 'implicit',
 /** The listed item as game text, or undefined when the listing isn't an item. */
 export function listingText(raw: unknown): string | undefined {
   const item = listedItem(raw);
-  if (!item) return undefined;
+  return item && listedItemText(item);
+}
+
+/** The same for an item already read from its listing (the listings panel's Copy). */
+export function listedItemText(item: ListedItem): string {
   const itemClass = baseClass(item.baseType);
   const sections: string[][] = [];
   const head = [...(itemClass ? [`Item Class: ${itemClass}`] : []), `Rarity: ${item.rarity}`];

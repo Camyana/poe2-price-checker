@@ -11,6 +11,7 @@ import { weighStats, type WeighReport } from './stat-weights';
 import type {
   ExchangeDraft,
   HistoryRange,
+  MoreListings,
   PriceHistory,
   PriceProvider,
   PriceResult,
@@ -124,6 +125,15 @@ export class PriceChecker {
     return weighStats(draft, run, onProgress, stopped);
   }
 
+  /** The next listings of a trade search's result, after the first `from` (the listings panel). */
+  async more(result: PriceResult, from: number): Promise<MoreListings> {
+    const provider = this.providers.find((p) => p.id === result.provider);
+    if (!(provider instanceof SearchProvider)) return { listings: [], fetched: from };
+    const ctx: PricingContext = { ...(await this.context()), reuseMs: RECENT_MS };
+    const more = await provider.more(result, from, ctx);
+    return withIcons(more, ctx);
+  }
+
   /** Re-runs an edited draft (the overlay sends these back). */
   async rerun(draft: QueryDraft): Promise<PriceResult> {
     const provider = this.providers.find((p) => p.id === draft.provider);
@@ -136,7 +146,7 @@ export class PriceChecker {
 }
 
 /** Adds the art for the currencies the result shows. */
-async function withIcons(result: PriceResult, ctx: PricingContext): Promise<PriceResult> {
+async function withIcons<T extends PriceResult | MoreListings>(result: T, ctx: PricingContext): Promise<T> {
   const icons = await currencyIcons(result, ctx);
   return Object.keys(icons).length ? { ...result, currencyIcons: icons } : result;
 }

@@ -50,6 +50,7 @@ import { BaseValuesWindow } from './base-values';
 import { CurrencyExchangeWindow } from './currency-exchange';
 import { checkShippedPob, createPobEngine } from './pob-engine/setup';
 import { TradeMarketWindow } from './trade-market';
+import { ListingsPanel } from './listings-panel';
 import { OverlayWindow } from './overlay-window';
 import { PriceCheckService } from './price-check-service';
 import { isSignedIn, openSignIn, poeFetch, signOut } from './poe-account';
@@ -208,6 +209,8 @@ async function start(): Promise<void> {
     () => service.context(),
     syncCloseKey,
   );
+  // The market listings beside the price check (its Listings button).
+  const listings = new ListingsPanel(overlay, () => service.currentChecker(), (url) => openTradePage(url));
   // "Reload in game" types /reloaditemfilter in the game's chat. e2e runs never
   // type into a real window: they only note which filter asked.
   const filterReloads: string[] = [];
@@ -579,9 +582,13 @@ async function start(): Promise<void> {
   ipcMain.handle(IPC.history, (_e, draft: ExchangeDraft, range: HistoryRange, currency: string) =>
     service.history(draft, range, currency),
   );
-  ipcMain.on(IPC.openExternal, (_e, url: string) => {
-    if (/^https:\/\/(www\.)?pathofexile\.com\//.test(url)) shell.openExternal(url);
-  });
+  /** Trade site pages only, in the browser; e2e runs note them instead. */
+  const openTradePage = (url: string) => {
+    if (e2e) tradeLinks.push(url);
+    else if (/^https:\/\/(www\.)?pathofexile\.com\//.test(url)) void shell.openExternal(url);
+  };
+  ipcMain.on(IPC.openExternal, (_e, url: string) => openTradePage(url));
+  ipcMain.on(IPC.toggleListings, () => listings.toggle());
   ipcMain.on(IPC.close, () => overlay.hide());
   ipcMain.on(IPC.setExactMins, (_e, exact: unknown) => {
     store.get().pricing.exactMins = exact === true;
@@ -880,6 +887,7 @@ async function start(): Promise<void> {
     hotkeys.clearAll();
     foreground.stop();
     overlay.destroy();
+    listings.destroy();
     guide.destroy();
     tiers!.destroy();
     reveal!.destroy();

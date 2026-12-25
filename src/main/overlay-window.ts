@@ -30,6 +30,8 @@ export class OverlayWindow {
   private ready: Promise<void> = Promise.resolve();
   private lastState: OverlayState | null = null;
   private readonly hiddenListeners: (() => void)[] = [];
+  private readonly stateListeners: ((state: OverlayState) => void)[] = [];
+  private readonly placedListeners: (() => void)[] = [];
   /** Height the page last asked for, in CSS pixels. */
   private contentHeight?: number;
   /** How much wider than the panel the page last asked to be (the Min and Max column), in CSS pixels. */
@@ -69,7 +71,7 @@ export class OverlayWindow {
   setSize(options: OverlayOptions): void {
     this.options = options;
     if (this.win && !this.win.isDestroyed()) {
-      this.win.webContents.setZoomFactor(clampNumber(options.scale, 0.5, 2, 1));
+      this.win.webContents.setZoomFactor(this.scale);
       if (this.win.isVisible()) this.place();
       else this.applyBounds();
     }
@@ -100,7 +102,7 @@ export class OverlayWindow {
         contextIsolation: true,
         sandbox: true,
         nodeIntegration: false,
-        zoomFactor: clampNumber(this.options.scale, 0.5, 2, 1),
+        zoomFactor: this.scale,
       },
     });
     // "screen-saver" keeps it above borderless-fullscreen games.
@@ -134,6 +136,23 @@ export class OverlayWindow {
     if (now.x !== next.x || now.y !== next.y || now.width !== next.width || now.height !== next.height) {
       win.setBounds(next);
     }
+    for (const listener of this.placedListeners) listener();
+  }
+
+  /** Called after the overlay was placed or resized. */
+  onPlaced(listener: () => void): void {
+    this.placedListeners.push(listener);
+  }
+
+  /** Where the overlay is, for the listings panel beside it. Undefined until it was opened. */
+  get spot(): { bounds: Rect; workArea: Rect } | undefined {
+    if (!this.win || this.win.isDestroyed() || !this.anchor) return undefined;
+    return { bounds: this.win.getBounds(), workArea: this.anchor.workArea };
+  }
+
+  /** The overlay's zoom (overlay.scale, within its limits). */
+  get scale(): number {
+    return clampNumber(this.options.scale, 0.5, 2, 1);
   }
 
   private fitContent(height: number, sideWidth: number): void {
@@ -164,6 +183,16 @@ export class OverlayWindow {
     this.place();
     overlayGate.show(win);
     this.onVisibilityChange(true);
+  }
+
+  /** Called with every state the overlay shows (a check under way, its result, an error). */
+  onState(listener: (state: OverlayState) => void): void {
+    this.stateListeners.push(listener);
+  }
+
+  /** Tells the page whether the listings panel is open, for its Listings button. */
+  sendListingsOpen(open: boolean): void {
+    if (this.win && !this.win.isDestroyed()) this.win.webContents.send(IPC.listingsOpen, open);
   }
 
   /** Called every time the overlay is closed. */
@@ -252,6 +281,7 @@ export class OverlayWindow {
 
   async send(state: OverlayState): Promise<void> {
     this.lastState = state;
+    for (const listener of this.stateListeners) listener(state);
     const win = this.ensure();
     await this.ready;
     if (!win.isDestroyed()) win.webContents.send(IPC.state, state);

@@ -61,6 +61,36 @@ export function overlayBounds(
   return { x: Math.round(x), y: Math.round(y), width, height };
 }
 
+/** The listings panel's width in CSS pixels (before scaling), the least it is squeezed to, and its gap to the price overlay. */
+export const LISTINGS_WIDTH = 470;
+export const LISTINGS_MIN_WIDTH = 360;
+const LISTINGS_GAP = 6;
+
+/**
+ * Where the listings panel goes: beside the price overlay with their tops
+ * level, as tall as its content up to the work area (it scrolls past that).
+ * On the overlay's left, as the inventory is on its right; on the right when
+ * only that side has room. Narrower when the room is tight, and over the
+ * overlay's edge when neither side fits even the least width.
+ */
+export function listingsBounds(overlay: Rect, workArea: Rect, scale: number, contentHeight?: number): Rect {
+  const height = Math.min(Math.ceil(Math.max(MIN_OVERLAY_HEIGHT, contentHeight ?? 0) * scale), workArea.height);
+  const right = workArea.x + workArea.width;
+  const roomLeft = overlay.x - LISTINGS_GAP - workArea.x;
+  const roomRight = right - (overlay.x + overlay.width + LISTINGS_GAP);
+  const wanted = Math.round(LISTINGS_WIDTH * scale);
+  const least = Math.round(LISTINGS_MIN_WIDTH * scale);
+  const onLeft = roomLeft >= least || roomLeft >= roomRight;
+  const width = clamp(onLeft ? roomLeft : roomRight, least, wanted);
+  const x = onLeft ? overlay.x - LISTINGS_GAP - width : overlay.x + overlay.width + LISTINGS_GAP;
+  return {
+    x: Math.round(clamp(x, workArea.x, right - width)),
+    y: Math.round(clamp(overlay.y, workArea.y, workArea.y + workArea.height - height)),
+    width,
+    height,
+  };
+}
+
 export function clamp(n: number, min: number, max: number): number {
   return Math.min(Math.max(n, min), Math.max(min, max));
 }

@@ -5,7 +5,7 @@ import type { PriceResult, PricingContext } from './types';
  * alchemy...), so the overlay can draw prices as "4 [orb]" like the game.
  * Missing art is left out and the overlay falls back to the short name.
  */
-export async function currencyIcons(result: PriceResult, ctx: PricingContext): Promise<Record<string, string>> {
+export async function currencyIcons(result: Pick<PriceResult, 'listings'> & Partial<PriceResult>, ctx: PricingContext): Promise<Record<string, string>> {
   const ids = new Set<string>();
   const add = (id?: string) => id && ids.add(id);
   for (const l of result.listings) {

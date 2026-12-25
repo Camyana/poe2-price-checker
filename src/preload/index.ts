@@ -30,6 +30,10 @@ const bridge: OverlayBridge = {
   onWeights: (listener) => {
     ipcRenderer.on(IPC.weights, (_event, report: WeighReport) => listener(report));
   },
+  toggleListings: () => ipcRenderer.send(IPC.toggleListings),
+  onListingsOpen: (listener) => {
+    ipcRenderer.on(IPC.listingsOpen, (_event, open: boolean) => listener(open));
+  },
 };
 
 contextBridge.exposeInMainWorld('overlay', bridge);

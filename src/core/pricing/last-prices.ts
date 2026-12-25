@@ -73,9 +73,10 @@ export function itemSignature(item: ParsedItem): string {
   ]);
 }
 
-/** The result without what the greyed-out view never shows (the hover card of each listing). */
+/** The result without what the greyed-out view never shows: each listing's hover card, and the ids of the listings found. */
 function compact(result: PriceResult): PriceResult {
-  const kept: PriceResult = { ...result, listings: result.listings.map(({ item: _card, ...listing }) => listing) };
+  const { found: _found, ...shown } = result;
+  const kept: PriceResult = { ...shown, listings: result.listings.map(({ item: _card, ...listing }) => listing) };
   // A copy, so later changes to the result on screen don't reach the saved one.
   return JSON.parse(JSON.stringify(kept)) as PriceResult;
 }

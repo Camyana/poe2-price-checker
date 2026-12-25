@@ -24,6 +24,7 @@ import { socketFilter } from './sockets';
 import { baseTypeFilter } from './base-type';
 import type {
   Listing,
+  MoreListings,
   PriceProvider,
   PriceResult,
   PricingContext,
@@ -32,6 +33,8 @@ import type {
   UniqueChoice,
 } from './types';
 import { cleanModText, explicitId, type StatIndex, type StatMatch } from '../trade/stat-index';
+import { FETCH_BATCH_SIZE } from '../trade/trade-api';
+import type { FetchedListing } from '../trade/types';
 
 /** The trade site's "Exalted or Divine Orbs" price option. */
 export const EXALTED_OR_DIVINE = 'exalted_divine';
@@ -268,8 +271,7 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
 
     // The player's own listings say nothing about what the item is worth: they are
     // shown, marked, and left out of the estimate and the count.
-    const mine = (draft.excludeAccount || ctx.config.sales?.account || '').trim().toLowerCase();
-    const isOwn = (entry: (typeof fetched)[number]) => !!mine && entry.listing.account?.name?.toLowerCase() === mine;
+    const isOwn = ownListings(draft, ctx);
     const notOwn = (found: typeof search, entries: typeof fetched) => found.total - entries.filter(isOwn).length;
 
     // Nothing listed but the player's own: a check of an item shows the
@@ -293,31 +295,9 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
     ctx.art?.remember(fetched);
     if (shownDraft.uniques) shownDraft = { ...shownDraft, uniques: withArt(shownDraft.uniques, ctx) };
 
-    const listings: Listing[] = [];
-    let own = 0;
-    let unpriced = 0;
-    for (const entry of fetched) {
-      const ownListing = isOwn(entry);
-      if (ownListing) own++;
-      const price = entry.listing.price;
-      if (!price || typeof price.amount !== 'number') {
-        if (!ownListing) unpriced++;
-        continue;
-      }
-      const listing: Listing = {
-        amount: price.amount,
-        currency: price.currency,
-        account: entry.listing.account?.name,
-        indexed: entry.listing.indexed,
-        online: onlineStatus(entry.listing.account),
-      };
-      if (typeof entry.listing.fee === 'number') listing.instantBuyout = true;
-      if (ownListing) listing.own = true;
-      // The item itself, for the hover card, with the lines this search matched.
-      const item = listedItem(entry.item);
-      if (item) listing.item = compareWithYours(markMatches(item, shownDraft), shownDraft);
-      listings.push(listing);
-    }
+    const listings = pricedListings(fetched, shownDraft, isOwn);
+    const own = fetched.filter(isOwn).length;
+    const unpriced = fetched.length - own - listings.filter((l) => !l.own).length;
     const icon = fetched.map((f) => f.item.icon).find((i): i is string => typeof i === 'string');
 
     const warnings: string[] = [];
@@ -353,10 +333,59 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
       summary: (market && summarizeNormalized(others, market)) || summarize(listings.filter((l) => !l.own)),
       estimate: estimateValue(others, total, market),
       tradeUrl: ctx.api.searchPageUrl(draft.league, search.id),
+      found: { id: search.id, listings: search.result, fetched: Math.min(count, search.result.length) },
       icon,
       warnings,
     };
   }
+
+  /**
+   * The listings after the first `from` of a search already run, FETCH_BATCH_SIZE
+   * at a time (one request), for the listings panel. Priced and marked like the first ones.
+   */
+  async more(result: PriceResult, from: number, ctx: PricingContext): Promise<MoreListings> {
+    const { found, draft } = result;
+    if (!found || draft.kind !== 'search') return { listings: [], fetched: from };
+    const next = found.listings.slice(from, from + FETCH_BATCH_SIZE);
+    if (!next.length) return { listings: [], fetched: from };
+    const rates = currencyRates(ctx, draft.league);
+    const fetched = await ctx.api.fetch(found.id, next, { reuseMs: ctx.reuseMs });
+    const listings = pricedListings(fetched, draft, ownListings(draft, ctx));
+    const market = await rates;
+    return { listings: market ? normalizeListings(listings, market) : listings, fetched: from + next.length };
+  }
+}
+
+/** Tells the player's own listings from the rest: the draft's excludeAccount, else the account set in My Sales. */
+function ownListings(draft: SearchDraft, ctx: PricingContext): (entry: FetchedListing) => boolean {
+  const mine = (draft.excludeAccount || ctx.config.sales?.account || '').trim().toLowerCase();
+  return (entry) => !!mine && entry.listing.account?.name?.toLowerCase() === mine;
+}
+
+/** The fetched listings that have a price, each with its item and the lines the search matched marked on it. */
+function pricedListings(fetched: FetchedListing[], draft: SearchDraft, isOwn: (entry: FetchedListing) => boolean): Listing[] {
+  const listings: Listing[] = [];
+  for (const entry of fetched) {
+    const price = entry.listing.price;
+    if (!price || typeof price.amount !== 'number') continue;
+    const listing: Listing = {
+      amount: price.amount,
+      currency: price.currency,
+      account: entry.listing.account?.name,
+      indexed: entry.listing.indexed,
+      online: onlineStatus(entry.listing.account),
+    };
+    if (typeof entry.listing.fee === 'number') {
+      listing.instantBuyout = true;
+      listing.fee = entry.listing.fee;
+    }
+    if (isOwn(entry)) listing.own = true;
+    // The item itself, for the hover card and the listings panel.
+    const item = listedItem(entry.item);
+    if (item) listing.item = compareWithYours(markMatches(item, draft), draft);
+    listings.push(listing);
+  }
+  return listings;
 }
 
 export interface StatDraftOptions {

@@ -46,6 +46,18 @@ const stats = JSON.parse(readFileSync(join(__dirname, '../test/fixtures/stats.js
  */
 const { icon: _icon, ...LISTED_ITEM } = JSON.parse(readFileSync(join(__dirname, '../test/fixtures/listings/fetched-items.json'), 'utf8')).ring[1];
 
+/**
+ * Bows for the listings panel (listings.spec.ts): 23 of 140 can be fetched,
+ * real items (from a live /fetch) with a drawn bow as their art, sold as
+ * instant buyouts from 1 to 23 exalted.
+ */
+export const LISTED_BASE = 'Double Limb Bow';
+const BOW_COUNT = 23;
+const BOW_ART = `data:image/svg+xml,${encodeURIComponent(
+  "<svg xmlns='http://www.w3.org/2000/svg' width='104' height='208' viewBox='0 0 104 208'><path d='M30 8 C96 50 96 158 30 200' fill='none' stroke='#8a6a3c' stroke-width='9'/><path d='M30 8 L30 200' stroke='#cfc6b2' stroke-width='1.5'/><rect x='70' y='88' width='14' height='32' rx='4' fill='#4a2f1c'/></svg>",
+)}`;
+const BOWS = (JSON.parse(readFileSync(join(__dirname, '../test/fixtures/listings/fetched-items.json'), 'utf8')).bow as object[]).map((b) => ({ ...b, icon: BOW_ART }));
+
 const RATE_HEADERS = {
   'X-Rate-Limit-Policy': 'trade-search-request-limit',
   'X-Rate-Limit-Rules': 'Ip',
@@ -343,6 +355,9 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
         return send(weighedSearch(`search${searches.length}`, body as WeighedQuery));
       }
       if (body.query?.type && WHITE_BASES[body.query.type]) return send(whiteBaseSearch(`search${searches.length}`, body as BaseQueryBody));
+      if (body.query?.type === LISTED_BASE) {
+        return send({ id: `search${searches.length}`, result: Array.from({ length: BOW_COUNT }, (_, i) => `bow${i}`), total: 140 });
+      }
       if (body.query?.name === CLOSEST_UNIQUE) return send(closestSearch(`search${searches.length}`, body as WeighedQuery));
       // The unique picker looking up art: one listing of that unique, any status.
       const name = body.query?.name;
@@ -372,6 +387,20 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
           const weighed = /^w([\d.]+)x(\d+)$/.exec(decodeURIComponent(id));
           // A white base's ask in divine: "base<index>:<amount>".
           const base = /^base\d+:([\d.]+)$/.exec(decodeURIComponent(id));
+          const bow = /^bow(\d+)$/.exec(id);
+          if (bow) {
+            const n = Number(bow[1]);
+            return {
+              id,
+              listing: {
+                indexed: new Date(now - n * 5 * 3_600_000).toISOString(),
+                account: { name: `BowSeller${n}#0001` },
+                price: { type: '~price', amount: n + 1, currency: 'exalted' },
+                fee: 1500 * (n + 1),
+              },
+              item: BOWS[n % BOWS.length],
+            };
+          }
           const amount = base ? Number(base[1]) : weighed ? Math.round(PRICES[Number(weighed[2])]! * Number(weighed[1]) * 100) / 100 : (PRICES[i] ?? 10);
           return {
             id,

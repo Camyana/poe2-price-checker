@@ -366,11 +366,11 @@ export function gameFontCss(fileUrl: string): string {
 }
 
 /**
- * The overlay pages (dist/renderer/...): the price check, mod tiers, screen
+ * The overlay pages (dist/renderer/...): the price check and its listings, mod tiers, screen
  * check, biome panel, crafting simulator and campaign guide. The ordinary windows (designer, guides, sales,
  * Appearance) have their own look and are left alone.
  */
-const OVERLAY_PAGE = /\/renderer\/(?:(?:tiers|reveal|biomes|crafting|guide)\/)?index\.html(?:[?#].*)?$/;
+const OVERLAY_PAGE = /\/renderer\/(?:(?:tiers|listings|reveal|biomes|crafting|guide)\/)?index\.html(?:[?#].*)?$/;
 
 export function isOverlayPage(url: string): boolean {
   return url.startsWith('file:') && OVERLAY_PAGE.test(url.replace(/\\/g, '/'));

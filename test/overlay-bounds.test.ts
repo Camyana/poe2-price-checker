@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MIN_OVERLAY_HEIGHT, overlayBounds } from '../src/main/overlay-bounds';
+import { LISTINGS_MIN_WIDTH, LISTINGS_WIDTH, listingsBounds, MIN_OVERLAY_HEIGHT, overlayBounds } from '../src/main/overlay-bounds';
 import { DEFAULT_CONFIG } from '../src/core/config';
 
 const display = { x: 0, y: 0, width: 2560, height: 1440 };
@@ -54,5 +54,37 @@ describe('overlayBounds', () => {
     expect(b.x + b.width).toBeLessThan(2000);
     expect(b.height).toBe(Math.round(800 * scale));
     expect(b.y + b.height).toBeLessThanOrEqual(1400);
+  });
+});
+
+describe('listingsBounds', () => {
+  const overlay = { x: 1067, y: 0, width: 606, height: 900 };
+
+  it('sits on the left of the price overlay, tops level', () => {
+    const b = listingsBounds(overlay, workArea, 1, 700);
+    expect(b).toEqual({ x: 1067 - 6 - LISTINGS_WIDTH, y: 0, width: LISTINGS_WIDTH, height: 700 });
+  });
+
+  it('is as tall as the screen allows, and scales with the overlay', () => {
+    expect(listingsBounds(overlay, workArea, 1, 9000).height).toBe(1400);
+    const small = listingsBounds(overlay, workArea, 0.8, 500);
+    expect([small.width, small.height]).toEqual([Math.round(LISTINGS_WIDTH * 0.8), 400]);
+  });
+
+  it('narrows to the room beside the overlay, and moves up to stay on screen', () => {
+    const b = listingsBounds({ x: 400, y: 600, width: 606, height: 300 }, workArea, 1, 1000);
+    expect(b).toEqual({ x: 0, y: 400, width: 394, height: 1000 });
+  });
+
+  it('goes on the right when only that side has room', () => {
+    const b = listingsBounds({ x: 40, y: 0, width: 606, height: 900 }, workArea, 1, 700);
+    expect(b.x).toBe(40 + 606 + 6);
+    expect(b.width).toBe(LISTINGS_WIDTH);
+  });
+
+  it('keeps its least width, on screen, when neither side has room', () => {
+    const b = listingsBounds({ x: 100, y: 0, width: 606, height: 700 }, { x: 0, y: 0, width: 900, height: 700 }, 1, 700);
+    expect(b.width).toBe(LISTINGS_MIN_WIDTH);
+    expect(b.x + b.width).toBe(900);
   });
 });

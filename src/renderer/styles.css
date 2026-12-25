@@ -179,7 +179,26 @@ html, body {
   font-size: calc(13px * var(--text-scale));
   -webkit-app-region: drag;
 }
-.app-mark { flex: none; color: var(--accent); }
+/* Opens the market listings beside the overlay (listings/); lit while they are open. */
+.listings-button {
+  -webkit-app-region: no-drag;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  margin-left: -4px;
+  padding: 0 8px 0 6px;
+  background: linear-gradient(180deg, var(--button-1), var(--button-2));
+  border: 1px solid var(--frame);
+  border-radius: 2px;
+  color: var(--gold-1);
+  font: inherit;
+  cursor: pointer;
+}
+.listings-button:hover:not(:disabled) { border-color: var(--frame-hi); color: var(--accent-strong); }
+.listings-button[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); color: var(--accent-strong); }
+.listings-button:disabled { cursor: default; opacity: 0.4; }
 .app-title { color: var(--title-text); white-space: nowrap; }
 .league {
   min-width: 0;

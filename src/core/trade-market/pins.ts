@@ -99,13 +99,19 @@ export function pinSearch(pin: Pin): { kind: TradeKind; body: Record<string, unk
     return { kind: 'search', body: { query, sort: { price: 'asc' } } };
   }
   const body: Record<string, unknown> = pin.search
-    ? (JSON.parse(JSON.stringify(pin.search.body)) as Record<string, unknown>)
+    ? pin.search.body
     : { query: { status: { option: 'any' }, type: pin.base, ...(pin.name ? { name: pin.name } : {}) }, sort: { price: 'asc' } };
+  return { kind: 'search', body: fromSeller(body, pin.seller) };
+}
+
+/** A copy of a trade search's body, narrowed to one seller's listings. */
+export function fromSeller(search: object, seller: string): Record<string, unknown> {
+  const body = JSON.parse(JSON.stringify(search)) as Record<string, unknown>;
   const query = isObject(body.query) ? body.query : (body.query = {});
   const filters = isObject(query.filters) ? query.filters : (query.filters = {});
   const trade = isObject(filters.trade_filters) ? filters.trade_filters : (filters.trade_filters = {});
   const tradeFilters = isObject(trade.filters) ? trade.filters : (trade.filters = {});
   // The site's "Seller Account" filter (checked live Dec 14, see core/sales/scan.ts).
-  tradeFilters.account = { input: pin.seller };
-  return { kind: 'search', body };
+  tradeFilters.account = { input: seller };
+  return body;
 }
