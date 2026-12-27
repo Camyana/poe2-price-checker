@@ -4,7 +4,7 @@
 //
 // Electron's app.isPackaged is not enough on its own: it only checks that the
 // exe is not called electron.exe. The Start menu shortcut and npm start run a
-// renamed copy of Electron ("PoE2 Price Checker.exe", scripts/electron-dev.mjs),
+// renamed copy of Electron ("PoE2 Buddy.exe", scripts/electron-dev.mjs),
 // so a copy run from source also says it is packaged, and its resources
 // folder (node_modules\.poe2pc-electron\...\resources) has no voices
 // (Dec 16 2026, Electron 45.7.0).

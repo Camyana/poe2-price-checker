@@ -565,8 +565,8 @@ async function start(): Promise<void> {
     dashboard.refresh();
     tray?.setToolTip(
       ok
-        ? `PoE2 Price Checker: ${config.hotkeys.priceCheck} to check an item`
-        : `PoE2 Price Checker: hotkey ${config.hotkeys.priceCheck} is unavailable`,
+        ? `PoE2 Buddy: ${config.hotkeys.priceCheck} to check an item`
+        : `PoE2 Buddy: hotkey ${config.hotkeys.priceCheck} is unavailable`,
     );
   };
 
@@ -678,7 +678,7 @@ async function start(): Promise<void> {
     const taken = Object.values(takenKeys()).filter(Boolean).length;
     const openMap = mapTracker.openMap;
     return [
-      { label: `PoE2 Price Checker v${app.getVersion()}${updater.enabled ? '' : ' (dev copy)'}`, enabled: false },
+      { label: `PoE2 Buddy v${app.getVersion()}${updater.enabled ? '' : ' (dev copy)'}`, enabled: false },
       { type: 'separator' },
       { label: withKey('Dashboard', keys.dashboard, dashboardKeyOk), click: () => dashboard.open() },
       { label: 'Trade market (WIP)', click: () => tradeMarket.open() },

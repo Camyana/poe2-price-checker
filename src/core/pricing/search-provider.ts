@@ -755,6 +755,11 @@ function rolledBoosts(item: ParsedItem, rolls: (UniqueRoll | undefined)[]): Set<
 /** Starts a unique's mod on when its roll varies between copies, and says why. */
 function judgeUniqueRoll(draft: StatFilterDraft, roll: UniqueRoll | undefined, value: number | undefined, covered: boolean): void {
   if (!roll) return;
+  if (roll.choices) {
+    draft.enabled = true;
+    draft.why = `Copies of this unique differ here (${roll.choices}), so the search asks for yours. Starts on.`;
+    return;
+  }
   if (roll.position !== undefined && roll.range) draft.roll = { percent: Math.round(roll.position * 100), range: roll.range };
   const rolls = roll.range ? `Rolls ${roll.range}` : 'Can roll';
   if (!roll.rolled) {

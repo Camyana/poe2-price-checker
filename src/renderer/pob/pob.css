@@ -19,6 +19,10 @@
   font: 15px/1 var(--serif);
   letter-spacing: 0.03em;
 }
+/* The smallest windows: room for the engine chip beside the tabs. */
+@media (max-width: 1180px) {
+  .pob-tab { padding: 0 8px; }
+}
 .pob-tab:hover { color: var(--text); background: rgba(255, 255, 255, 0.03); }
 .pob-tab.on { color: var(--gold-bright); border-color: var(--gold-line); background: linear-gradient(180deg, rgba(240, 169, 59, 0.14), var(--bg)); }
 .pob-tab.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--bg); }

@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import type { AppConfig } from '../core/config';
+import { defaultMapsFolder } from '../core/maps/folder';
 import {
   buildWatchList,
   cleanWatchSettings,
@@ -158,7 +159,7 @@ export class MapTracker {
 
   /** Where videos and clips go. */
   get folder(): string {
-    return this.opts.config().folder || join(app.getPath('videos'), 'PoE2 Price Checker');
+    return this.opts.config().folder || defaultMapsFolder(app.getPath('videos'), existsSync);
   }
 
   private get recordingWanted(): boolean {

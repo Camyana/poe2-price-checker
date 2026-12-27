@@ -1,0 +1,21 @@
+Item Class: Jewels
+Rarity: Unique
+Controlled Metamorphosis
+Diamond
+--------
+Limited to: 1
+Radius: Variable
+--------
+Item Level: 84
+--------
+{ Unique Modifier }
+Passives in Radius can be Allocated without being connected to your tree
+{ Unique Modifier — Elemental, Fire, Cold, Lightning, Resistance }
+-10(-20--5)% to all Elemental Resistances
+{ Unique Modifier }
+Only affects Passives in Very Large Ring(Very Small-Massive Ring)
+--------
+Our world was dying, but we chose to survive.
+We broke free from the chains within.
+--------
+Place into an allocated Jewel Socket on the Passive Skill Tree. Right click to remove from the Socket.

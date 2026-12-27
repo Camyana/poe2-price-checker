@@ -23,7 +23,10 @@
   !define VOICE_PACK_COUNT 0
 !endif
 
-!define VOICE_PACK_KEY "Software\${PRODUCT_NAME}\Voice pack"
+; The app's name until 0.1.18, kept so updates still find the choice and the
+; clips an older installer recorded.
+!define VOICE_PACK_PARENT "Software\PoE2 Price Checker"
+!define VOICE_PACK_KEY "${VOICE_PACK_PARENT}\Voice pack"
 !define VOICE_PACK_GAME_DIR "$DOCUMENTS\My Games\Path of Exile 2"
 
 !if ${VOICE_PACK_COUNT} > 0
@@ -154,7 +157,7 @@
         ${EndIf}
       ${EndIf}
       DeleteRegKey HKCU "${VOICE_PACK_KEY}"
-      DeleteRegKey /ifempty HKCU "Software\${PRODUCT_NAME}"
+      DeleteRegKey /ifempty HKCU "${VOICE_PACK_PARENT}"
 
       ${If} $installMode == "all"
         SetShellVarContext all

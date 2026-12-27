@@ -11,6 +11,7 @@ import { gridSize, rowsArea, watchPanel, type CellGrid } from '../core/panel-wat
 import { scrollZone, ScrollWatch } from '../core/scroll-watch';
 import { colOf, rowOf } from '../core/temple/board';
 import { editDistance, squash } from '../core/text-distance';
+import { iconsFor } from '../core/pricing/currency-icons';
 import {
   findRewardList,
   fuzzyNameLookup,
@@ -532,7 +533,8 @@ export class RevealOverlay {
   private async showRewardRows(list: RewardList, ctx: PricingContext, display: Display): Promise<void> {
     this.stopRewardRun();
     const priced = await priceRewardRows(list.rows, ctx);
-    const state = () => this.rewardState(priced, display, list.columnX);
+    const icons = await iconsFor([priced.currency, 'divine'], ctx);
+    const state = () => this.rewardState(priced, icons, display, list.columnX);
     await this.show(display, state());
     if (!this.win || !overlayGate.isOpen(this.win)) return;
     const where = listPlace(list, display);
@@ -553,13 +555,15 @@ export class RevealOverlay {
   }
 
   /** `columnX` is in screen DIPs, like the rows; both move to window coordinates. */
-  private rewardState(priced: RewardPrices, display: Display, columnX: number | undefined): RevealState {
+  private rewardState(priced: RewardPrices, currencyIcons: Record<string, string>, display: Display, columnX: number | undefined): RevealState {
     const { x: ox, y: oy } = display.bounds;
     return {
       status: 'rewards',
       rows: priced.rows.map((r) => ({ ...r, box: { ...r.box, x: r.box.x - ox, y: r.box.y - oy } })),
       ...(columnX !== undefined ? { columnX: columnX - ox } : {}),
       currency: priced.currency,
+      perDivine: priced.perDivine,
+      currencyIcons,
       source: priced.source,
       best: priced.best,
       warning: priced.warning,

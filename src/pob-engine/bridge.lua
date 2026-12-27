@@ -1,4 +1,4 @@
--- PoE2 Price Checker: runs Path of Building (PoE2)'s own calculations without
+-- PoE2 Buddy: runs Path of Building (PoE2)'s own calculations without
 -- its window, for the Trade market's Compare.
 --
 -- Loaded by the engine host with PoB's own LuaJIT (lua51.dll) and PoB's folder

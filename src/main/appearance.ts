@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, type WebContents } from 'electron';
 import { openAppWindow, type AppWindow, type PageHost } from './hosted-page';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   appearanceCss,
   DEFAULT_APPEARANCE,
@@ -13,6 +14,9 @@ import {
 import { APPEARANCE_IPC, type AppearanceState } from '../shared/appearance-ipc';
 import type { ConfigStore } from './config-store';
 import { log } from './logger';
+
+/** A theme's picture (dist/renderer/themes/) as the overlays load it. */
+const themeArtUrl = (file: string): string => pathToFileURL(join(__dirname, '../renderer/themes', file)).href;
 
 /**
  * Styles every overlay window (price check, mod tiers, screen check, campaign
@@ -27,7 +31,7 @@ export class OverlayAppearance {
   private readonly inserted = new Map<WebContents, string>();
 
   constructor(private readonly settings: () => Partial<AppearanceSettings>) {
-    this.css = appearanceCss(settings());
+    this.css = appearanceCss(settings(), themeArtUrl);
     app.on('web-contents-created', (_e, contents) => {
       contents.on('dom-ready', () => {
         // A new page: the last sheet went with the old one.
@@ -40,7 +44,7 @@ export class OverlayAppearance {
 
   /** Restyles every open overlay from the current settings. */
   apply(): void {
-    this.css = appearanceCss(this.settings());
+    this.css = appearanceCss(this.settings(), themeArtUrl);
     for (const contents of [...this.inserted.keys()]) void this.insert(contents);
   }
 

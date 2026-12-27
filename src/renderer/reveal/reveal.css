@@ -116,6 +116,10 @@ html, body { height: 100%; }
 }
 .reveal-badge .price.best { color: var(--gold-1); }
 .reveal-badge .price small { font-family: var(--sans); font-size: calc(11px * var(--text-scale)); font-weight: 600; color: var(--muted); }
+/* The price of one, in the small text after the total. */
+.reveal-badge .each { display: inline-flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
+.reveal-badge .each .cur-icon { width: 16px; height: 16px; }
+.reveal-badge .each.has-icon .cur { display: none; }
 .reveal-badge .price.pending { display: flex; align-items: center; height: 19px; }
 .reveal-badge .price.pending .spinner { width: 13px; height: 13px; }
 .reveal-badge.is-best { border-color: var(--gold-1); box-shadow: 0 0 14px color-mix(in srgb, var(--gold-1) 35%, transparent), 0 4px 18px rgba(0, 0, 0, 0.45); }

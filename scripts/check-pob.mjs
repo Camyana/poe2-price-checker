@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-const exe = resolve(process.argv[2] ?? join(import.meta.dirname, '..', 'release', 'win-unpacked', 'PoE2 Price Checker.exe'));
+const exe = resolve(process.argv[2] ?? join(import.meta.dirname, '..', 'release', 'win-unpacked', 'PoE2 Buddy.exe'));
 if (!existsSync(exe)) fail(`${exe} isn't there. Build it first (npm run dist:win).`);
 const out = join(mkdtempSync(join(tmpdir(), 'poe2pc-check-')), 'pob.json');
 const run = spawnSync(exe, [`--check-pob=${out}`], { stdio: 'ignore', timeout: 180_000 });

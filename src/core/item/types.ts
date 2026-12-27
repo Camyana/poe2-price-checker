@@ -41,6 +41,12 @@ export interface ItemMod {
    */
   ranges?: (RollRange | undefined)[];
   /**
+   * The first and last word a line can roll, when it rolls a word and not a
+   * number: "Only affects Passives in Large Ring(Very Small-Massive Ring)" ->
+   * "Very Small-Massive Ring". Only the advanced copy says.
+   */
+  choices?: string;
+  /**
    * The advanced copy listed it under a "{ ... Modifier }" header, so it is
    * certainly a mod line and not flavour text, numbers or not.
    */

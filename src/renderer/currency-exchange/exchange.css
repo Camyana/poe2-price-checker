@@ -78,7 +78,8 @@ button { cursor: pointer; }
   background: linear-gradient(180deg, rgba(30, 26, 22, 0.96), rgba(16, 15, 17, 0.96));
 }
 .brand { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
-.brand-mark { width: 16px; height: 16px; transform: rotate(45deg); border: 2px solid var(--gold); box-shadow: 0 0 10px rgba(240, 169, 59, 0.5); }
+/* The page's icon, the same as in the app's menu (dashboard/icons). */
+.brand-mark { flex: none; width: 28px; height: 28px; }
 .brand-name { font-family: var(--serif); font-size: 18px; color: var(--gold); letter-spacing: 0.04em; }
 
 .rates { flex: 1; display: flex; align-items: center; gap: 16px; min-width: 0; white-space: nowrap; overflow: hidden; color: var(--muted); font-size: 12px; }

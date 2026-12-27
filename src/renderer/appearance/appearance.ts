@@ -60,6 +60,9 @@ function applyVars(node: HTMLElement, vars: Record<string, string>): void {
   setVars.set(node, Object.keys(vars));
 }
 
+/** A theme's picture (renderer/themes/) for the preview and the picker. */
+const themeArtUrl = (file: string) => new URL(`../themes/${file}`, location.href).href;
+
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 
 // ---------------------------------------------------------------- Saving
@@ -95,7 +98,7 @@ function themeCard(theme: OverlayTheme): HTMLElement {
     el('span', { class: 'swatch-mod' }, '+92 to Life'),
     el('span', { class: 'swatch-price' }, '4.5 div'),
   );
-  applyVars(sample, appearanceVars({ theme: theme.id, opacity: 1 }));
+  applyVars(sample, appearanceVars({ theme: theme.id, opacity: 1 }, themeArtUrl));
   const card = el(
     'button',
     { type: 'button', class: 'theme', role: 'radio', 'data-theme': theme.id, title: theme.blurb },
@@ -413,7 +416,7 @@ function buildPreview(): void {
 function paint(): void {
   if (!state) return;
   const { appearance, overlayScale } = state;
-  applyVars(previewEl, appearanceVars(appearance));
+  applyVars(previewEl, appearanceVars(appearance, themeArtUrl));
   // CSS zoom, as the overlay's own zoom factor: the panel grows, width included.
   priceSample.style.setProperty('zoom', String(overlayScale));
   for (const card of themesEl.querySelectorAll<HTMLElement>('.theme')) {

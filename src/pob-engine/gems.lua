@@ -1,4 +1,4 @@
--- PoE2 Price Checker: the build's gems, for the Path of Building page's Skills tab.
+-- PoE2 Buddy: the build's gems, for the Path of Building page's Skills tab.
 --
 -- Loaded by bridge.lua, which hands over its call table and helpers:
 --

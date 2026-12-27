@@ -62,6 +62,58 @@ test('prices each row of a reward list with Currency Exchange prices', async () 
   await page.screenshot({ path: join(root, 'e2e/screenshots', 'reward-prices.png'), omitBackground: true });
 });
 
+test('shows a row worth half a divine or more in divines', async () => {
+  const lines = [right('5x Chaos Orb', 300, 145), right('6x Chaos Orb', 363, 145), right('1x Divine Orb', 426, 150), right('3x Divine Orb', 489, 150)];
+  const shown = await app.evaluate(async (_e, l) => {
+    return (globalThis as unknown as { __poe2pc: { rewardLines(l: unknown): Promise<boolean> } }).__poe2pc.rewardLines(l);
+  }, lines);
+  expect(shown).toBe(true);
+
+  const find = () => app.windows().find((w) => w.url().includes('/reveal/'));
+  await expect.poll(() => !!find(), { timeout: 15_000 }).toBe(true);
+  const page = find()!;
+  const badges = page.locator('.reveal-badge.reward');
+  // Mock poe.ninja: a divine is 70 ex and a chaos 6 ex, so 5 chaos are 30 ex and 6 are 36 ex.
+  await expect(badges.locator('.price')).toHaveText(['30 ex', '0.51 div', '1 div', '3 div']);
+  await expect(badges.nth(1)).toContainText('6 ex each');
+  await expect(badges.nth(3)).toContainText('1 div each');
+  await expect(badges.nth(3)).toHaveClass(/is-best/);
+
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.screenshot({ path: join(root, 'e2e/screenshots', 'reward-prices-divine.png'), omitBackground: true });
+});
+
+test('draws prices with the currency art once it loads', async () => {
+  const orb = (colour: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="26" fill="${colour}"/></svg>`;
+  await app.context().route('https://web.poecdn.com/**', (route) =>
+    route.fulfill({ contentType: 'image/svg+xml', body: orb(route.request().url().includes('divine') ? '#e0c070' : '#b0a090') }),
+  );
+  server.images.exalted = 'https://web.poecdn.com/exalted.png';
+  server.images.divine = 'https://web.poecdn.com/divine.png';
+  const lines = [right('5x Chaos Orb', 300, 145), right('6x Chaos Orb', 363, 145), right('Support: Concussive Runes', 426, 303)];
+  await app.evaluate(async (_e, l) => {
+    return (globalThis as unknown as { __poe2pc: { rewardLines(l: unknown): Promise<boolean> } }).__poe2pc.rewardLines(l);
+  }, lines);
+
+  const find = () => app.windows().find((w) => w.url().includes('/reveal/'));
+  await expect.poll(() => !!find(), { timeout: 15_000 }).toBe(true);
+  const page = find()!;
+  const badges = page.locator('.reveal-badge.reward');
+  await expect(badges).toHaveCount(3);
+  // The gem's price comes in later and draws the tags again: the orbs are there on all three.
+  await expect(badges.nth(2).locator('.price')).toHaveText('5 ex', { timeout: 20_000 });
+  for (const [row, art] of [[0, 'exalted'], [1, 'divine'], [2, 'exalted']] as const) {
+    await expect(badges.nth(row).locator('.price')).toHaveClass(/has-icon/);
+    await expect(badges.nth(row).locator('.price img')).toHaveAttribute('src', `https://web.poecdn.com/${art}.png`);
+    await expect(badges.nth(row).locator('.price .cur')).toBeHidden();
+  }
+  // The price of one gets its own orb: 6 ex each under 0.51 div.
+  await expect(badges.nth(1).locator('.each img')).toHaveAttribute('src', 'https://web.poecdn.com/exalted.png');
+
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.screenshot({ path: join(root, 'e2e/screenshots', 'reward-prices-icons.png'), omitBackground: true });
+});
+
 test('prices the gems of a Runeshape Combinations list on the trade site', async () => {
   const RUNESHAPE = [
     right('Skill Level 20: Conductive Runes', 300, 360),

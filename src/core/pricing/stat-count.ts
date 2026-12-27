@@ -16,8 +16,18 @@ export function groupUnits(group: StatGroupDraft): number {
 }
 
 /**
- * With many filters on, requiring every one of them usually finds nothing.
- * From 4 enabled filters up, let `allowMissing` of them be absent.
+ * Which filters are on, as text to compare. When it changes, "match n" goes
+ * back to all of them: an n kept from before is looser with one filter more.
+ * A 2 of 3 became 2 of 4 when lightning damage was switched on, and the
+ * cheapest price fell instead of rising (2026-12-26).
+ */
+export function selectionKey(stats: StatFilterDraft[], groups: StatGroupDraft[] = []): string {
+  return [...stats.map((s) => (s.enabled ? '1' : '0')), ...groups.map(groupUnits)].join();
+}
+
+/**
+ * All of the enabled filters (undefined), unless pricing.allowMissingFilters
+ * lets `allowMissing` of them be absent, from 4 enabled filters up.
  * Kept free of heavy imports: the overlay recomputes it as switches change.
  */
 export function defaultStatCount(

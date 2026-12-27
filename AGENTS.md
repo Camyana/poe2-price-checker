@@ -11,7 +11,7 @@ first. `CLAUDE.md` imports it for Claude Code.
 
 ## What this is
 
-PoE2 Price Checker is a Windows tray app for Path of Exile 2, built with
+PoE2 Buddy is a Windows tray app for Path of Exile 2, built with
 Electron and TypeScript. Hover an item in game, press a hotkey, and a
 transparent always-on-top overlay shows prices from the official trade site.
 It also has a loot filter designer, a campaign guide overlay, a mod tier
@@ -74,7 +74,7 @@ src/
 test/         Vitest unit tests, fixtures in test/fixtures/ (item text, filters, trade responses).
 e2e/          Playwright tests that drive the built app, plus mock servers.
 scripts/      Build, dev launcher, data generators, installer and release helpers (.mjs).
-assets/       Icon, and PowerShell helpers: ocr.ps1 (Windows OCR), foreground.ps1 (focused window),
+assets/       The logo (icon.ico: exe and installer, icon*.png: tray, 16 px at each display scale), and PowerShell helpers: ocr.ps1 (Windows OCR), foreground.ps1 (focused window),
               focus-game.ps1 (brings the game to the front),
               game-audio.ps1 (records only the game's sound, for Map history).
 build/        installer.nsh (NSIS additions for the voice pack page); ffmpeg/ (not in git: the ffmpeg
@@ -423,7 +423,10 @@ in `main/index.ts`. Add its `shared/`, `preload/` and `renderer/<name>/`
 files, then its two esbuild entries and the `index.html`/CSS copies in
 `scripts/build.mjs`. Create it in `start()` in `main/index.ts` and give it a
 tray menu entry and a dashboard tile (`featureTiles` in `core/dashboard.ts`,
-opened through `launchers` in `main/index.ts`). e2e tests find an app's page
+opened through `launchers` in `main/index.ts`) with its icon,
+`renderer/dashboard/icons/<featureId>.png` (56 x 56, transparent, readable at
+24 px on near black; a test wants one per tile), which its page's heading
+shows too (`.brand-mark`). e2e tests find an app's page
 with `appPage(app, '/<name>/')` (`e2e/app-page.ts`). Keep
 `contextIsolation: true`, `sandbox: true` and `nodeIntegration: false`, and a
 Content-Security-Policy meta tag in its `index.html` (list any image hosts
@@ -446,7 +449,12 @@ you load from there).
   each overlay page as an `html:root` block (`OverlayAppearance` in
   `main/appearance.ts`); a new overlay page must match `isOverlayPage` in
   `core/appearance.ts`, and a new variable a theme sets must be declared in
-  `styles.css` (`test/appearance.test.ts` checks that).
+  `styles.css` (`test/appearance.test.ts` checks that);
+- give a panel `background: var(--panel-art), var(--bg)`, not `var(--bg)`
+  alone, so a theme with a picture (`art` in `core/appearance.ts`, files in
+  `renderer/themes/`) reaches it. The pictures are seamless tiles, clear apart
+  from their glow. Columns of numbers get `var(--number-shade)` over it, so a
+  star never reads as a decimal point.
 
 **Change the campaign route.** Edit `src/core/guide/campaign.ts`. Zone names
 must match the game's spelling, because the guide follows `Client.txt`; give
@@ -485,6 +493,13 @@ table's tiers against items copied from the game.
 
 ## Things that are easy to get wrong
 
+- The app was called PoE2 Price Checker up to 0.1.18. The name people see is
+  PoE2 Buddy; the internal id stays `poe2-price-checker`: the package name
+  (which names the settings folder and the updater's cache), `build.appId`
+  (how an update finds the installed copy), the GitHub repo and the
+  User-Agent. The voice pack's registry key (`build/installer.nsh`) and an
+  existing map videos folder (`core/maps/folder.ts`) keep the old name too.
+  Changing any of these loses players' settings, clips or updates.
 - `src/core` must not import `electron` or anything from `src/main`. The
   renderer may import pure `core` modules; esbuild bundles them in.
 - Never call the trade site with plain `fetch`. Use the `TradeApi` from
@@ -517,7 +532,7 @@ table's tiers against items copied from the game.
 - Test hooks exist only with `POE2PC_E2E=1`; don't add test-only behaviour
   that runs without it.
 - `app.isPackaged` is true for a copy run from source too: `npm start` and the
-  Start menu shortcut run a renamed Electron ("PoE2 Price Checker.exe"), and
+  Start menu shortcut run a renamed Electron ("PoE2 Buddy.exe"), and
   Electron only checks the exe's name. To ask whether this is an installed
   build, use `isInstalledBuild` in `src/main/voices-dir.ts` (the app sits in
   its resources folder); the voice packs folder comes from `resolveVoicesDir`

@@ -24,6 +24,10 @@ export type RevealState =
        */
       columnX?: number;
       currency: string;
+      /** How much of `currency` one divine is worth, to show big prices in divines (tagPrice). */
+      perDivine?: number;
+      /** Currency art by currency id ("exalted" -> image URL), for drawing prices. */
+      currencyIcons: Record<string, string>;
       source: string;
       best?: number;
       warning?: string;

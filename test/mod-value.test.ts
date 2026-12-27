@@ -5,7 +5,7 @@ import { propertyDrafts } from '../src/core/pricing/properties';
 import { SearchProvider, statDrafts } from '../src/core/pricing/search-provider';
 import { defaultStatCount } from '../src/core/pricing/stat-count';
 import type { PricingContext } from '../src/core/pricing/types';
-import { DEFAULT_CONFIG } from '../src/core/config';
+import { DEFAULT_CONFIG, type AppConfig } from '../src/core/config';
 import { StatIndex } from '../src/core/trade/stat-index';
 import type { TradeStatGroup } from '../src/core/trade/types';
 import { fixture, fixtureJson } from './helpers';
@@ -347,8 +347,8 @@ describe('mods with more than one line', () => {
 });
 
 describe('match count with value rules', () => {
-  const draftFor = async (name: string, autoSelectMods: boolean) => {
-    const config = { ...DEFAULT_CONFIG, pricing: { ...DEFAULT_CONFIG.pricing, autoSelectMods } };
+  const draftFor = async (name: string, autoSelectMods: boolean, pricing: Partial<AppConfig['pricing']> = {}) => {
+    const config = { ...DEFAULT_CONFIG, pricing: { ...DEFAULT_CONFIG.pricing, autoSelectMods, ...pricing } };
     const ctx = { league: 'Mock', config, data: { stats: async () => live } } as unknown as PricingContext;
     return new SearchProvider().createDraft(parseItem(fixture(`items/${name}`)), ctx);
   };
@@ -366,8 +366,10 @@ describe('match count with value rules', () => {
     expect(defaultStatCount(draft.stats, draft.allowMissing!)).toBeUndefined();
   });
 
-  it('keeps the missing-filter allowance for the everything-on default', async () => {
+  it('requires every filter with everything on too, unless the setting allows a missing one', async () => {
     const draft = await draftFor('rare-ring-amethyst.txt', false);
-    expect(draft.allowMissing).toBe(DEFAULT_CONFIG.pricing.allowMissingFilters);
+    expect(draft.allowMissing).toBe(0);
+    expect(draft.statCount).toBeUndefined();
+    expect((await draftFor('rare-ring-amethyst.txt', false, { allowMissingFilters: 1 })).allowMissing).toBe(1);
   });
 });

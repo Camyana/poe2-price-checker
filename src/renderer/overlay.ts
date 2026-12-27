@@ -14,7 +14,7 @@ import type {
   Toggle,
 } from '../core/pricing/types';
 import { reliabilityLevel, type ValueEstimate } from '../core/pricing/estimate';
-import { clampStatCount, defaultStatCount, matchUnits } from '../core/pricing/stat-count';
+import { clampStatCount, defaultStatCount, matchUnits, selectionKey } from '../core/pricing/stat-count';
 import { minPercentFor, propertyMin, statBounds } from '../core/pricing/bounds';
 import { ownRarity } from '../core/pricing/rarity';
 import { isWaystoneDraft } from '../core/pricing/waystone';
@@ -1490,15 +1490,19 @@ function renderListings(listings: Listing[], kind: 'search' | 'exchange'): HTMLE
 
 /**
  * "Match [n] of M": how many enabled stat filters a listing needs. Empty
- * means all of them. An "any of these" group counts as its own Min. Both
- * follow the switches: until the player types a number, n is the default for
- * the filters now on (all of them, or all but pricing.allowMissingFilters from
- * 4 up); a typed n never exceeds M.
+ * means all of them, which it goes back to whenever a filter is switched on
+ * or off, so adding one never loosens the search. An "any of these" group
+ * counts as its own Min. A typed n, or the one a closest search used, lasts
+ * until then and never exceeds M.
  */
 function matchControl(draft: SearchDraft, filtersEl: HTMLElement): HTMLElement {
   const total = el('span');
   const input = el('input', { type: 'number', min: '1', step: '1', placeholder: 'all', 'aria-label': 'Filters to match' });
+  let selection = selectionKey(draft.stats, draft.groups);
   const refresh = () => {
+    const now = selectionKey(draft.stats, draft.groups);
+    if (now !== selection) draft.statCountTyped = false;
+    selection = now;
     const enabled = matchUnits(draft.stats, draft.groups);
     draft.statCount = draft.statCountTyped
       ? clampStatCount(draft.statCount, draft.stats, draft.groups)

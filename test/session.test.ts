@@ -1,5 +1,8 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { dashboardArtIds, featureTiles, initials, waystoneArt, type FeatureId } from '../src/core/dashboard';
+import { dashboardArtIds, featureTiles, tileIcon, waystoneArt, type FeatureId } from '../src/core/dashboard';
 import { CLASS_ART_BASE, classArt, classArtCss } from '../src/core/class-art';
 import { DEFAULT_CONFIG } from '../src/core/config';
 import {
@@ -335,15 +338,32 @@ describe('dashboard feature tiles', () => {
     expect(featureTiles({ ...DEFAULT_CONFIG.hotkeys, currencyExchange: '' }, { launchable }).find((t) => t.id === 'currencyExchange')?.key).toBe('');
   });
 
-  it('names each tile in text, with initials for the narrow rail', () => {
+  it('has an icon of its own for each tile and the Dashboard button', () => {
     const tiles = featureTiles(DEFAULT_CONFIG.hotkeys, { launchable: new Set() });
-    expect(tiles.map((t) => t.short)).toEqual(['TM', 'POB', 'CE', 'VB', 'LFD', 'MMG', 'MS', 'MH', 'K', 'OA', 'G']);
-    // Every tile can be told apart by its initials, the Dashboard button's too.
-    expect(new Set([...tiles.map((t) => t.short), initials('Dashboard')]).size).toBe(tiles.length + 1);
-    expect(initials('Dashboard')).toBe('D');
-    expect(initials('  my   sales ')).toBe('MS');
-    expect(initials('one two three four')).toBe('OTT');
-    expect(initials('')).toBe('');
+    const icons = [tileIcon('home'), ...tiles.map((t) => tileIcon(t.id))];
+    const digests = icons.map((icon) => {
+      const png = readFileSync(join(__dirname, '../src/renderer/dashboard', icon));
+      expect(png.subarray(1, 4).toString(), icon).toBe('PNG');
+      return createHash('sha1').update(png).digest('hex');
+    });
+    expect(new Set(digests).size).toBe(tiles.length + 1);
+  });
+
+  it("shows each page's own icon in its heading, and the logo on the main window", () => {
+    const pages: Record<string, FeatureId> = {
+      'appearance': 'appearance',
+      'base-values': 'baseValues',
+      'currency-exchange': 'currencyExchange',
+      'filter-designer': 'filterDesigner',
+      'money-guides': 'moneyGuides',
+      'pob': 'pathOfBuilding',
+      'sales': 'sales',
+      'trade-market': 'tradeMarket',
+    };
+    const mark = (page: string) =>
+      /<img class="brand-mark" src="([^"]+)"/.exec(readFileSync(join(__dirname, '../src/renderer', page, 'index.html'), 'utf8'))?.[1];
+    for (const [page, id] of Object.entries(pages)) expect(mark(page), page).toBe(`../dashboard/${tileIcon(id)}`);
+    expect(mark('dashboard')).toBe('icons/logo.png');
   });
 
   it('draws each map with its waystone', () => {

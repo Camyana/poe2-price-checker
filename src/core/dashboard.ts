@@ -44,8 +44,6 @@ export interface FeatureTile {
   id: FeatureId;
   group: FeatureGroup;
   name: string;
-  /** The name's initials ("CE"): what the tile shows while the rail is narrow. */
-  short: string;
   /** What it is for, in a few words: the tile's tooltip. */
   blurb: string;
   /** Hotkey as the player reads it ("Ctrl+D"); empty when it has none. */
@@ -77,21 +75,13 @@ export function dashboardArtIds(): string[] {
   return ids;
 }
 
-/**
- * A name's initials, for the narrow rail: the first letter of each word, up
- * to three ("Loot filter designer" is "LFD", "Keybinds" is "K").
- */
-export function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 3)
-    .map((w) => w[0]!.toUpperCase())
-    .join('');
+/** A tile's picture, bundled beside the dashboard page (src/renderer/dashboard/icons; one per feature, and the Dashboard button's). */
+export function tileIcon(id: FeatureId | 'home'): string {
+  return `icons/${id}.png`;
 }
 
 export function featureTiles(hotkeys: AppConfig['hotkeys'], opts: TileOptions): FeatureTile[] {
-  const tiles: Omit<FeatureTile, 'short'>[] = [
+  const tiles: FeatureTile[] = [
     {
       // 2026-12-21: work in progress (the player asked for it to say so).
       id: 'tradeMarket',
@@ -176,7 +166,6 @@ export function featureTiles(hotkeys: AppConfig['hotkeys'], opts: TileOptions): 
   ];
   return tiles.map((t) => ({
     ...t,
-    short: initials(t.name),
     ...(!isViewId(t.id) && !opts.launchable.has(t.id) ? { unavailable: true } : {}),
   }));
 }

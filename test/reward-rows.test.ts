@@ -9,6 +9,7 @@ import {
   isKnownRow,
   parseGemReward,
   priceRewardRows,
+  tagPrice,
   rewardColumnX,
   splitAtGaps,
   splitCount,
@@ -176,6 +177,17 @@ describe('priceRewardRows', () => {
     expect(r.rows[2]!.total).toBeUndefined(); // no exchange price
     expect(r.best).toBe(4);
     expect(r.warning).toBeUndefined();
+  });
+
+  it('shows a price in divines from half a divine up', async () => {
+    const r = await priceRewardRows(findRewardRows(ALDUR, idFor), ctx);
+    expect(r.perDivine).toBe(70);
+    expect(tagPrice(34.9, 'exalted', r.perDivine)).toEqual({ amount: 34.9, currency: 'exalted' });
+    expect(tagPrice(35, 'exalted', r.perDivine)).toEqual({ amount: 0.5, currency: 'divine' });
+    expect(tagPrice(140, 'exalted', r.perDivine)).toEqual({ amount: 2, currency: 'divine' });
+    // Already in divines, or no rate to go by: as it is.
+    expect(tagPrice(0.1, 'divine', 1)).toEqual({ amount: 0.1, currency: 'divine' });
+    expect(tagPrice(140, 'exalted', undefined)).toEqual({ amount: 140, currency: 'exalted' });
   });
 
   it('warns when prices fail to load', async () => {

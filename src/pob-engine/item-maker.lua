@@ -1,4 +1,4 @@
--- PoE2 Price Checker: what the item maker on the Path of Building page needs
+-- PoE2 Buddy: what the item maker on the Path of Building page needs
 -- from Path of Building: every base, modifier, rune, catalyst, anointment and
 -- unique it knows, and an item's text read back the way PoB reads it.
 --

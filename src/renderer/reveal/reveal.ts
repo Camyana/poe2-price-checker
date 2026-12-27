@@ -8,6 +8,8 @@
  */
 import type { RumourTier } from '../../core/expedition/rumours';
 import type { RevealMatch } from '../../core/mods/reveal';
+import { formatAmount } from '../../core/pricing/exchange-lookup';
+import { tagPrice } from '../../core/pricing/reward-rows';
 import type { RevealBridge, RevealState } from '../../shared/reveal-ipc';
 
 declare global {
@@ -62,50 +64,64 @@ function badge(o: RevealMatch): HTMLElement {
 
 const CURRENCY_LABELS: Record<string, string> = { exalted: 'ex', divine: 'div', chaos: 'c' };
 
-function amount(n: number): string {
-  if (n >= 100) return Math.round(n).toString();
-  if (n >= 10) return (Math.round(n * 10) / 10).toString();
-  if (n >= 1) return (Math.round(n * 100) / 100).toString();
-  return (Math.round(n * 1000) / 1000).toString();
+type RewardState = Extract<RevealState, { status: 'rewards' }>;
+
+/**
+ * A price: "4 ex", drawn as "4 [orb]" once the orb's art loads. Art that is
+ * loaded already shows at once, so the tags don't blink as gem prices come in.
+ */
+function priceEl(value: number, state: RewardState, cls: string): HTMLElement {
+  const { amount, currency } = tagPrice(value, state.currency, state.perDivine);
+  const node = el('span', cls, formatAmount(amount), el('span', 'cur', ` ${CURRENCY_LABELS[currency] ?? currency}`));
+  const src = state.currencyIcons[currency];
+  if (src) {
+    const img = el('img', 'cur-icon');
+    img.alt = '';
+    img.addEventListener('load', () => node.classList.add('has-icon'));
+    img.addEventListener('error', () => img.remove());
+    img.src = src;
+    if (img.complete && img.naturalWidth) node.classList.add('has-icon');
+    node.append(img);
+  }
+  return node;
 }
 
-type RewardRow = Extract<RevealState, { status: 'rewards' }>['rows'][number];
-
-/** The big price and the small line under it, for one row of a reward list. */
-function rewardTag(row: RewardRow, unit: string, best: boolean): { main: HTMLElement; info: string[] } {
-  const info: string[] = [];
+/** The big price and the small facts after it, for one row of a reward list. */
+function rewardTag(row: RewardState['rows'][number], state: RewardState, best: boolean): { main: HTMLElement; info: (string | Node)[] } {
+  const info: (string | Node)[] = [];
   if (row.pending) {
     return { main: el('div', 'price pending', el('div', 'spinner')), info: ['Checking trade…'] };
   }
   if (row.pile) {
     // Only one is priced: the list doesn't say how many are in the pile.
-    const main = el('div', 'price', row.each !== undefined ? `${amount(row.each)} ${unit}` : '?', row.each !== undefined ? el('small', '', ' each') : null);
+    const main = row.each !== undefined ? priceEl(row.each, state, 'price') : el('span', 'price', '?');
+    if (row.each !== undefined) main.append(el('small', '', ' each'));
     return { main, info: [row.each !== undefined ? 'Pile size not shown' : 'No exchange price'] };
   }
   const priced = row.total !== undefined;
-  const main = el('div', `price ${best ? 'best' : ''}`, priced ? `${amount(row.total!)} ${unit}` : '?');
+  const main = priced ? priceEl(row.total!, state, `price ${best ? 'best' : ''}`) : el('span', 'price', '?');
   if (row.gem) {
     const level = row.gem.level ? `lvl ${row.gem.level}` : row.gem.support ? '' : 'any level';
     if (level) info.push(level);
     if (row.note) info.push(row.note);
     else if (row.listed !== undefined) info.push(`${row.listed} on trade`);
   } else {
-    if (priced && row.count > 1) info.push(`${amount(row.each!)} ${unit} each`);
+    if (priced && row.count > 1) info.push(el('span', '', priceEl(row.each!, state, 'each'), ' each'));
     if (!priced) info.push(row.id ? 'No exchange price' : 'No price found');
   }
   if (best) info.push('Best value');
   return { main, info };
 }
 
-function renderRewards(state: Extract<RevealState, { status: 'rewards' }>): void {
-  const unit = CURRENCY_LABELS[state.currency] ?? state.currency;
+function renderRewards(state: RewardState): void {
   // One column at the list's edge, worked out in core (rewardColumnX).
   const right = state.columnX ?? Math.max(...state.rows.map((r) => r.box.x + r.box.width));
   state.rows.forEach((row, i) => {
     const best = i === state.best;
-    const { main, info } = rewardTag(row, unit, best);
+    const { main, info } = rewardTag(row, state, best);
+    const facts = el('span', '', ...info.flatMap((fact, n) => (n ? [' · ', fact] : [fact])));
     layer.append(
-      place(el('div', `reveal-badge reward ${best ? 'is-best' : ''}`, main, info.length ? el('div', 'info', info.join(' · ')) : null), right + 18, row.box.y + row.box.height / 2),
+      place(el('div', `reveal-badge reward ${best ? 'is-best' : ''}`, main, info.length ? el('div', 'info', facts) : null), right + 18, row.box.y + row.box.height / 2),
     );
   });
   const top = Math.min(...state.rows.map((r) => r.box.y));

@@ -192,7 +192,10 @@ export interface SearchDraft {
    * can work out a fresh default "match n" as filters are switched.
    */
   allowMissing?: number;
-  /** The player typed statCount, so switching filters keeps it (within range) instead of resetting it. */
+  /**
+   * statCount was typed by the player or set by a closest search (closest.ts),
+   * so searching again keeps it. Switching a filter on or off drops it.
+   */
   statCountTyped?: boolean;
   /**
    * A seller whose listings don't count as comparables (marked `own`, left

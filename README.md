@@ -1,4 +1,7 @@
-# PoE2 Price Checker
+# PoE2 Buddy
+
+*Called PoE2 Price Checker up to v0.1.18. An installed copy keeps its settings
+and updates itself to the new name.*
 
 A small, modular price-check overlay for Path of Exile 2. Hover an item in
 game, press **Ctrl+E**, and an overlay shows the cheapest listings from the
@@ -16,7 +19,7 @@ parsing, pricing, UI) is its own module with a small interface.
 
 ## Install
 
-Download `PoE2-Price-Checker-Setup-<version>.exe` from the
+Download `PoE2-Buddy-Setup-<version>.exe` from the
 [latest release](https://github.com/Camyana/poe2-price-checker/releases/latest)
 and run it. The installer isn't code-signed, so Windows SmartScreen warns the
 first time (**More info** > **Run anyway**).
@@ -78,9 +81,10 @@ leave that slot empty or pick another key.
   Suffix reads "Su x" in game. If you did, uninstall it in Windows Settings >
   Personalisation > Fonts and restart the game.
 - Lines without a number (Prospero's Coin suffixes like "Strikes deal Splash
-  Damage", unique effects) are filters too. A line the trade site has no
-  filter for is shown greyed out. Relic lines are searched as the site's
-  Sanctum stats. A corrupted item is compared with other corrupted ones
+  Damage", unique effects) are filters too, and one that differs between
+  copies of a unique (a Controlled Metamorphosis's ring size) starts on. A
+  line the trade site has no filter for is shown greyed out. Relic lines are
+  searched as the site's Sanctum stats. A corrupted item is compared with other corrupted ones
   (twice corrupted with twice corrupted), a mirrored or sanctified one with
   its own kind, and gear that can still be crafted on leaves all of those
   out (**Not corrupted, mirrored or sanctified**).
@@ -90,8 +94,10 @@ leave that slot empty or pick another key.
   (**Match 3 of 4**). The radio and the Match box show what was searched, so
   **Search** again keeps it. A Vigilant View with four high rolls found
   nothing on 2026-12-19 because no copy beat it in all four; within 5% of
-  each roll, 11 were listed. Only the check itself does this: a search you
-  edit, or **Weigh stats**, shows "No listings matched" as before.
+  each roll, 11 were listed. Switching a stat on or off puts Match back to
+  all of them, so adding a stat never widens the search. Only the check
+  itself looks for the closest copies: a search you edit, or
+  **Weigh stats**, shows "No listings matched" as before.
 - Mins keep whole numbers whole: 5% under +3 skill levels still asks for +3,
   not +2. The same stat on two affixes (a hybrid and a pure "increased
   Physical Damage") is searched as their sum, as the trade site keeps one
@@ -194,7 +200,7 @@ leave that slot empty or pick another key.
 `npm run dev` does the same but opens the overlay's dev tools, and adds a
 **Developer tools** submenu to the tray menu for every window.
 
-Task Manager lists it as **PoE2 Price Checker**, not Electron: the first
+Task Manager lists it as **PoE2 Buddy**, not Electron: the first
 `npm start` makes a renamed copy of Electron with the app's icon in
 `node_modules\.poe2pc-electron` (a few seconds; see `scripts/electron-dev.mjs`).
 
@@ -221,7 +227,7 @@ itself. If you build your own installer, read "Your own builds and forks" in
 npm run install-shortcut
 ```
 
-Adds **PoE2 Price Checker** to the Start menu (for your user only). It starts
+Adds **PoE2 Buddy** to the Start menu (for your user only). It starts
 the app without a console window and, like `npm start`, rebuilds first if the
 source changed since the last build. If the build fails you get an error box.
 If the app is already running, launching it again does nothing; it's in the
@@ -238,15 +244,15 @@ up (currency exchange, loot filter designer, money making guides, My
 sales and Map history), and **Settings**: **Keybinds**, **Overlay appearance** and
 **General** (see [Settings](#settings)). The price check, screen check and
 campaign guide work over the game with their keys, all listed on the
-Keybinds page. Hover a tile for what it does. The list is text only.
-**Collapse** at its foot shrinks it to each tile's initials (CE for the
-currency exchange, LFD for the loot filter designer and so on) and
-**Expand** brings the names back; it stays the way you leave it, also after
-a restart, and opening a page never changes it. **Dashboard** (D) at the
+Keybinds page. Hover a tile for what it does. **Collapse** at the foot of
+the list shrinks it to each tile's icon and **Expand** brings the names
+back; it stays the way you leave it, also after a restart, and opening a
+page never changes it. **Dashboard** at the
 top goes back to your session. The apps' hotkeys and tray items open them
 there too, and each keeps its place when you switch between them. Maps show
 their waystone, and the character card shows your class or ascendancy's
-painting from the passive tree. The app ships none of this art: waystone
+painting from the passive tree. The menu's icons are the app's own, painted
+with ChatGPT; it ships none of the game's art: waystone
 pictures come from the trade site's item list and class paintings from Path
 of Building's tree data on GitHub.
 
@@ -794,7 +800,8 @@ Off until you set it up: Dashboard > **Map history** (or the tray menu) >
    map is recorded once, only the game window and only the game's sound (not
    voice chat or music), with your graphics card's video encoder when there is
    one. The app comes with the ffmpeg it records with, so there is nothing to
-   install. Map videos go to `Videos\PoE2 Price Checker\Maps` (**Change...**),
+   install. Map videos go to `Videos\PoE2 Buddy\Maps` (**Change...**; a
+   `Videos\PoE2 Price Checker` from before the rename stays in use),
    one MP4 per map with a chapter at each drop, and the oldest are deleted
    after 14 days or past 50 GB. **Quality** is **High**, **Balanced** or
    **Smaller files**, each with the most an hour of video takes (18, 9 or
@@ -829,7 +836,7 @@ to drag (I and O set the start and end where the video is). Under it,
 it will be: **Original** (as recorded, saved at once), **1080p**, or
 **720p 30 fps** (small, to share; these take a few seconds). The last one you
 picked is picked next time. **Save clip** puts it in
-`Videos\PoE2 Price Checker\Clips`; **Open** and **Show in folder** on the
+`Videos\PoE2 Buddy\Clips`; **Open** and **Show in folder** on the
 line that says it is saved, and **Open clip** and **Folder** beside it in
 Highlights, play it or show it in File Explorer to share. An Original clip
 starts at the keyframe before the start you picked, up to 2 seconds early.
@@ -940,10 +947,11 @@ hotkey, Esc, or after a minute.
 - **Well of Souls reveal:** tier badges beside the three options, as above.
 - **A reward list such as the Runes of Aldur page:** each row ("2x Exalted
   Orb", "Verisium Pile"...) gets its value beside it from the Currency
-  Exchange prices (poe.ninja), in your `pricing.exchangeCurrency`. Stacks show
-  the total and the price of one, and the most valuable row is outlined in
-  gold. A pile ("Verisium Pile") shows the price of one, since the list
-  doesn't say how many are in it. Rows with no price show "?".
+  Exchange prices (poe.ninja), in your `pricing.exchangeCurrency`, or in
+  divines when it's worth half a divine or more. Stacks show the total and the
+  price of one, and the most valuable row is outlined in gold. A pile
+  ("Verisium Pile") shows the price of one, since the list doesn't say how
+  many are in it. Rows with no price show "?".
 - **The Runeshape Combinations list:** gem rows ("Skill Level 20: Conductive
   Runes", "Skill: Repulsion", "Support: Concussive Runes") aren't on the
   Currency Exchange, so each is priced with a trade search: that gem, at the
@@ -1138,7 +1146,7 @@ poe.ninja; the app ships none of them.
 npm run dist:win
 ```
 
-Makes `release\PoE2-Price-Checker-Setup-<version>.exe`, an installer to give
+Makes `release\PoE2-Buddy-Setup-<version>.exe`, an installer to give
 to other players. It installs for one user or everyone, adds Start menu and
 desktop shortcuts, and registers an uninstaller.
 
@@ -1213,10 +1221,11 @@ signing in to pathofexile.com, and the settings file with **Open** and
 **Overlay appearance.** Dashboard or tray menu > **Overlay appearance** opens a page
 with a preview where you pick how every overlay looks (price check, mod
 tiers, screen check tags, campaign guide): a colour theme (Game tooltip,
-Obsidian, Midnight, Ember, Verdant, Amethyst or High contrast), the item
-text font (game-style small capitals, a book serif or a clean sans), text
-size (80% to 140%), panel opacity and the price check's size. Changes show
-on the open overlays at once and are saved.
+Obsidian, Midnight, Ember, Verdant, Amethyst, Galaxy or High contrast), the
+item text font (game-style small capitals, a book serif or a clean sans),
+text size (80% to 140%), panel opacity and the price check's size. Galaxy
+also puts a pink and purple nebula with stars behind the panels. Changes
+show on the open overlays at once and are saved.
 
 Everything else is in `config.json` in `%APPDATA%\poe2-price-checker\`:
 tray menu > **Advanced settings** > **Edit settings file** (or Dashboard >
@@ -1239,14 +1248,14 @@ General > **Open**) opens it; save it, then choose **Reload settings file**
 | `pricing.listingCount` | `10` | Listings to fetch (max 20). |
 | `pricing.preferPseudo` | `true` | Search on pseudo totals (total life, total elemental resistance, total attributes...) and switch off the mod lines they cover. |
 | `pricing.autoSelectMods` | `true` | Start only the valuable mod filters on. Each slot's chase stats start on at any tier: life and resistances on armour and jewellery, plus movement speed on boots, spirit on body armours and amulets, skill levels on amulets, gloves, foci and quivers, attack speed on gloves, block on shields. Other price-setting stats (weapon damage, crit, cast speed, attributes...) need a high tier for the item's base. Low rolls, filler (light radius, stun threshold, accuracy, mana...) and implicits start off. Each mod shows its tier as a badge; hover it for why. `false` = every mod line starts on. |
-| `pricing.allowMissingFilters` | `1` | With 4+ stat filters on, how many a listing may miss. Only used with `autoSelectMods` off; the mods it picks must all match. Adjust per search with **Match _n_ of _m_** in the overlay. `0` = all must match. |
+| `pricing.allowMissingFilters` | `0` | With 4+ stat filters on, how many a listing may miss. `0` = all must match. Only used with `autoSelectMods` off; the mods it picks must all match. Adjust per search with **Match _n_ of _m_** in the overlay, which goes back to all when you switch a stat. |
 | `pricing.exchangeCurrency` | `exalted` | Currency that bulk items are priced in. |
 | `overlay.position` | `inventory` | `inventory` docks the overlay to the left of the in-game inventory at full height; `cursor` floats it beside the mouse. |
 | `overlay.width` / `height` | `500` / `760` | Size before scaling (height only used in `cursor` mode). The Min and Max column beside a trade search's tooltip is added to this width. |
 | `overlay.scale` | `1` | Zoom for the whole overlay. Settings still on the old default, `0.85`, move to `1` (Dec 15 2026); pick another value, such as `0.9`, to keep it smaller. |
 | `crafting.scale` | `1` | Zoom for the crafting simulator, `0.6` to `1.5`. Its title bar has a slider for it. |
 | `overlay.inventoryWidthRatio` | `0.6163` | Inventory panel width ÷ screen height. Nudge it if the overlay overlaps the panel or leaves a gap. |
-| `appearance.theme` | `tooltip` | Colour theme for every overlay: `tooltip`, `obsidian`, `midnight`, `ember`, `verdant`, `amethyst` or `contrast`. Set it in **Overlay appearance...**. |
+| `appearance.theme` | `tooltip` | Colour theme for every overlay: `tooltip`, `obsidian`, `midnight`, `ember`, `verdant`, `amethyst`, `galaxy` or `contrast`. Set it in **Overlay appearance...**. |
 | `appearance.font` | `game` | Item text font: `game` (your own Fontin SmallCaps file, else Marcellus SC), `classic` (Constantia) or `clean` (Segoe UI). |
 | `appearance.textScale` | `1` | Text size for every overlay, `0.8` to `1.4`. The price check keeps its width (use `overlay.scale` to zoom all of it). |
 | `appearance.opacity` | `0.97` | How solid the overlay panels are, `0.6` to `1`. Screen check tags stay solid. |
@@ -1276,7 +1285,7 @@ General > **Open**) opens it; save it, then choose **Reload settings file**
 | `maps.record` | `false` | Records each map (needs ffmpeg). |
 | `maps.gameSound` | `true` | Records the game's own sound with it, and nothing else. |
 | `maps.ffmpeg` | `""` | Full path to an `ffmpeg.exe` to record with instead of the app's own. Empty uses the one that comes with the app, else one on PATH or in a usual install folder. |
-| `maps.folder` | `""` | Folder for map videos (`Maps`) and clips (`Clips`). Empty is `Videos\PoE2 Price Checker`. |
+| `maps.folder` | `""` | Folder for map videos (`Maps`) and clips (`Clips`). Empty is `Videos\PoE2 Buddy`, or `Videos\PoE2 Price Checker` if that is there from before the rename. |
 | `maps.codec` | `h264` | `h264` plays anywhere; `av1` takes about a quarter less room for the same picture, on a graphics card that records AV1 (NVIDIA RTX 40 and newer; else H.264). A map keeps the format it started in, and clips of an AV1 video are made H.264. |
 | `maps.fps` / `quality` / `maxMbps` | `60` / `23` / `20` | Recording frame rate, quality (lower is better and bigger: 18 to 28 is sensible), and the most megabits a second a video takes (bounds its size: 20 is up to 9 GB an hour; NVIDIA and the CPU encoder only; `0`: no cap). The page's Quality choices set the last two. |
 | `maps.keepDays` / `keepGb` | `14` / `50` | Map videos older than this, or past this much space, are deleted (oldest first). `0` keeps them. Clips are never deleted. |

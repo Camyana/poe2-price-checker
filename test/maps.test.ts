@@ -25,6 +25,7 @@ import {
   trimRuns,
   type MapRunRecord,
 } from '../src/core/maps';
+import { defaultMapsFolder } from '../src/core/maps/folder';
 import {
   AV1_RATE,
   av1Quality,
@@ -723,5 +724,11 @@ describe('map history sums', () => {
     expect(totals(runs, 0, 60 * S)).toMatchObject({ maps: 1, drops: 4 });
     expect(totals(runs, 30 * 60 * S)).toEqual({ maps: 0, ms: 0, drops: 0, value: 0 });
     expect(trimRuns([1, 2, 3].map((start) => ({ start })), 2)).toEqual([{ start: 2 }, { start: 3 }]);
+  });
+
+  it("keeps using the videos folder made under the app's old name", () => {
+    expect(defaultMapsFolder('/videos', () => false)).toBe(join('/videos', 'PoE2 Buddy'));
+    const old = join('/videos', 'PoE2 Price Checker');
+    expect(defaultMapsFolder('/videos', (p) => p === old)).toBe(old);
   });
 });

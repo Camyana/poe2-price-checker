@@ -7,7 +7,7 @@ const dev = resolve('/Dev');
 const repo = join(dev, 'poe2-price-checker');
 const packs = join(dev, 'voice-packs', 'packs');
 const renamedResources = join(repo, 'node_modules', '.poe2pc-electron', '45.7.0-dde92280', 'resources');
-const install = resolve('/Users/me/AppData/Local/Programs/PoE2 Price Checker');
+const install = resolve('/Users/me/AppData/Local/Programs/PoE2 Buddy');
 
 /** A run from source under the renamed exe (the Start menu shortcut), with `files` existing. */
 function fromSource(over: Partial<RunInfo> = {}, files: string[] = [packs]): RunInfo {

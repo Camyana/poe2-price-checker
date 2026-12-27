@@ -64,6 +64,17 @@ export interface RewardPrices {
    * (counted in exalted) in it. Undefined when the rates didn't load.
    */
   perExalted?: number;
+  /** How much of `currency` one divine is worth (see tagPrice). Undefined when the rates didn't load. */
+  perDivine?: number;
+}
+
+/** From this many divines up, a reward's price shows in divines. */
+const DIVINE_FROM = 0.5;
+
+/** A price in `currency` the way its tag shows it: in divines once it's worth DIVINE_FROM of one. */
+export function tagPrice(amount: number, currency: string, perDivine: number | undefined): { amount: number; currency: string } {
+  const divines = perDivine ? amount / perDivine : 0;
+  return divines >= DIVINE_FROM ? { amount: divines, currency: 'divine' } : { amount, currency };
 }
 
 /** Whether a row was recognised: an exchange item (a pile too) or a gem. */
@@ -536,9 +547,9 @@ export async function priceRewardRows(rows: RewardRow[], ctx: PricingContext): P
     // A pile's size isn't shown: only one is priced, and it can't be the best.
     if (!row.pile) row.total = row.each * row.count;
   });
-  if (rates && currency !== 'exalted') {
-    const one = convert(1, 'exalted', currency, rates);
-    if (one) out.perExalted = one;
+  if (rates) {
+    out.perExalted ??= convert(1, 'exalted', currency, rates);
+    out.perDivine = convert(1, 'divine', currency, rates);
   }
   out.best = bestRow(out.rows);
   if (failed) out.warning = `Couldn't load some prices from ${ctx.market.name}.`;

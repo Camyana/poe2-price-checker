@@ -67,7 +67,7 @@ test('restyles the open price check as settings change, and saves them', async (
 
   const page = await openAppearance();
   await page.setViewportSize({ width: 1340, height: 860 });
-  await expect(page.locator('.theme')).toHaveCount(7);
+  await expect(page.locator('.theme')).toHaveCount(8);
   await expect(page.locator('.theme[aria-checked=true] .theme-name')).toHaveText('Game tooltip');
 
   await page.locator('.theme', { hasText: 'Midnight' }).click();
@@ -165,10 +165,49 @@ test('themes the mod tiers, screen check and campaign guide overlays too', async
   await guide.screenshot({ path: join(shots, 'appearance-guide-verdant.png'), omitBackground: true });
 });
 
+test("the Galaxy theme's nebula loads in every overlay", async () => {
+  const page = await openAppearance();
+  await page.setViewportSize({ width: 1340, height: 860 });
+  await page.locator('.theme', { hasText: 'Galaxy' }).click();
+  await expect.poll(() => savedConfig().appearance?.theme).toBe('galaxy');
+
+  /** The picture behind the first panel, and whether this page may load it (its own CSP applies). */
+  const art = (p: Page) =>
+    p.evaluate(async () => {
+      const panels = [...document.querySelectorAll('.panel')].flatMap((n) => [getComputedStyle(n), getComputedStyle(n, '::before')]);
+      const url = panels.map((s) => /url\("([^"]+galaxy\.webp)"\)/.exec(s.backgroundImage)?.[1]).find(Boolean);
+      if (!url) return 'no picture';
+      const img = new Image();
+      img.src = url;
+      return img.decode().then(() => 'loaded', () => 'blocked');
+    });
+  expect(await art(page)).toBe('loaded');
+
+  const overlay = await priceCheck(item('rare-body-quality.txt'));
+  await expect.poll(() => art(overlay)).toBe('loaded');
+  await overlay.waitForTimeout(500);
+  await overlay.screenshot({ path: join(shots, 'galaxy-price.png'), omitBackground: true });
+
+  const find = (part: string) => () => app.windows().find((w) => w.url().includes(part));
+  await app.evaluate(async (_e, t) => (globalThis as any).__poe2pc.checkTiers(t), item('rare-ring.txt'));
+  await expect.poll(() => !!find('/tiers/')(), { timeout: 15_000 }).toBe(true);
+  const tiers = find('/tiers/')()!;
+  await expect(tiers.locator('.tier-badge').first()).toBeVisible();
+  await expect.poll(() => art(tiers)).toBe('loaded');
+  await tiers.screenshot({ path: join(shots, 'galaxy-tiers.png'), omitBackground: true });
+
+  await app.evaluate(() => (globalThis as any).__poe2pc.guide.toggle());
+  await expect.poll(() => !!find('/guide/')(), { timeout: 15_000 }).toBe(true);
+  const guide = find('/guide/')()!;
+  await expect.poll(() => art(guide)).toBe('loaded');
+  await guide.screenshot({ path: join(shots, 'galaxy-guide.png'), omitBackground: true });
+  await page.screenshot({ path: join(shots, 'galaxy-appearance.png') });
+});
+
 test('every theme in the preview', async () => {
   const page = await openAppearance();
   await page.setViewportSize({ width: 1340, height: 860 });
-  for (const name of ['Game tooltip', 'Obsidian', 'Midnight', 'Ember', 'Verdant', 'Amethyst', 'High contrast']) {
+  for (const name of ['Game tooltip', 'Obsidian', 'Midnight', 'Ember', 'Verdant', 'Amethyst', 'Galaxy', 'High contrast']) {
     await page.locator('.theme', { hasText: name }).click();
     await expect(page.locator('.theme[aria-checked=true] .theme-name')).toHaveText(name);
     await page.locator('#preview').screenshot({ path: join(shots, `appearance-${name.toLowerCase().replace(/ /g, '-')}.png`) });
@@ -183,7 +222,7 @@ test('the tray menu has no dev tools and lists the hotkeys', async () => {
   const menu = (await app.evaluate(() => (globalThis as any).__poe2pc.trayMenu())) as unknown[];
   const flat = JSON.stringify(menu);
   expect(flat).not.toMatch(/dev tools|Developer/i);
-  expect(menu[0]).toMatch(/^PoE2 Price Checker v\d+\.\d+\.\d+ \(dev copy\)$/);
+  expect(menu[0]).toMatch(/^PoE2 Buddy v\d+\.\d+\.\d+ \(dev copy\)$/);
   expect(menu).toContain('Loot filter designer (Ctrl+F)');
   expect(menu).toContain('Money making guides (Ctrl+O)');
   expect(menu).toContain('Overlay appearance...');

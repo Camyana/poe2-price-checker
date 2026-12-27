@@ -46,15 +46,8 @@ body.ready { opacity: 1; transition: opacity 0.12s; }
   border-bottom: 1px solid var(--ui-gold-line);
   background: linear-gradient(180deg, rgba(30, 26, 22, 0.95), rgba(16, 15, 17, 0.95));
 }
-.brand-mark {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin: 0 4px;
-  transform: rotate(45deg);
-  border: 2px solid var(--ui-gold);
-  box-shadow: 0 0 10px rgba(240, 169, 59, 0.45);
-}
+/* The page's icon, the same as in the app's menu (dashboard/icons). */
+.brand-mark { flex: none; width: 32px; height: 32px; }
 .brand { flex: 1; min-width: 0; }
 .brand h1 { margin: 0; font: 600 17px/1.2 'Segoe UI', system-ui, sans-serif; color: var(--ui-gold); letter-spacing: 0.02em; }
 .brand p { margin: 2px 0 0; color: var(--ui-muted); }
@@ -132,7 +125,8 @@ body.ready { opacity: 1; transition: opacity 0.12s; }
   padding: 0 0 6px;
   border-radius: 4px;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--panel-art), var(--bg);
+  background-size: 300px auto;
   border: 1px solid var(--edge);
   font-family: var(--sans);
   text-align: center;
@@ -144,7 +138,7 @@ body.ready { opacity: 1; transition: opacity 0.12s; }
   height: 17px;
   padding: 0 6px;
   margin-bottom: 4px;
-  background: linear-gradient(180deg, var(--bar-1), var(--bar-2));
+  background: var(--bar-art), linear-gradient(180deg, var(--bar-1), var(--bar-2));
   border-bottom: 1px solid var(--edge);
   font-size: 10px;
 }

@@ -15,9 +15,9 @@ const REFRESH_MS = 5000;
 /** How long to wait before asking for the item art again after the trade site couldn't be reached. */
 const ART_RETRY_MS = 5 * 60_000;
 /** Where an app's page goes before the window says (dashboard.css: the expanded rail and the top bar). */
-const RAIL_WIDTH = 232;
+const RAIL_WIDTH = 264;
 const TOPBAR = 64;
-const TITLE = 'PoE2 Price Checker';
+const TITLE = 'PoE2 Buddy';
 /** How long the Keybinds page waits for a key press before giving up. */
 const CAPTURE_MS = 15_000;
 const VIEW_TITLES: Record<ViewId, string> = { maps: 'Map history', keybinds: 'Keybinds', general: 'General settings' };

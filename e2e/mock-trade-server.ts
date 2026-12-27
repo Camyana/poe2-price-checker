@@ -23,6 +23,8 @@ export interface MockTradeServer {
   failures: MockFailure[];
   /** Slow answers, each used once, by the first request whose path contains `path`. */
   delays: MockDelay[];
+  /** Art for the trade site's items by id ("divine" -> image URL). None unless a test sets it. */
+  images: Record<string, string>;
   close(): Promise<void>;
 }
 
@@ -196,6 +198,7 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
   const history: number[] = [];
   const failures: MockFailure[] = [];
   const delays: MockDelay[] = [];
+  const images: Record<string, string> = {};
   const now = Date.now();
 
   const server: Server = createServer(async (req, res) => {
@@ -304,8 +307,8 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
             id: 'Currency',
             label: 'Currency',
             entries: [
-              { id: 'exalted', text: 'Exalted Orb' },
-              { id: 'divine', text: 'Divine Orb' },
+              { id: 'exalted', text: 'Exalted Orb', image: images.exalted },
+              { id: 'divine', text: 'Divine Orb', image: images.divine },
               { id: 'chaos', text: 'Chaos Orb' },
               { id: 'annul', text: 'Orb of Annulment' },
             ],
@@ -498,6 +501,7 @@ export async function startMockTradeServer(): Promise<MockTradeServer> {
     history,
     failures,
     delays,
+    images,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }

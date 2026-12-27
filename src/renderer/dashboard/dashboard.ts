@@ -5,7 +5,7 @@
  * and on new log lines; the clocks tick here in between.
  */
 import { classArt, classArtCss } from '../../core/class-art';
-import { FEATURE_GROUPS, initials, isViewId, waystoneArt, type FeatureTile, type ViewId } from '../../core/dashboard';
+import { FEATURE_GROUPS, isViewId, tileIcon, waystoneArt, type FeatureId, type FeatureTile, type ViewId } from '../../core/dashboard';
 import { gbPerHour, RECORD_PRESETS, recordPreset } from '../../core/maps';
 import { formatAmount, priceIn, UNIT_SHORT } from '../../core/pricing/exchange-lookup';
 import { KEYBIND_GROUPS, type KeybindRow } from '../../core/keybinds';
@@ -106,34 +106,48 @@ function renderTiles(tiles: FeatureTile[], page: string): void {
   );
 }
 
-/** A rail button: its name, or its initials while the rail is collapsed. */
-function railButton(name: string, short: string, cls: string, active: boolean, key = '', wip = false): HTMLButtonElement {
+/** A rail button: its icon and name, or the icon alone while the rail is collapsed. */
+function railButton(id: FeatureId | 'home', name: string, cls: string, active: boolean, key = '', wip = false): HTMLButtonElement {
   const tile = el('button', `tile${cls}${active ? ' active' : ''}${wip ? ' wip' : ''}`);
   tile.type = 'button';
   tile.setAttribute('aria-label', `${name}${wip ? ', work in progress' : ''}${key ? ` (${key})` : ''}`);
   if (active) tile.setAttribute('aria-current', 'page');
-  const shortBox = el('span', 'tile-short', short);
-  shortBox.setAttribute('aria-hidden', 'true');
+  const icon = el('img', 'tile-icon');
+  icon.src = tileIcon(id);
+  icon.alt = '';
+  icon.draggable = false;
+  // The rail is redrawn when a page opens: decoded with it, the icons don't blink.
+  icon.decoding = 'sync';
   const text = el('span', 'tile-text');
   text.append(el('span', 'tile-name', name));
   // Work in progress: a small tag after the name (a dot on the collapsed rail).
   if (wip) text.append(el('span', 'wip-tag', 'WIP'));
   if (key) text.append(el('span', 'keycap', key));
-  tile.append(shortBox, text);
+  tile.append(icon, text);
   return tile;
 }
 
 /** The way back to the session stats while an app's page shows. */
 function homeButton(active: boolean): HTMLButtonElement {
-  const tile = railButton('Dashboard', initials('Dashboard'), ' home', active);
+  const tile = railButton('home', 'Dashboard', ' home', active);
   tile.dataset.feature = 'home';
   tile.title = 'Dashboard: this session, your character and maps';
   tile.addEventListener('click', () => void api.home().then(apply));
   return tile;
 }
 
+/** A page's heading: its icon from the rail, and its name. */
+function pageHeading(id: FeatureId, name: string): HTMLElement[] {
+  const icon = el('img', 'view-icon');
+  icon.src = tileIcon(id);
+  icon.alt = '';
+  icon.draggable = false;
+  icon.decoding = 'sync';
+  return [icon, el('h1', undefined, name)];
+}
+
 function tileButton(t: FeatureTile, active: boolean): HTMLButtonElement {
-  const tile = railButton(t.name, t.short, t.unavailable ? ' unavailable' : '', active, t.key, t.wip);
+  const tile = railButton(t.id, t.name, t.unavailable ? ' unavailable' : '', active, t.key, t.wip);
   tile.dataset.feature = t.id;
   tile.title = t.unavailable ? `${t.name}: not in this version yet` : `${t.name}${t.wip ? ' (work in progress)' : ''}: ${t.blurb}`;
   if (t.unavailable) tile.setAttribute('aria-disabled', 'true');
@@ -592,7 +606,7 @@ function mapsIntro(): HTMLElement {
   );
   const start = makeButton('Set up', () => state?.maps && startWizard(state.maps), 'btn big primary');
   start.append(lineIcon('right'));
-  card.append(el('h1', undefined, 'Map history'), el('p', 'hero-sub', 'Off. Takes a minute to set up.'), points, start);
+  card.append(...pageHeading('maps', 'Map history'), el('p', 'hero-sub', 'Off. Takes a minute to set up.'), points, start);
   return card;
 }
 
@@ -1014,7 +1028,7 @@ function valueText(divine: number, rates: MapsState['rates']): string {
 
 function historyPage(m: MapsState): HTMLElement[] {
   const head = el('div', 'view-head');
-  head.append(el('h1', undefined, 'Map history'), el('span', `note ${m.enabled ? 'on' : ''}`, m.enabled ? 'On' : 'Off'));
+  head.append(...pageHeading('maps', 'Map history'), el('span', `note ${m.enabled ? 'on' : ''}`, m.enabled ? 'On' : 'Off'));
   const tools = el('span', 'view-tools');
   tools.append(
     makeButton(m.enabled ? 'Turn off' : 'Turn on', () => void api.mapsEnable(!m.enabled).then(apply)),
@@ -1118,7 +1132,7 @@ function renderSettings(view: ViewId): void {
 
 function keybindsPage(s: DashboardState): HTMLElement[] {
   const head = el('div', 'view-head');
-  head.append(el('h1', undefined, 'Keybinds'), el('span', 'note', 'Click a key, then press the new one.'));
+  head.append(...pageHeading('keybinds', 'Keybinds'), el('span', 'note', 'Click a key, then press the new one.'));
   return [
     head,
     ...KEYBIND_GROUPS.map((g) => {
@@ -1198,7 +1212,7 @@ function iconButton(kind: keyof typeof TOOL_ICONS, title: string, onClick: () =>
 
 function generalPage(s: DashboardState): HTMLElement[] {
   const head = el('div', 'view-head');
-  head.append(el('h1', undefined, 'General'));
+  head.append(...pageHeading('general', 'General'));
   const card = el('section', 'card general');
   card.append(
     setting('log', 'Game log', s.logPath ?? 'Client.txt not found', !s.logPath, makeButton(s.logPath ? 'Change...' : 'Choose...', chooseLog)),
@@ -1347,7 +1361,7 @@ new ResizeObserver(() => reportArea()).observe($('page-area'));
 
 /**
  * The rail stays as the player left it: full names, or collapsed to
- * initials with its button. Opening a page never collapses it. Kept in this
+ * icons with its button. Opening a page never collapses it. Kept in this
  * page's storage, so it holds between runs.
  */
 const RAIL_KEY = 'dashboard.railCollapsed';
@@ -1365,7 +1379,7 @@ function setRail(collapsed: boolean): void {
   const toggle = $<HTMLButtonElement>('rail-toggle');
   toggle.setAttribute('aria-expanded', String(!collapsed));
   toggle.setAttribute('aria-label', collapsed ? 'Expand the menu' : 'Collapse the menu');
-  toggle.title = collapsed ? 'Expand the menu: show full names' : 'Collapse the menu to initials';
+  toggle.title = collapsed ? 'Expand the menu: show full names' : 'Collapse the menu to icons';
   const chevron = el('span', 'rail-chevron');
   chevron.setAttribute('aria-hidden', 'true');
   toggle.replaceChildren(chevron, el('span', 'rail-toggle-text', collapsed ? 'Expand' : 'Collapse'));

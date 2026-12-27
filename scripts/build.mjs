@@ -305,6 +305,7 @@ await cp('src/renderer/index.html', 'dist/renderer/index.html');
 await cp('src/renderer/styles.css', 'dist/renderer/styles.css');
 // The price overlay's item font (Marcellus SC) and its licence.
 await cp('src/renderer/fonts', 'dist/renderer/fonts', { recursive: true });
+await cp('src/renderer/themes', 'dist/renderer/themes', { recursive: true });
 await cp('src/renderer/filter-designer/index.html', 'dist/renderer/filter-designer/index.html');
 await cp('src/renderer/filter-designer/designer.css', 'dist/renderer/filter-designer/designer.css');
 await cp('src/renderer/filter-designer/simple.css', 'dist/renderer/filter-designer/simple.css');
@@ -337,6 +338,8 @@ await cp('src/renderer/appearance/index.html', 'dist/renderer/appearance/index.h
 await cp('src/renderer/appearance/appearance.css', 'dist/renderer/appearance/appearance.css');
 await cp('src/renderer/dashboard/index.html', 'dist/renderer/dashboard/index.html');
 await cp('src/renderer/dashboard/dashboard.css', 'dist/renderer/dashboard/dashboard.css');
+// The rail's icons, one per tile.
+await cp('src/renderer/dashboard/icons', 'dist/renderer/dashboard/icons', { recursive: true });
 await cp('src/renderer/trade-market/index.html', 'dist/renderer/trade-market/index.html');
 await cp('src/renderer/trade-market/market.css', 'dist/renderer/trade-market/market.css');
 await cp('src/renderer/pob/index.html', 'dist/renderer/pob/index.html');

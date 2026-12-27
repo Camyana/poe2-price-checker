@@ -18,15 +18,20 @@ export interface UniqueRoll {
   position?: number;
   /** "150-200" (or "6-10 to 12-16"), for the tooltip. */
   range?: string;
+  /** The line rolls a word, not a number: "Very Small-Massive Ring" (ItemMod.choices). */
+  choices?: string;
 }
 
 /** Only the unique's own mods: implicits come with the base, runes are added by players. */
 const OWN_SOURCES = new Set(['explicit']);
 
 export function uniqueRolls(item: ParsedItem): (UniqueRoll | undefined)[] {
-  const known = item.mods.some((m) => m.ranges !== undefined);
+  const known = item.mods.some((m) => m.ranges !== undefined || m.choices !== undefined);
   return item.mods.map((mod) => {
-    if (!OWN_SOURCES.has(mod.source) || mod.values.length === 0) return undefined;
+    if (!OWN_SOURCES.has(mod.source)) return undefined;
+    // A Controlled Metamorphosis's ring size: one of a list, none further up it than another.
+    if (mod.choices && mod.values.length === 0) return { rolled: true, choices: mod.choices };
+    if (mod.values.length === 0) return undefined;
     if (!known) return { rolled: true };
     return rollOf(mod);
   });

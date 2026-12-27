@@ -41,7 +41,7 @@ function build() {
   if (result.status === 0) return true;
   const output = `${result.stderr ?? ''}${result.stdout ?? ''}`.trim();
   dialog.showErrorBox(
-    'PoE2 Price Checker could not build',
+    'PoE2 Buddy could not build',
     `${output.slice(-3000) || String(result.error)}\n\nFix the error, or run "npm start" in ${root} to see it in full.`,
   );
   return false;
@@ -81,6 +81,6 @@ let code = 1;
 try {
   code = main();
 } catch (err) {
-  dialog.showErrorBox('PoE2 Price Checker could not start', String(err?.stack ?? err));
+  dialog.showErrorBox('PoE2 Buddy could not start', String(err?.stack ?? err));
 }
 app.exit(code);

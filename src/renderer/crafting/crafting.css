@@ -36,9 +36,9 @@
 .steps-panel.closed { width: 34px; }
 
 /* See-through, on top of the opacity from the Appearance window; the shadow keeps text readable over a bright map. */
-.glass { background: color-mix(in srgb, var(--bg) 80%, transparent); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9); }
-.topbar.glass { background: color-mix(in srgb, var(--bg) 88%, transparent); }
-.menu.glass, .steps-panel.glass, .target.glass { background: color-mix(in srgb, var(--bg) 68%, transparent); }
+.glass { background: var(--panel-art), color-mix(in srgb, var(--bg) 80%, transparent); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9); }
+.topbar.glass { background: var(--panel-art), color-mix(in srgb, var(--bg) 88%, transparent); }
+.menu.glass, .steps-panel.glass, .target.glass { background: var(--panel-art), color-mix(in srgb, var(--bg) 68%, transparent); }
 
 .no-item > .sim, .no-item #tools { display: none !important; }
 .no-item > .topbar { width: 510px; }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currencyIcons } from '../src/core/pricing/currency-icons';
+import { currencyIcons, iconsFor } from '../src/core/pricing/currency-icons';
 import { StaticIndex } from '../src/core/trade/static-index';
 import type { PriceResult, PricingContext } from '../src/core/pricing/types';
 
@@ -34,6 +34,10 @@ describe('currency art', () => {
       exalted: 'https://www.pathofexile.com/gen/image/exalted.png',
       divine: 'https://web.poecdn.com/divine.png',
     });
+  });
+
+  it('finds the art for currency ids alone, for the reward tags', async () => {
+    expect(await iconsFor(['divine', 'alch', 'divine'], ctx(async () => index))).toEqual({ divine: 'https://web.poecdn.com/divine.png' });
   });
 
   it('shows prices as text when the art cannot be loaded', async () => {

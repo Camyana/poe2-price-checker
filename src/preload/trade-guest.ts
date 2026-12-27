@@ -24,7 +24,7 @@ function addButton(row: HTMLElement): void {
   // The site's own small button look, with a gold edge of the app's.
   button.className = `btn btn-xs btn-default ${BUTTON_CLASS}`;
   button.textContent = 'Compare with build';
-  button.title = 'Compare this item with your Path of Building build (PoE2 Price Checker)';
+  button.title = 'Compare this item with your Path of Building build (PoE2 Buddy)';
   button.style.cssText = 'margin:2px 0 2px 4px;border-color:#a8782c;color:#f0c27a;';
   button.addEventListener('click', (e) => {
     e.preventDefault();
@@ -35,7 +35,7 @@ function addButton(row: HTMLElement): void {
   pin.type = 'button';
   pin.className = `btn btn-xs btn-default ${PIN_CLASS}`;
   pin.textContent = 'Pin';
-  pin.title = 'Pin this listing to come back to it (PoE2 Price Checker: Pinned, beside History)';
+  pin.title = 'Pin this listing to come back to it (PoE2 Buddy: Pinned, beside History)';
   pin.style.cssText = 'margin:2px 0 2px 4px;border-color:#a8782c;color:#f0c27a;';
   pin.addEventListener('click', (e) => {
     e.preventDefault();

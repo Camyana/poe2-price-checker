@@ -1,7 +1,7 @@
 {
   "name": "poe2-price-checker",
   "version": "0.1.18",
-  "description": "A modular Path of Exile 2 price-check overlay.",
+  "description": "PoE2 Buddy: price checks, loot filters, builds and more for Path of Exile 2.",
   "author": "Camyana",
   "main": "dist/main/index.js",
   "private": true,
@@ -51,7 +51,7 @@
   },
   "build": {
     "appId": "dev.local.poe2-price-checker",
-    "productName": "PoE2 Price Checker",
+    "productName": "PoE2 Buddy",
     "files": [
       "dist/**/*",
       "assets/**/*",
@@ -69,11 +69,11 @@
       "allowToChangeInstallationDirectory": true,
       "installerIcon": "assets/icon.ico",
       "uninstallerIcon": "assets/icon.ico",
-      "shortcutName": "PoE2 Price Checker",
-      "artifactName": "PoE2-Price-Checker-Setup-${version}.${ext}"
+      "shortcutName": "PoE2 Buddy",
+      "artifactName": "PoE2-Buddy-Setup-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "PoE2-Price-Checker-${version}-portable.${ext}"
+      "artifactName": "PoE2-Buddy-${version}-portable.${ext}"
     },
     "directories": {
       "output": "release"

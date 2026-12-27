@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -18,13 +18,14 @@ import { hotkeyMenuLines, keyLabel, withKey } from '../src/core/hotkey-menu';
 
 const renderer = join(__dirname, '../src/renderer');
 const css = (file: string) => readFileSync(join(renderer, file), 'utf8');
+const artUrl = (file: string) => `file:///app/themes/${file}`;
 
 describe('appearance settings', () => {
   it('defaults to the look the overlays had before themes', () => {
     expect(DEFAULT_CONFIG.appearance).toEqual({ theme: 'tooltip', font: 'game', textScale: 1, opacity: 0.97 });
     expect(DEFAULT_APPEARANCE).toEqual(DEFAULT_CONFIG.appearance);
     // styles.css's own panel colour and alpha.
-    expect(appearanceVars(DEFAULT_APPEARANCE).bg).toBe('rgba(11, 10, 9, 0.97)');
+    expect(appearanceVars(DEFAULT_APPEARANCE, artUrl).bg).toBe('rgba(11, 10, 9, 0.97)');
     expect(css('styles.css')).toContain('--bg: rgba(11, 10, 9, 0.97);');
     expect(OVERLAY_SCALE.default).toBe(DEFAULT_CONFIG.overlay.scale);
   });
@@ -51,12 +52,12 @@ describe('appearance settings', () => {
   });
 
   it('turns the settings into CSS variables for the overlays', () => {
-    const vars = appearanceVars({ theme: 'ember', font: 'clean', textScale: 1.25, opacity: 0.8 });
+    const vars = appearanceVars({ theme: 'ember', font: 'clean', textScale: 1.25, opacity: 0.8 }, artUrl);
     expect(vars.bg).toBe('rgba(18, 9, 8, 0.8)');
     expect(vars['text-scale']).toBe('1.25');
     expect(vars.serif).toContain('Segoe UI');
     expect(vars.accent).toBe('#ef7a45');
-    const sheet = appearanceCss({ theme: 'ember', font: 'clean', textScale: 1.25, opacity: 0.8 });
+    const sheet = appearanceCss({ theme: 'ember', font: 'clean', textScale: 1.25, opacity: 0.8 }, artUrl);
     // html:root outranks the overlays' own :root blocks.
     expect(sheet.startsWith('html:root {\n')).toBe(true);
     expect(sheet).toContain('  --text-scale: 1.25;\n');
@@ -71,13 +72,29 @@ describe('appearance settings', () => {
       ['styles.css', 'tiers/tiers.css', 'reveal/reveal.css', 'guide/guide.css'].flatMap((f) => [...css(f).matchAll(/var\(--([\w-]+)/g)].map((m) => m[1])),
     );
     for (const theme of OVERLAY_THEMES) {
-      for (const name of Object.keys(appearanceVars({ theme: theme.id }))) {
+      for (const name of Object.keys(appearanceVars({ theme: theme.id }, artUrl))) {
         expect(declared.has(name), `${theme.id}: --${name} is not declared`).toBe(true);
         expect(used.has(name), `${theme.id}: --${name} is never used`).toBe(true);
       }
     }
     expect(new Set(OVERLAY_THEMES.map((t) => t.id)).size).toBe(OVERLAY_THEMES.length);
     expect(new Set(OVERLAY_FONTS.map((f) => f.id)).size).toBe(OVERLAY_FONTS.length);
+  });
+
+  it("draws a theme's picture over the panel colour, which keeps the panel opacity", () => {
+    const vars = appearanceVars({ theme: 'galaxy', opacity: 0.8 }, artUrl);
+    expect(vars['panel-art']).toBe('url("file:///app/themes/galaxy.webp") center top / 720px auto');
+    expect(vars.bg).toBe('rgba(13, 7, 26, 0.8)');
+    expect(appearanceVars({ theme: 'amethyst' }, artUrl)['panel-art']).toBeUndefined();
+    for (const theme of OVERLAY_THEMES) {
+      if (theme.art) expect(existsSync(join(renderer, 'themes', theme.art.file)), theme.id).toBe(true);
+    }
+    // Every panel background has the picture in it, or a theme's panels would not match.
+    for (const file of ['styles.css', 'crafting/crafting.css']) {
+      const panels = css(file).split('\n').filter((l) => /background:.*var\(--bg\)/.test(l));
+      expect(panels.length).toBeGreaterThan(0);
+      for (const rule of panels) expect(rule, file).toContain('var(--panel-art), ');
+    }
   });
 
   it('scales every font size in the overlays with the text size', () => {

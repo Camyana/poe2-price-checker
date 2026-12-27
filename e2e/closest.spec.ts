@@ -9,8 +9,9 @@ import { CLOSEST_UNIQUE, startMockTradeServer, type MockTradeServer } from './mo
  * (src/core/pricing/closest.ts): here a unique ring with four good rolls
  * that no listed copy beats in all four (a Vigilant View, 2026-12-19). The
  * check searches all four, then "match 3 of 4", and shows those with a note
- * saying so. Search from the overlay keeps "3", and an edited search that
- * finds nothing says so rather than loosening it again.
+ * saying so. Search from the overlay keeps "3", switching a filter puts
+ * Match back to all of them, and an edited search that finds nothing says so
+ * rather than loosening it again.
  */
 
 const root = join(__dirname, '..');
@@ -100,11 +101,24 @@ test('shows the closest listings when nothing beats every roll', async () => {
   expect(ringSearches()[2]!.query.stats?.[0]).toMatchObject({ type: 'count', value: { min: 3 } });
   await expect(page.getByText('so these are the closest')).toHaveCount(0);
 
-  // An edited search that finds nothing says so, rather than loosening it again.
-  await page.locator('.match input').fill('');
+  // One stat more: all 5 of them, not "3 of 5", which would find more and cheaper copies.
+  const cold = page.locator('.tt-line', { hasText: '+25% to Cold Resistance' });
+  await cold.locator('.tt-text').click();
+  await expect(page.locator('.match')).toHaveText('Match  of 5');
+  await expect(page.locator('.match input')).toHaveValue('');
+  await snapshot(page, 'match-all');
+  // A number the player typed goes the same way.
+  await page.locator('.match input').fill('2');
   await page.locator('.match input').blur();
+  await expect(page.locator('.match input')).toHaveValue('2');
+  await cold.locator('.tt-text').click();
+  await expect(page.locator('.match')).toHaveText('Match  of 4');
+  await expect(page.locator('.match input')).toHaveValue('');
+
+  // An edited search that finds nothing says so, rather than loosening it again.
   await page.locator('button.search').click();
   await expect.poll(() => ringSearches().length).toBe(4);
   await expect(page.getByText('No listings matched. Try turning some filters off.')).toBeVisible();
+  expect(ringSearches()[3]!.query.stats?.map((g) => `${g.type}:${g.filters.length}`)).toEqual(['and:4']);
   expect(ringSearches()).toHaveLength(4);
 });

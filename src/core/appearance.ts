@@ -30,6 +30,11 @@ export interface OverlayTheme {
   panel: [number, number, number];
   /** CSS variables (without the leading --) that differ from styles.css. */
   vars: Record<string, string>;
+  /**
+   * A picture drawn over the panel colour, in src/renderer/themes/: a seamless
+   * tile, see-through apart from its glow, so panel opacity still works.
+   */
+  art?: { file: string; /** Width of one tile in CSS pixels. */ width: number };
 }
 
 export interface OverlayFont {
@@ -217,6 +222,45 @@ export const OVERLAY_THEMES: OverlayTheme[] = [
     },
   },
   {
+    id: 'galaxy',
+    name: 'Galaxy',
+    blurb: 'Pink and purple nebula with stars behind the panels.',
+    panel: [13, 7, 26],
+    art: { file: 'galaxy.webp', width: 720 },
+    vars: {
+      // Dark glass, so no star beside a number reads as a decimal point.
+      'bg-raised': 'rgba(16, 7, 32, 0.6)',
+      'number-shade': 'linear-gradient(rgba(16, 7, 32, 0.6), rgba(16, 7, 32, 0.6))',
+      'bar-art': 'linear-gradient(90deg, rgba(255, 79, 184, 0.34), rgba(138, 53, 255, 0.24) 50%, rgba(255, 79, 184, 0.1))',
+      frame: '#4d2b75',
+      'frame-hi': '#c06be0',
+      'gold-1': '#ffb8ee',
+      'gold-2': '#a844cc',
+      accent: '#ff6fd6',
+      'accent-strong': '#ffa3e6',
+      'accent-ink': '#22041c',
+      text: '#f5ebfc',
+      label: '#cfc0e2',
+      muted: '#bdaed2',
+      mod: '#a6a4ff',
+      'mod-on': '#cdccff',
+      edge: '#432666',
+      'edge-soft': '#352052',
+      'tooltip-edge': '#432868',
+      'control-edge': '#52327c',
+      'bar-1': '#291243',
+      'bar-2': '#170a2a',
+      'title-text': '#ecdcf9',
+      'soft-text': '#ecdff7',
+      'button-1': '#371752',
+      'button-2': '#1a0b2d',
+      'button-hover-1': '#4c206c',
+      'button-hover-2': '#240f3d',
+      'tag-bg': '#13081f',
+      'tag-edge': '#d066dc',
+    },
+  },
+  {
     id: 'contrast',
     name: 'High contrast',
     blurb: 'Black panels, white text and bright yellow highlights.',
@@ -328,14 +372,20 @@ export function normalizeOverlayScale(value: unknown): number {
   return Number(snap(clamp(value, OVERLAY_SCALE.min, OVERLAY_SCALE.max, OVERLAY_SCALE.default), OVERLAY_SCALE.step).toFixed(2));
 }
 
-/** Every CSS variable the settings set, names without the leading --. */
-export function appearanceVars(input: Partial<AppearanceSettings> | undefined): Record<string, string> {
+/**
+ * Every CSS variable the settings set, names without the leading --.
+ * artUrl gives the address of a file in renderer/themes/. It has to be a whole
+ * one: the overlay pages sit in different folders, so a relative one would not
+ * mean the same file in each.
+ */
+export function appearanceVars(input: Partial<AppearanceSettings> | undefined, artUrl: (file: string) => string): Record<string, string> {
   const a = normalizeAppearance(input);
   const theme = themeById(a.theme);
   const font = fontById(a.font);
   const [r, g, b] = theme.panel;
   return {
     ...theme.vars,
+    ...(theme.art && { 'panel-art': `url("${artUrl(theme.art.file)}") center top / ${theme.art.width}px auto` }),
     bg: `rgba(${r}, ${g}, ${b}, ${a.opacity})`,
     serif: font.serif,
     'serif-text': font.serifText,
@@ -347,8 +397,8 @@ export function appearanceVars(input: Partial<AppearanceSettings> | undefined): 
  * The style sheet main adds to each overlay. `html:root` outranks the
  * `:root` blocks in the overlays' own CSS whatever order they load in.
  */
-export function appearanceCss(input: Partial<AppearanceSettings> | undefined): string {
-  const lines = Object.entries(appearanceVars(input)).map(([name, value]) => `  --${name}: ${value};`);
+export function appearanceCss(input: Partial<AppearanceSettings> | undefined, artUrl: (file: string) => string): string {
+  const lines = Object.entries(appearanceVars(input, artUrl)).map(([name, value]) => `  --${name}: ${value};`);
   return `html:root {\n${lines.join('\n')}\n}\n`;
 }
 

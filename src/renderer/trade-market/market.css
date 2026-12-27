@@ -100,7 +100,8 @@ button { cursor: pointer; }
   flex: none;
 }
 .brand { display: flex; align-items: center; gap: 10px; flex: none; }
-.brand-mark { width: 14px; height: 14px; transform: rotate(45deg); border: 2px solid var(--gold); box-shadow: 0 0 10px rgba(240, 169, 59, 0.5); }
+/* The page's icon, the same as in the app's menu (dashboard/icons). */
+.brand-mark { flex: none; width: 28px; height: 28px; }
 .brand-name { font-family: var(--serif); font-size: 18px; color: var(--gold); letter-spacing: 0.04em; }
 .wip-badge {
   padding: 1px 7px;

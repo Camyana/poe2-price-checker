@@ -33,6 +33,14 @@ const CANNOT_USE = /^You cannot use this item\b/i;
 const UNIDENTIFIED = /^Unidentified(?:\s*\(Tier\s*(\d+)\))?$/i;
 const ADVANCED_RANGE = /(\d)\((?:[-+]?[\d.]+)(?:-[-+]?[\d.]+)?\)/g;
 /**
+ * The same for a line that rolls a word instead of a number: the first and
+ * last word it can be, straight after the one it is, with no space
+ * (2026-12-26: "Only affects Passives in Very Large Ring(Very Small-Massive
+ * Ring)" on a Controlled Metamorphosis). No stat on the trade site has a
+ * bracket straight after a letter, so nothing else is caught.
+ */
+const ADVANCED_CHOICES = /(?<=\p{L})\(([^()]+[-–][^()]+)\)/gu;
+/**
  * A note the advanced copy puts after a mod line (2026-12-15: "Strikes deal
  * Splash Damage — Unscalable Value" on a Prospero's Coin, "Defend with 200%
  * of Armour — Unscalable Value" on Goregirdle). It is not part of the stat.
@@ -170,10 +178,16 @@ export function parseModLine(line: string): ItemMod {
     text = text.slice(0, suffix.index).replace(ADVANCED_NOTE, '');
   }
   if (/^Grants Skill:/i.test(text)) source = 'skill';
+  let choices: string | undefined;
+  text = text.replace(ADVANCED_CHOICES, (_, words: string) => {
+    choices ??= words;
+    return '';
+  });
   const ranges = rollRanges(text);
   text = text.replace(ADVANCED_RANGE, '$1').trim();
   const mod: ItemMod = { text, source, values: extractNumbers(text) };
   if (ranges && ranges.length === mod.values.length) mod.ranges = ranges;
+  if (choices) mod.choices = choices;
   return mod;
 }
 

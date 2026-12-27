@@ -87,8 +87,8 @@ export interface AppConfig {
     autoSelectMods: boolean;
     /**
      * With 4 or more stat filters on, how many may be missing from a listing
-     * (a "count" search). 0 = every filter must match. Only used when
-     * autoSelectMods is false: the mods it picks must all match.
+     * (a "count" search). 0, the default, = every filter must match. Only used
+     * when autoSelectMods is false: the mods it picks must all match.
      */
     allowMissingFilters: number;
     /** Exchange currency id that prices are shown in. */
@@ -202,7 +202,7 @@ export interface AppConfig {
     gameSound: boolean;
     /** ffmpeg.exe (8 or newer). Empty: found on PATH or in the usual folders. */
     ffmpeg: string;
-    /** Where map videos and clips go. Empty: Videos\PoE2 Price Checker. */
+    /** Where map videos and clips go. Empty: Videos\PoE2 Buddy (see core/maps/folder.ts). */
     folder: string;
     /** Frames per second recorded (15 to 120). */
     fps: number;
@@ -280,7 +280,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     listingCount: 10,
     preferPseudo: true,
     autoSelectMods: true,
-    allowMissingFilters: 1,
+    allowMissingFilters: 0,
     exchangeCurrency: 'exalted',
   },
   overlay: {

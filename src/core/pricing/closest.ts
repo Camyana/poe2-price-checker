@@ -18,7 +18,8 @@ import type { SearchDraft } from './types';
  *  2. One filter fewer: "Match n-1 of m", with Broad's mins when 1 ran.
  * The step that finds listings is the draft shown, so the overlay's
  * Quick Price / Broad choice and Match box say what was searched, and
- * searching again keeps it.
+ * searching again keeps it. Switching a filter on or off puts Match back to
+ * all of them (selectionKey in stat-count.ts).
  */
 export interface ClosestStep {
   draft: SearchDraft;

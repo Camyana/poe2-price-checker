@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseItem, parseModLine } from '../src/core/item/parser';
+import { buildSearchQuery } from '../src/core/pricing/query-builder';
 import { SearchProvider } from '../src/core/pricing/search-provider';
 import type { PricingContext, SearchDraft } from '../src/core/pricing/types';
 import { DEFAULT_CONFIG } from '../src/core/config';
@@ -14,6 +15,18 @@ describe('roll ranges from the advanced copy', () => {
     expect(parseModLine('-10(-15--5)% to Chaos Resistance').ranges).toEqual([{ min: -15, max: -5 }]);
     expect(parseModLine('Gains 0.15(0.1-0.2) Charges per Second').ranges).toEqual([{ min: 0.1, max: 0.2 }]);
     expect(parseModLine('+20 to Spirit').ranges).toBeUndefined();
+  });
+
+  // 2026-12-26: a Controlled Metamorphosis's ring size was struck out as unsearchable.
+  it('takes the choices off a line that rolls a word', () => {
+    expect(parseModLine('Only affects Passives in Very Large Ring(Very Small-Massive Ring)')).toEqual({
+      text: 'Only affects Passives in Very Large Ring',
+      source: 'explicit',
+      values: [],
+      choices: 'Very Small-Massive Ring',
+    });
+    expect(parseModLine('Only affects Passives in Medium-Small Ring').choices).toBeUndefined();
+    expect(parseModLine('+20(10-30) to Spirit').choices).toBeUndefined();
   });
 });
 
@@ -52,6 +65,22 @@ describe('unique defaults', () => {
     expect(on(d)).toEqual(['Energy Shield', '+33% to Fire Resistance']);
     expect(d.stats.find((s) => s.label === '+20 to Spirit')!.why).toMatch(/same on every copy/);
     expect(d.stats.find((s) => s.label === '6% reduced Attack Speed')!.why).toMatch(/drawback/);
+  });
+
+  it('searches the ring size of a Controlled Metamorphosis', async () => {
+    const advanced = fixture('items/unique-jewel-metamorphosis-advanced.txt');
+    const d = await new SearchProvider().createDraft(parseItem(advanced), ctx);
+    expect(d.unsearchable).toBeUndefined();
+    expect(on(d)).toEqual(['Only affects Passives in Very Large Ring']);
+    expect(buildSearchQuery(d).query.stats).toEqual([{ type: 'and', filters: [{ id: 'explicit.stat_3642528642|7' }] }]);
+
+    // Every size is a filter of its own on the site.
+    const sizes = ['Very Small', 'Small', 'Medium-Small', 'Medium', 'Medium-Large', 'Large', 'Very Large', 'Massive'];
+    for (const [i, size] of sizes.entries()) {
+      const copy = parseItem(advanced.replace('Very Large Ring(', `${size} Ring(`));
+      const ring = (await new SearchProvider().createDraft(copy, ctx)).stats.find((s) => /Ring$/.test(s.label))!;
+      expect([ring.label, ring.id]).toEqual([`Only affects Passives in ${size} Ring`, `explicit.stat_3642528642|${i + 1}`]);
+    }
   });
 
   it('starts every numbered mod on when the copy has no ranges', async () => {

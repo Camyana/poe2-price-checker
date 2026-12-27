@@ -86,15 +86,8 @@ h2 {
   border-bottom: 1px solid var(--ui-gold-line);
   background: linear-gradient(180deg, rgba(30, 26, 22, 0.95), rgba(16, 15, 17, 0.95));
 }
-.brand-mark {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin: 0 4px;
-  transform: rotate(45deg);
-  border: 2px solid var(--ui-gold);
-  box-shadow: 0 0 10px rgba(240, 169, 59, 0.45);
-}
+/* The app's logo. */
+.brand-mark { flex: none; width: 36px; height: 36px; }
 .brand { flex: 1; min-width: 0; }
 .brand h1 { margin: 0; font: 600 17px/1.2 'Segoe UI', system-ui, sans-serif; color: var(--ui-gold); letter-spacing: 0.02em; }
 .brand p { margin: 2px 0 0; color: var(--ui-muted); }
@@ -128,7 +121,7 @@ h2 {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 232px 1fr;
+  grid-template-columns: 264px 1fr;
 }
 
 /* The rail: a quiet list of names, no boxes, with its collapse button at the foot. */
@@ -159,14 +152,15 @@ h2 {
 
 .tiles { display: flex; flex-direction: column; gap: 2px; }
 
-/* Text only: each tile is its name (and key); the collapsed rail shows initials instead. */
+/* Each tile is its icon and name (and key); the collapsed rail shows the icons alone. */
 .tile {
   position: relative;
   display: flex;
   align-items: center;
   width: 100%;
-  height: 34px;
-  padding: 0 8px 0 12px;
+  height: 36px;
+  padding: 0 6px 0 10px;
+  gap: 10px;
   text-align: left;
   font: inherit;
   color: #bfb6a8;
@@ -198,7 +192,16 @@ h2 {
 .tile.unavailable { opacity: 0.4; cursor: default; }
 .tile.unavailable:hover { color: #bfb6a8; background: transparent; }
 
-.tile-short { display: none; }
+/* Painted icons (icons/): a little dimmed until the row is pointed at or open. */
+.tile-icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  opacity: 0.9;
+  transition: opacity 0.12s ease;
+}
+.tile:hover .tile-icon, .tile.active .tile-icon { opacity: 1; }
 .tile-text { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .tile-name { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Hotkeys stay in the background until the row is pointed at. */
@@ -522,7 +525,7 @@ body.paged .main > .card { display: none; }
 .rail-chevron::after { left: 6px; }
 body.collapsed .rail-chevron { transform: scaleX(-1); }
 
-/* Collapsed: the rail shows the tiles' initials (names in tooltips), only
+/* Collapsed: the rail shows the tiles' icons (names in tooltips), only
    when the player collapses it (RAIL_WIDTH in src/main/dashboard.ts is the
    expanded width, used until the page reports the real area). */
 body.collapsed .layout { grid-template-columns: 64px 1fr; }
@@ -539,22 +542,16 @@ body.collapsed .tile-group::before {
   background: var(--ui-line-strong);
 }
 body.collapsed .tiles { align-items: center; gap: 4px; }
-body.collapsed .tile { width: 46px; height: 34px; padding: 0; justify-content: center; }
+body.collapsed .tile { width: 46px; height: 40px; padding: 0; justify-content: center; }
 /* The marker sits on the rail's left edge (the tile is centred in 64px). */
 body.collapsed .tile::before { left: -9px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; }
-body.collapsed .tile-short {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-}
-body.collapsed .tile.active .tile-short { font-weight: 700; }
+body.collapsed .tile-icon { width: 28px; height: 28px; }
 /* The collapsed rail marks a work in progress with a small amber dot. */
 body.collapsed .tile.wip::after {
   content: '';
   position: absolute;
-  top: 6px;
-  right: 7px;
+  top: 5px;
+  right: 4px;
   width: 5px;
   height: 5px;
   border-radius: 50%;
@@ -575,7 +572,10 @@ body.collapsed .rail-toggle-text { display: none; }
   max-width: 760px;
 }
 .settings-view[hidden] { display: none; }
-.view-head { display: flex; align-items: baseline; gap: 12px; padding: 2px 2px 0; }
+.view-head { display: flex; align-items: center; gap: 12px; padding: 2px 2px 0; }
+/* The page's icon, the same as in the rail. */
+.view-icon { flex: none; width: 28px; height: 28px; margin-right: -2px; }
+.maps-hero .view-icon { width: 56px; height: 56px; margin: 0 0 10px; }
 .view-head h1 { margin: 0; font: 600 20px/1.2 'Segoe UI', system-ui, sans-serif; }
 .view-head .note { color: var(--ui-muted); font-size: 12px; }
 .settings-view .card-head { margin-bottom: 4px; }
