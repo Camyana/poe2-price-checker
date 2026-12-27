@@ -1,6 +1,6 @@
 {
   "name": "poe2-price-checker",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "description": "PoE2 Buddy: price checks, loot filters, builds and more for Path of Exile 2.",
   "author": "Camyana",
   "main": "dist/main/index.js",
