@@ -6,6 +6,7 @@
 import type { ListedItem } from '../core/pricing/listed-item';
 import type { Price } from '../core/pricing/types';
 import type { AskingPrice, SaleEvent, SaleLocation, Valuation } from '../core/sales/ledger';
+import type { SalesSettings } from '../core/sales/schedule';
 
 /** IPC channels of the sale tracker window. */
 export const SALES_IPC = {
@@ -14,7 +15,7 @@ export const SALES_IPC = {
   /** main -> window: the view changed. */
   update: 'sales:update',
   setAccount: 'sales:set-account',
-  setOvernight: 'sales:set-overnight',
+  changeSettings: 'sales:change-settings',
   scan: 'sales:scan',
   checkUnpriced: 'sales:check-unpriced',
   checkAll: 'sales:check-all',
@@ -24,7 +25,7 @@ export const SALES_IPC = {
   openTrade: 'sales:open-trade',
 } as const;
 
-/** Where an item is in the price check queue. */
+/** Where an item is in the price check queue: 'night' waits for the hours automatic checks run in. */
 export type QueueStatus = 'checking' | 'now' | 'night' | undefined;
 
 export interface SaleItemView {
@@ -66,10 +67,12 @@ export interface QueueView {
   /** Checked so far in this run, and how many the run has. */
   done: number;
   total: number;
-  /** Waiting for the night window. */
+  /** Waiting for the hours automatic checks run in. */
   tonight: number;
-  /** When the night window next opens (ms), if anything waits for it. */
+  /** When automatic checks next run (ms); missing while they may run now, and when they're off. */
   nightAt?: number;
+  /** Stopped by the player: automatic checks wait until `nightAt`. */
+  held?: boolean;
   /** Paused for the trade site's rate limit until (ms). */
   waitingUntil?: number;
 }
@@ -90,9 +93,7 @@ export interface ScanView {
 export interface SalesView {
   account: string;
   league?: string;
-  overnight: boolean;
-  nightStart: string;
-  nightEnd: string;
+  settings: SalesSettings;
   items: SaleItemView[];
   /** Newest first. */
   log: SaleEvent[];
@@ -116,7 +117,8 @@ export interface SalesBridge {
   load(): Promise<SalesView>;
   onUpdate(listener: (view: SalesView) => void): void;
   setAccount(account: string): Promise<SalesView>;
-  setOvernight(on: boolean): Promise<void>;
+  /** Changes some of the settings; the new view follows as an update. */
+  changeSettings(change: Partial<SalesSettings>): Promise<void>;
   scan(): Promise<void>;
   checkUnpriced(): Promise<void>;
   checkAll(): Promise<void>;

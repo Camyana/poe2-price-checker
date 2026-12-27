@@ -34,6 +34,7 @@ const TYPE_NAMES: Record<string, string> = {
   exoticbases: 'Special bases',
   exoticmods: 'Rares with a sought-after mod',
   'fragments->generic': 'Fragments',
+  'gear-tier-off': 'Tiered gear you switched off',
   gems: 'Gems',
   'gems->lineage': 'Lineage gems',
   'gems->special': 'Special gems',

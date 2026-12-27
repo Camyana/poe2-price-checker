@@ -1,4 +1,4 @@
-import { app, ipcMain, shell } from 'electron';
+import { app, ipcMain, powerMonitor, shell } from 'electron';
 import { openAppWindow, type AppWindow, type PageHost } from './hosted-page';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,11 +16,8 @@ import {
   applyScan,
   emptyBook,
   enqueue,
-  inNightWindow,
   latestValuation,
   listedIds,
-  nextNightStart,
-  outdated,
   prune,
   unpriced,
   VALUATION_VERSION,
@@ -29,6 +26,7 @@ import {
   type Valuation,
 } from '../core/sales/ledger';
 import { scanAccount } from '../core/sales/scan';
+import { changeSettings, checksOpen, inCheckedTabs, nextChecksOpen, skippedTabs, syncAutoQueue } from '../core/sales/schedule';
 import { valuationFrom } from '../core/sales/valuation';
 import { userActivity } from '../core/trade/activity';
 import { RateLimitWaitError } from '../core/trade/rate-limiter';
@@ -37,7 +35,7 @@ import { SALES_IPC, type QueueStatus, type SaleDetail, type SaleItemView, type S
 import type { ConfigStore } from './config-store';
 import { log } from './logger';
 
-/** Share of each trade rate limit window the tracker leaves free: by day for the player's own checks, less at night. */
+/** Share of each trade rate limit window the tracker leaves free for the player's own checks, and while they're away. */
 const DAY_RESERVE = 0.35;
 const NIGHT_RESERVE = 0.1;
 /**
@@ -46,7 +44,7 @@ const NIGHT_RESERVE = 0.1;
  * front of the next one (the trade site takes over a second per request).
  */
 const QUIET_AFTER_CHECK_MS = 30_000;
-/** The lighter night reserve only once the player hasn't price checked anything for this long. */
+/** Away: inside the set hours, and no price check, key or mouse for this long. */
 const NIGHT_IDLE_MS = 10 * 60 * 1000;
 /** Pause between two price checks of the queue, on top of waiting for rate limit room. */
 const DAY_GAP_MS = 6_000;
@@ -57,7 +55,7 @@ const BACKOFF_MS = 90_000;
 const STALE_MS = 24 * 3600 * 1000;
 /** The first automatic look at the listings, after the app starts. */
 const FIRST_SCAN_MS = 90_000;
-/** Before the night's price checks, look at the listings again if the last look is older than this. */
+/** Before the set hours' price checks, look at the listings again if the last look is older than this. */
 const NIGHT_RESCAN_MS = 15 * 60 * 1000;
 /**
  * A look at the listings is a few requests every half hour, so on the
@@ -73,6 +71,8 @@ const SCAN_LONG_RESERVE = 0.1;
 const SCAN_MAX_WAIT_MS = 60_000;
 /** After a look failed for another reason, the next automatic try. */
 const SCAN_RETRY_MS = 5 * 60 * 1000;
+/** After Stop, automatic checks wait this long (or until their settings are changed). */
+const STOP_HOLD_MS = 12 * 3600 * 1000;
 
 interface SalesFile {
   version: 1;
@@ -97,10 +97,11 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * price check of each item against everyone else's listings.
  *
  * It looks at the listings every `sales.scanMinutes` with the trade site's
- * seller account filter. New items are price checked in the night window
- * (or right away with `sales.overnight` off, or when asked to), one at a
- * time, through the price overlay's own trade client so they share its rate
- * limiter, and only while a share of every limit window is free.
+ * seller account filter. New items are price checked in the hours set (or
+ * right away with `sales.overnight` off, or when asked to; never by itself
+ * with `sales.autoCheck` off), one at a time, through the price overlay's own
+ * trade client so they share its rate limiter, and only while a share of
+ * every limit window is free. core/sales/schedule.ts says what is due when.
  */
 export class SalesTracker {
   private win: AppWindow | null = null;
@@ -114,6 +115,8 @@ export class SalesTracker {
   private stopRequested = false;
   /** No automatic look at the listings before this (ms): it was deferred or failed. */
   private scanRetryAt = 0;
+  /** No automatic price checks before this (ms): the player pressed Stop. */
+  private holdUntil = 0;
   private rates?: { at: number; league: string; rates: MarketRates };
   private icons: Record<string, string> = {};
   private warning?: string;
@@ -130,16 +133,16 @@ export class SalesTracker {
     this.load();
     ipcMain.handle(SALES_IPC.load, () => this.refreshView());
     ipcMain.handle(SALES_IPC.setAccount, (_e, account: unknown) => this.setAccount(account));
-    ipcMain.handle(SALES_IPC.setOvernight, (_e, on: unknown) => this.setOvernight(on === true));
+    ipcMain.handle(SALES_IPC.changeSettings, (_e, change: unknown) => this.changeSettings(change));
     ipcMain.handle(SALES_IPC.scan, () => void this.scan(true));
-    ipcMain.handle(SALES_IPC.checkUnpriced, () => this.ask((b) => unpriced(b)));
-    ipcMain.handle(SALES_IPC.checkAll, () => this.ask((b) => listedIds(b)));
+    ipcMain.handle(SALES_IPC.checkUnpriced, () => this.ask((b) => inCheckedTabs(b, unpriced(b), this.config)));
+    ipcMain.handle(SALES_IPC.checkAll, () => this.ask((b) => inCheckedTabs(b, listedIds(b), this.config)));
     ipcMain.handle(SALES_IPC.checkOne, (_e, id: unknown) => this.ask(() => (typeof id === 'string' ? [id] : []), true));
     ipcMain.handle(SALES_IPC.stop, () => this.stop());
     ipcMain.handle(SALES_IPC.detail, (_e, id: unknown) => this.detail(String(id)));
     ipcMain.handle(SALES_IPC.openTrade, (_e, id: unknown) => this.openTrade(String(id)));
     if (auto) {
-      setTimeout(() => void this.scan(), FIRST_SCAN_MS);
+      setTimeout(() => this.config.scanMinutes > 0 && void this.scan(), FIRST_SCAN_MS);
       this.tick = setInterval(() => void this.onTick(), 60_000);
     }
   }
@@ -174,9 +177,9 @@ export class SalesTracker {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     void win.loadFile(join(__dirname, '../renderer/sales/index.html'));
     this.win = win;
-    // Opening the window looks for changes, unless that was done a moment ago.
+    // Opening the window looks for changes, unless that was done a moment ago or is only done by hand.
     const book = this.book();
-    if (this.config.account && (!book?.lastScan || Date.now() - book.lastScan > 3 * 60 * 1000) && Date.now() >= this.scanRetryAt) void this.scan();
+    if (this.config.account && this.config.scanMinutes > 0 && (!book?.lastScan || Date.now() - book.lastScan > 3 * 60 * 1000) && Date.now() >= this.scanRetryAt) void this.scan();
     return win;
   }
 
@@ -241,12 +244,22 @@ export class SalesTracker {
   /* ---------- scanning ---------- */
 
   private reserve(): number {
-    // Playing late: the night window opened, but the player is still checking prices.
-    return this.isNight() && userActivity.idleMs() >= NIGHT_IDLE_MS ? NIGHT_RESERVE : DAY_RESERVE;
+    return this.away() ? NIGHT_RESERVE : DAY_RESERVE;
   }
 
-  private isNight(): boolean {
-    return inNightWindow(new Date(), this.config.nightStart, this.config.nightEnd);
+  /** In the hours set for price checks, with nobody at the PC: the hours may well be set for the day. */
+  private away(): boolean {
+    return this.config.overnight && this.autoOpen() && userActivity.idleMs() >= NIGHT_IDLE_MS && powerMonitor.getSystemIdleTime() * 1000 >= NIGHT_IDLE_MS;
+  }
+
+  /** Whether automatic price checks may run now. */
+  private autoOpen(): boolean {
+    return Date.now() >= this.holdUntil && checksOpen(this.config, new Date());
+  }
+
+  /** The item to check next: what the player asked for first, then automatic checks while they may run. */
+  private nextId(book: SaleBook): string | undefined {
+    return book.queue.now[0] ?? (this.autoOpen() ? book.queue.night[0] : undefined);
   }
 
   /**
@@ -315,10 +328,8 @@ export class SalesTracker {
       const now = Date.now();
       const outcome = applyScan(book, result.listings, now, { complete: result.complete, completeSlices: result.completeSlices });
       const needs = outcome.fresh.filter((id) => needsCheck(book.items[id]));
-      enqueue(book, needs, this.config.overnight ? 'night' : 'now');
-      // Priced before the cheapest / expected split: their cheapest still
-      // stands, so the expected price is refreshed overnight (one account had 144).
-      enqueue(book, outdated(book), 'night');
+      enqueue(book, needs, 'night');
+      syncAutoQueue(book, this.config, now);
       this.scanView = { running: false, at: now };
       this.scanRetryAt = 0;
       if (!result.complete) this.scanView.partial = true;
@@ -341,16 +352,22 @@ export class SalesTracker {
     this.push();
   }
 
-  /** Every minute: the scheduled look at the listings, and the night's price checks. */
+  /** Every minute: the scheduled look at the listings, and the price checks that are due. */
   private async onTick(): Promise<void> {
     if (!this.config.account) return;
+    // The league comes with the first look at the listings, which "only by hand" leaves out.
+    if (!this.league) await this.context().catch(() => undefined);
     const book = this.book();
+    if (book && syncAutoQueue(book, this.config, Date.now())) {
+      this.save();
+      this.push();
+    }
     const due = this.config.scanMinutes > 0 && (!book?.lastScan || Date.now() - book.lastScan >= this.config.scanMinutes * 60_000);
-    const nightWork = this.isNight() && (book?.queue.night.length ?? 0) > 0 && !this.queue.running;
-    // Before the night's checks, a fresh look, so items sold in the evening aren't checked.
-    const canScan = Date.now() >= this.scanRetryAt;
-    if (canScan && (due || (nightWork && (!book?.lastScan || Date.now() - book.lastScan > NIGHT_RESCAN_MS)))) await this.scan();
-    else if (nightWork) void this.runQueue();
+    const work = !!book && !this.queue.running && !!this.nextId(book);
+    // Before the set hours' checks, a fresh look, so items sold since the last one aren't checked.
+    const stale = this.config.overnight && this.config.scanMinutes > 0 && !!book?.lastScan && Date.now() - book.lastScan > NIGHT_RESCAN_MS;
+    if (Date.now() >= this.scanRetryAt && (due || (work && stale))) await this.scan();
+    else if (work) void this.runQueue();
   }
 
   /* ---------- price checks ---------- */
@@ -366,29 +383,36 @@ export class SalesTracker {
     void this.runQueue();
   }
 
+  /** Drops what the player asked for. Automatic checks keep their place and wait. */
   private stop(): void {
     const book = this.book();
     if (!book) return;
-    // Items never priced go back to waiting for the night; refreshes are dropped.
-    const never = new Set(unpriced(book));
-    const back = book.queue.now.filter((id) => never.has(id) && id !== this.queue.current);
     book.queue.now = [];
-    if (this.config.overnight) enqueue(book, back, 'night');
+    this.holdUntil = Date.now() + STOP_HOLD_MS;
     if (this.queue.running) this.stopRequested = true;
+    syncAutoQueue(book, this.config, Date.now());
     this.save();
     this.push();
   }
 
-  private setOvernight(on: boolean): void {
-    this.config.overnight = on;
+  private changeSettings(change: unknown): void {
+    const before = { ...this.config };
+    const next = changeSettings(before, change);
+    // Switched on or given new hours: a Stop from before no longer holds.
+    const replanned = (['autoCheck', 'overnight', 'nightStart', 'nightEnd'] as const).some((k) => next[k] !== before[k]);
+    if (replanned) this.holdUntil = 0;
+    Object.assign(this.config, next);
     this.store.save();
     const book = this.book();
-    if (book && !on && book.queue.night.length) {
-      // Nothing waits for the night any more: check them as found.
-      enqueue(book, book.queue.night, 'now');
-      void this.runQueue();
+    if (book) {
+      // A tab just left out also leaves the run the player started.
+      book.queue.now = inCheckedTabs(book, book.queue.now, { skipTabs: next.skipTabs.filter((t) => !skippedTabs(before).includes(t)) });
+      syncAutoQueue(book, this.config, Date.now());
+      const more = !!this.nextId(book);
+      this.stopRequested = this.queue.running && !more;
+      if (more) void this.runQueue();
+      this.save();
     }
-    this.save();
     this.push();
   }
 
@@ -401,7 +425,7 @@ export class SalesTracker {
     return this.refreshView();
   }
 
-  /** Works through the queue: what the player asked for first, then tonight's items while the night window is open. */
+  /** Works through the queue until nothing in it may run now. */
   private async runQueue(): Promise<void> {
     if (this.queue.running) return;
     this.queue.running = true;
@@ -414,8 +438,7 @@ export class SalesTracker {
         const book = this.book();
         if (!book) break;
         prune(book, Date.now());
-        const night = this.isNight();
-        const id = book.queue.now[0] ?? (night ? book.queue.night[0] : undefined);
+        const id = this.nextId(book);
         if (!id) break;
         const rec = book.items[id];
         this.queue.current = id;
@@ -446,7 +469,7 @@ export class SalesTracker {
         this.queue.current = undefined;
         this.save();
         this.push();
-        await sleep(night ? NIGHT_GAP_MS : DAY_GAP_MS);
+        await sleep(this.away() ? NIGHT_GAP_MS : DAY_GAP_MS);
       }
     } finally {
       this.queue.running = false;
@@ -549,8 +572,9 @@ export class SalesTracker {
     const rates = this.rates?.rates;
     const now = book?.queue.now ?? [];
     const night = book?.queue.night ?? [];
+    const open = this.autoOpen();
     const status = (id: string): QueueStatus =>
-      id === this.queue.current ? 'checking' : now.includes(id) ? 'now' : night.includes(id) ? 'night' : undefined;
+      id === this.queue.current ? 'checking' : now.includes(id) ? 'now' : night.includes(id) ? (open ? 'now' : 'night') : undefined;
 
     const items: SaleItemView[] = Object.values(book?.items ?? {}).map((rec) => {
       const view: SaleItemView = {
@@ -587,13 +611,11 @@ export class SalesTracker {
       return view;
     });
 
-    const nightActive = this.isNight();
-    const active = now.length + (nightActive ? night.length : 0);
+    const active = now.length + (open ? night.length : 0);
+    const { account: _account, ...settings } = cfg;
     const out: SalesView = {
       account: cfg.account,
-      overnight: cfg.overnight,
-      nightStart: cfg.nightStart,
-      nightEnd: cfg.nightEnd,
+      settings: { ...settings, skipTabs: skippedTabs(cfg) },
       items,
       log: [...(book?.log ?? [])].reverse().slice(0, 500),
       scan: { ...this.scanView, at: this.scanView.at ?? book?.lastScan },
@@ -601,13 +623,14 @@ export class SalesTracker {
         running: this.queue.running,
         done: this.queue.done,
         total: this.queue.done + active,
-        tonight: nightActive ? 0 : night.length,
+        tonight: open ? 0 : night.length,
       },
       currencyIcons: Object.fromEntries(Object.entries(this.icons).filter(([, v]) => v)),
     };
     if (this.league) out.league = this.league;
     if (this.queue.waitingUntil) out.queue.waitingUntil = this.queue.waitingUntil;
-    if (night.length && !nightActive) out.queue.nightAt = nextNightStart(new Date(), cfg.nightStart, cfg.nightEnd)?.getTime();
+    if (!open) out.queue.nightAt = nextChecksOpen(cfg, new Date(Math.max(Date.now(), this.holdUntil)))?.getTime();
+    if (cfg.autoCheck && Date.now() < this.holdUntil) out.queue.held = true;
     if (rates) {
       const perDiv = convert(1, 'divine', 'exalted', rates);
       if (perDiv) out.exaltedPerDivine = perDiv;

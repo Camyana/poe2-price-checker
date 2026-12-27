@@ -13,9 +13,11 @@ import {
   nextNightStart,
   unpriced,
   addValuation,
+  VALUATION_VERSION,
   type ScannedListing,
 } from '../src/core/sales/ledger';
 import { accountQuery, scanAccount, SEARCH_CAP } from '../src/core/sales/scan';
+import { changeSettings, checksOpen, inCheckedTabs, nextChecksOpen, syncAutoQueue, type SalesSettings } from '../src/core/sales/schedule';
 import type { FetchedListing, SearchQuery } from '../src/core/trade/types';
 import { fixtureJson } from './helpers';
 
@@ -109,7 +111,7 @@ function listing(id: string, opts: { price?: [number, string]; tab?: string; fee
 
 describe('sales ledger', () => {
   it('starts with one entry, then logs what changed', () => {
-    const book = emptyBook('Cam#1234', 'Mock');
+    const book = emptyBook('Seller#1234', 'Mock');
     const first = applyScan(book, [listing('a', { price: [2, 'exalted'] }), listing('b', { price: [1, 'divine'], fee: 4000 })], 1000);
     expect(first.events.map((e) => e.kind)).toEqual(['start']);
     expect(first.fresh).toEqual(['a', 'b']);
@@ -132,7 +134,7 @@ describe('sales ledger', () => {
   });
 
   it("doesn't take a missing item for a sold one when the scan was incomplete", () => {
-    const book = emptyBook('Cam#1234', 'Mock');
+    const book = emptyBook('Seller#1234', 'Mock');
     applyScan(book, [{ ...listing('a'), slice: 'armour/rare' }, { ...listing('b'), slice: 'accessory' }], 1000);
     const out = applyScan(book, [], 2000, { complete: false, completeSlices: new Set(['armour']) });
     // a's search (armour) came back whole; b's didn't.
@@ -141,7 +143,7 @@ describe('sales ledger', () => {
   });
 
   it('queues unpriced items and moves them between lanes', () => {
-    const book = emptyBook('Cam#1234', 'Mock');
+    const book = emptyBook('Seller#1234', 'Mock');
     applyScan(book, [listing('a'), listing('b'), listing('c')], 1000);
     addValuation(book, 'c', { at: 1, matches: 4, exalted: 3 });
     addValuation(book, 'b', { at: 1, matches: 0, error: 'boom' });
@@ -168,12 +170,88 @@ describe('sales ledger', () => {
   });
 });
 
+describe('price check settings', () => {
+  const HOUR = 3600 * 1000;
+  const now = new Date(2026, 11, 27, 12, 0).getTime();
+  const { account: _account, ...defaults } = DEFAULT_CONFIG.sales;
+  const settings = (over: Partial<SalesSettings> = {}): SalesSettings => ({ ...defaults, ...over });
+  /** Items a and b in tab "Shop", c in "Dump", none priced. */
+  const shop = () => {
+    const book = emptyBook('Seller#1234', 'Mock');
+    const entry = (id: string, tab: string) => ({ entry: { id, listing: { stash: { name: tab, x: 0, y: 0 } }, item: { id, baseType: 'Ring' } } }) as unknown as ScannedListing;
+    applyScan(book, [entry('a', 'Shop'), entry('b', 'Shop'), entry('c', 'Dump')], now);
+    return book;
+  };
+  const priced = (hoursAgo: number, v: number | undefined = VALUATION_VERSION) => ({ at: now - hoursAgo * HOUR, matches: 5, ...(v ? { v } : {}) });
+
+  it('queues what was never priced, except in tabs left out', () => {
+    const book = shop();
+    expect(syncAutoQueue(book, settings(), now)).toBe(true);
+    expect(book.queue.night).toEqual(['a', 'b', 'c']);
+    expect(syncAutoQueue(book, settings(), now)).toBe(false);
+    expect(syncAutoQueue(book, settings({ skipTabs: ['Shop'] }), now)).toBe(true);
+    expect(book.queue.night).toEqual(['c']);
+    expect(inCheckedTabs(book, ['a', 'b', 'c'], { skipTabs: ['Shop'] })).toEqual(['c']);
+  });
+
+  it('empties the automatic queue when switched off, not what was asked for', () => {
+    const book = shop();
+    syncAutoQueue(book, settings(), now);
+    enqueue(book, ['a'], 'now');
+    syncAutoQueue(book, settings({ autoCheck: false }), now);
+    expect(book.queue).toEqual({ now: ['a'], night: [] });
+    // Asked for already: not queued twice when it comes back on.
+    syncAutoQueue(book, settings(), now);
+    expect(book.queue).toEqual({ now: ['a'], night: ['b', 'c'] });
+  });
+
+  it('checks priced items again once they are old enough, the oldest first', () => {
+    const book = shop();
+    addValuation(book, 'a', priced(30));
+    addValuation(book, 'b', priced(80));
+    syncAutoQueue(book, settings(), now);
+    expect(book.queue.night).toEqual(['c']);
+    syncAutoQueue(book, settings({ recheckHours: 24 }), now);
+    expect(book.queue.night).toEqual(['c', 'b', 'a']);
+    // A little early counts, so nightly checks don't slip later every night.
+    const nightly = shop();
+    for (const [id, hours] of [['a', 23], ['b', 12], ['c', 1]] as const) addValuation(nightly, id, priced(hours));
+    syncAutoQueue(nightly, settings({ recheckHours: 24 }), now);
+    expect(nightly.queue.night).toEqual(['a']);
+  });
+
+  it('refreshes checks from before the expected sale price', () => {
+    const book = shop();
+    for (const id of ['a', 'b', 'c']) addValuation(book, id, id === 'b' ? { at: now, matches: 5 } : priced(0));
+    syncAutoQueue(book, settings(), now);
+    expect(book.queue.night).toEqual(['b']);
+  });
+
+  it('runs in the hours set, as found, or not at all', () => {
+    const at = (h: number, m = 0) => new Date(2026, 11, 27, h, m);
+    const night = settings({ nightStart: '22:30', nightEnd: '06:00' });
+    expect(checksOpen(night, at(23))).toBe(true);
+    expect(checksOpen(night, at(12))).toBe(false);
+    expect(nextChecksOpen(night, at(12))).toEqual(at(22, 30));
+    expect(checksOpen(settings({ overnight: false }), at(12))).toBe(true);
+    expect(checksOpen(settings({ nightStart: '00:00', nightEnd: '00:00' }), at(12))).toBe(true);
+    expect(checksOpen(settings({ autoCheck: false, overnight: false }), at(12))).toBe(false);
+    expect(nextChecksOpen(settings({ autoCheck: false }), at(12))).toBeUndefined();
+  });
+
+  it('takes only valid changes', () => {
+    const next = changeSettings(settings(), { autoCheck: false, nightStart: '9:00', nightEnd: '25:00', scanMinutes: 1, recheckHours: 24, skipTabs: ['Dump', 'Dump', 4] });
+    expect(next).toEqual(settings({ autoCheck: false, recheckHours: 24, skipTabs: ['Dump'] }));
+    expect(changeSettings(settings({ skipTabs: {} as unknown as string[] }), null)).toEqual(settings());
+  });
+});
+
 describe('account scan', () => {
   it('searches by seller account, any status', () => {
-    const q = accountQuery('Cam#1234');
+    const q = accountQuery('Seller#1234');
     expect(q.query.status.option).toBe('any');
-    expect(q.query.filters?.trade_filters?.filters.account).toEqual({ input: 'Cam#1234' });
-    expect(accountQuery('Cam#1234', { key: 'armour/rare', category: 'armour', rarity: 'rare' }).query.filters?.type_filters?.filters).toEqual({
+    expect(q.query.filters?.trade_filters?.filters.account).toEqual({ input: 'Seller#1234' });
+    expect(accountQuery('Seller#1234', { key: 'armour/rare', category: 'armour', rarity: 'rare' }).query.filters?.type_filters?.filters).toEqual({
       category: { option: 'armour' },
       rarity: { option: 'rare' },
     });
@@ -184,7 +262,7 @@ describe('account scan', () => {
     const counts: Record<string, number> = { all: 250, armour: 230, 'armour/rare': 200, 'armour/magic': 30, accessory: 20 };
     const searched: string[] = [];
     const fetches: number[] = [];
-    const result = await scanAccount('Cam#1234', {
+    const result = await scanAccount('Seller#1234', {
       search: async (q: SearchQuery) => {
         const f = q.query.filters?.type_filters?.filters as Record<string, { option: string }> | undefined;
         const key = f ? [f.category?.option, f.rarity?.option].filter(Boolean).join('/') : 'all';
@@ -215,7 +293,7 @@ describe('account scan', () => {
     const ids = Array.from({ length: 176 }, (_, i) => `l${i}`);
     const sorts: string[] = [];
     const fetched: string[] = [];
-    const result = await scanAccount('Cam#1234', {
+    const result = await scanAccount('Seller#1234', {
       search: async (q: SearchQuery) => {
         const dir = (q.sort as { price: string }).price;
         sorts.push(dir);
@@ -235,7 +313,7 @@ describe('account scan', () => {
 
   it('needs one search when everything fits', async () => {
     let searches = 0;
-    const result = await scanAccount('Cam#1234', {
+    const result = await scanAccount('Seller#1234', {
       search: async () => (searches++, { id: 's', total: 3, result: ['a', 'b', 'c'] }),
       fetch: async (_id, ids) => ids.map((id) => ({ id, listing: {}, item: { id, baseType: 'x' } })),
     });
@@ -256,7 +334,7 @@ describe('pricing your own listing', () => {
       async fetch(_id: string, ids: string[]) {
         return ids.map((_, i) => ({
           id: String(i),
-          listing: { price: { type: '~price', amount: all[i]!, currency: 'exalted' }, account: { name: i === 0 ? 'Cam#1234' : `seller${i}`, online: null }, fee: 100 },
+          listing: { price: { type: '~price', amount: all[i]!, currency: 'exalted' }, account: { name: i === 0 ? 'Seller#1234' : `seller${i}`, online: null }, fee: 100 },
           item: {},
         }));
       },
@@ -267,7 +345,7 @@ describe('pricing your own listing', () => {
 
   it('shows your own listing but leaves it out of the matches and the estimate', async () => {
     const ctx = { api: mockApi(4, 5, 9), config: DEFAULT_CONFIG, league: 'Mock' } as unknown as PricingContext;
-    const result = await new SearchProvider().run(draft({ excludeAccount: 'cam#1234' }), ctx);
+    const result = await new SearchProvider().run(draft({ excludeAccount: 'seller#1234' }), ctx);
     expect(result.total).toBe(3);
     expect(result.listings.map((l) => [l.amount, !!l.own])).toEqual([
       [1, true],
@@ -281,7 +359,7 @@ describe('pricing your own listing', () => {
   });
 
   it('knows your account from My Sales in a normal price check', async () => {
-    const config = { ...DEFAULT_CONFIG, sales: { ...DEFAULT_CONFIG.sales, account: 'Cam#1234' } };
+    const config = { ...DEFAULT_CONFIG, sales: { ...DEFAULT_CONFIG.sales, account: 'Seller#1234' } };
     const ctx = { api: mockApi(4, 5, 9), config, league: 'Mock' } as unknown as PricingContext;
     const result = await new SearchProvider().run(draft(), ctx);
     expect(result.total).toBe(3);
@@ -292,7 +370,7 @@ describe('pricing your own listing', () => {
   it('has no expected sale price with only one other listing', async () => {
     // A real Blood Veil: the player's own at 10 ex and one other asking far more.
     const ctx = { api: mockApi(144), config: DEFAULT_CONFIG, league: 'Mock' } as unknown as PricingContext;
-    const result = await new SearchProvider().run(draft({ excludeAccount: 'Cam#1234' }), ctx);
+    const result = await new SearchProvider().run(draft({ excludeAccount: 'Seller#1234' }), ctx);
     expect(result.total).toBe(1);
     expect(result.estimate?.low.amount).toBe(144);
     expect(result.estimate?.expected).toBeUndefined();

@@ -11,7 +11,7 @@
  */
 
 export interface AppearanceSettings {
-  /** Colour theme id (OVERLAY_THEMES). */
+  /** Colour theme id: a built-in (OVERLAY_THEMES), or "custom:ocean" for the player's own ocean.json (custom-themes.ts). */
   theme: string;
   /** Item text font id (OVERLAY_FONTS). */
   font: string;
@@ -34,7 +34,17 @@ export interface OverlayTheme {
    * A picture drawn over the panel colour, in src/renderer/themes/: a seamless
    * tile, see-through apart from its glow, so panel opacity still works.
    */
-  art?: { file: string; /** Width of one tile in CSS pixels. */ width: number };
+  art?: ThemeArt;
+}
+
+export interface ThemeArt {
+  file: string;
+  /** Width of one tile in CSS pixels. */
+  width: number;
+  /** How strongly it is drawn over the panel colour, 0 to 1 (1 without it). */
+  strength?: number;
+  /** Where the file is, for a picture that isn't in src/renderer/themes/. */
+  url?: string;
 }
 
 export interface OverlayFont {
@@ -338,9 +348,13 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   opacity: 0.97,
 };
 
-export function themeById(id: string): OverlayTheme {
-  return OVERLAY_THEMES.find((t) => t.id === id) ?? OVERLAY_THEMES[0]!;
+/** The theme with this id, built in or one of the player's own; the default when there is none. */
+export function themeById(id: string, own: readonly OverlayTheme[] = []): OverlayTheme {
+  return OVERLAY_THEMES.find((t) => t.id === id) ?? own.find((t) => t.id === id) ?? OVERLAY_THEMES[0]!;
 }
+
+/** Ids of the player's own themes start with this, so none can clash with a built-in. */
+export const CUSTOM_THEME = 'custom:';
 
 export function fontById(id: string): OverlayFont {
   return OVERLAY_FONTS.find((f) => f.id === id) ?? OVERLAY_FONTS[0]!;
@@ -356,11 +370,16 @@ function snap(value: number, step: number): number {
   return Math.round(value / step) * step;
 }
 
-/** Known theme and font, numbers inside their limits. Anything else falls back to the default. */
+/**
+ * Known theme and font, numbers inside their limits. Anything else falls back
+ * to the default. A theme of the player's own is kept even when its file isn't
+ * there now: the overlays have the default until it is back.
+ */
 export function normalizeAppearance(input: Partial<AppearanceSettings> | undefined): AppearanceSettings {
   const a = input ?? {};
+  const theme = typeof a.theme === 'string' ? a.theme : '';
   return {
-    theme: themeById(typeof a.theme === 'string' ? a.theme : '').id,
+    theme: theme.startsWith(CUSTOM_THEME) ? theme : themeById(theme).id,
     font: fontById(typeof a.font === 'string' ? a.font : '').id,
     textScale: Number(snap(clamp(a.textScale, TEXT_SCALE.min, TEXT_SCALE.max, DEFAULT_APPEARANCE.textScale), TEXT_SCALE.step).toFixed(2)),
     opacity: Number(snap(clamp(a.opacity, OPACITY.min, OPACITY.max, DEFAULT_APPEARANCE.opacity), OPACITY.step).toFixed(2)),
@@ -376,16 +395,20 @@ export function normalizeOverlayScale(value: unknown): number {
  * Every CSS variable the settings set, names without the leading --.
  * artUrl gives the address of a file in renderer/themes/. It has to be a whole
  * one: the overlay pages sit in different folders, so a relative one would not
- * mean the same file in each.
+ * mean the same file in each. `own` are the player's own themes.
  */
-export function appearanceVars(input: Partial<AppearanceSettings> | undefined, artUrl: (file: string) => string): Record<string, string> {
+export function appearanceVars(
+  input: Partial<AppearanceSettings> | undefined,
+  artUrl: (file: string) => string,
+  own: readonly OverlayTheme[] = [],
+): Record<string, string> {
   const a = normalizeAppearance(input);
-  const theme = themeById(a.theme);
+  const theme = themeById(a.theme, own);
   const font = fontById(a.font);
   const [r, g, b] = theme.panel;
   return {
     ...theme.vars,
-    ...(theme.art && { 'panel-art': `url("${artUrl(theme.art.file)}") center top / ${theme.art.width}px auto` }),
+    ...(theme.art && { 'panel-art': panelArt(theme.art, artUrl) }),
     bg: `rgba(${r}, ${g}, ${b}, ${a.opacity})`,
     serif: font.serif,
     'serif-text': font.serifText,
@@ -393,12 +416,24 @@ export function appearanceVars(input: Partial<AppearanceSettings> | undefined, a
   };
 }
 
+/** The picture as a background layer. Fading it into nothing, not into the panel colour, keeps the panel opacity working. */
+function panelArt(art: ThemeArt, artUrl: (file: string) => string): string {
+  const picture = `url("${art.url ?? artUrl(art.file)}")`;
+  const strength = art.strength ?? 1;
+  const image = strength < 1 ? `-webkit-cross-fade(linear-gradient(transparent, transparent), ${picture}, ${Math.round(strength * 100)}%)` : picture;
+  return `${image} center top / ${art.width}px auto`;
+}
+
 /**
  * The style sheet main adds to each overlay. `html:root` outranks the
  * `:root` blocks in the overlays' own CSS whatever order they load in.
  */
-export function appearanceCss(input: Partial<AppearanceSettings> | undefined, artUrl: (file: string) => string): string {
-  const lines = Object.entries(appearanceVars(input, artUrl)).map(([name, value]) => `  --${name}: ${value};`);
+export function appearanceCss(
+  input: Partial<AppearanceSettings> | undefined,
+  artUrl: (file: string) => string,
+  own: readonly OverlayTheme[] = [],
+): string {
+  const lines = Object.entries(appearanceVars(input, artUrl, own)).map(([name, value]) => `  --${name}: ${value};`);
   return `html:root {\n${lines.join('\n')}\n}\n`;
 }
 

@@ -418,6 +418,35 @@ input:disabled, select:disabled { opacity: 0.4; }
 .rb-error { color: var(--danger); font-size: 12px; min-height: 16px; margin-top: 10px; }
 .rb-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 
+/* Share codes (share-view.ts) ---------------------------------------------- */
+.share-dialog {
+  width: min(600px, 94vw); padding: 18px 22px 20px; flex-direction: column; gap: 14px;
+  background: var(--panel-solid); color: var(--text); border: 1px solid var(--gold-line); border-radius: 14px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+.share-dialog[open] { display: flex; }
+.share-dialog::backdrop { background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(2px); }
+.sh-head { display: flex; align-items: center; gap: 14px; }
+.sh-head h2 {
+  flex: 1; min-width: 0; margin: 0; font-family: var(--serif); font-size: 20px; color: var(--gold);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sh-code {
+  width: 100%; resize: none; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-strong);
+  background: rgba(0, 0, 0, 0.35); color: var(--text); font: 12px/1.5 Consolas, 'Cascadia Mono', monospace; word-break: break-all;
+}
+.sh-code:focus { outline: none; border-color: var(--gold-line); }
+.sh-row { display: flex; align-items: center; gap: 14px; }
+.sh-row .btn { display: inline-flex; align-items: center; gap: 9px; flex: none; }
+.sh-size, .sh-note { color: var(--muted); font-size: 13px; }
+.sh-note { margin: 0; }
+.sh-note b { color: var(--text); font-weight: 600; }
+.sh-size.warn, .sh-note.warn { color: var(--danger); }
+.sh-result:empty { display: none; }
+.sh-found { display: flex; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--gold-line); background: var(--gold-soft); }
+.sh-found .ico { flex: none; color: var(--gold); }
+.sh-found-name { font-size: 15px; font-weight: 600; color: #fff3dc; overflow-wrap: anywhere; }
+
 /* Drop sounds the player picks (sound-view.ts) ---------------------------- */
 .sound-picker {
   width: min(680px, 94vw); height: min(720px, 90vh); padding: 18px 20px; flex-direction: column; gap: 12px;
@@ -657,10 +686,14 @@ input:disabled, select:disabled { opacity: 0.4; }
 .rarity-check:hover, .rarity-check:has(:checked) { color: var(--text); }
 .rarity-check input { margin: 0; accent-color: var(--gold); }
 .style-section > .rarity-check { margin-top: 8px; }
-.ch-row.bordered .ch-rarity.active { border-color: #c8c8c8; }
-.ch-row.bordered .ch-rarity.rarity-magic.active { border-color: #8888ff; }
-.ch-row.bordered .ch-rarity.rarity-rare.active { border-color: #ffff77; }
+.bordered .ch-rarity.active { border-color: #c8c8c8; }
+.bordered .ch-rarity.rarity-magic.active { border-color: #8888ff; }
+.bordered .ch-rarity.rarity-rare.active { border-color: #ffff77; }
 .gt-title { font-family: var(--serif); font-weight: 600; font-size: 17px; color: var(--gold); margin: 0; }
 .gt-row { padding: 9px 12px; }
-.gt-name { width: 52px; flex: none; font-weight: 600; }
+.gt-power { display: flex; align-items: center; gap: 12px; flex: none; cursor: pointer; }
+.gt-power .switch { display: inline-block; }
+.gt-power input:focus-visible + .slider { outline: 2px solid var(--gold); outline-offset: 2px; }
+.gt-name { width: 52px; font-weight: 600; }
+.gt-row.off .gt-name { color: var(--muted); }
 .gt-samples { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }

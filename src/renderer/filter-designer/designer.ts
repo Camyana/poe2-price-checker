@@ -4,7 +4,8 @@
  * spoken names and voice packs, the sidebar, the tier and item views and the
  * inspector. Simple mode and its setup wizard are in simple-view.ts; the
  * Build, Chase, Currency and Style pages in build-view.ts, chase-view.ts,
- * currency-view.ts and style-view.ts; picking drop sounds in sound-view.ts; item labels and sound playback in
+ * currency-view.ts and style-view.ts; picking drop sounds in sound-view.ts; share codes in
+ * share-view.ts; item labels and sound playback in
  * preview.ts. Parsing and every edit go through src/core/filter. Files,
  * game sounds and prices come from src/main/filter-designer.ts over
  * `window.filterDesigner`.
@@ -85,6 +86,9 @@ import {
   type ItemRarity,
   type ItemRule,
   type RuleSpec,
+  settleShared,
+  type SharedFilter,
+  type SharedVoice,
   withoutGenerated,
   withTts,
   withItemSounds,
@@ -133,6 +137,7 @@ import type {
   FilterListing,
   LoadedFilter,
   ReloadInGameResult,
+  StyleListing,
   TtsSettings,
   UniqueData,
 } from '../../shared/filter-designer-ipc';
@@ -146,6 +151,9 @@ import { gearTierCard } from './gear-tier-view';
 import { icon as uiIcon } from './icons';
 import { closeWizardIfOpen, openWizard, renderSimple, setupPending, showPage, simplePage, type SimpleHost } from './simple-view';
 import { defaultLabel, itemSoundField, ruleSoundRow, tierSoundChanged, useDefaultSounds, type SoundHost } from './sound-view';
+import { openPaste, openShare, type ShareHost } from './share-view';
+import type { StyleFiles } from './style-common';
+import { styleEditorUndo } from './style-editor';
 import { beam, clearClips, h, hasGameSounds, itemLabel, loadGameSounds, minimapIcon, playAlert, playClip, rarityCheck, ruleLabel, styleBadges } from './preview';
 
 declare global {
@@ -588,8 +596,7 @@ async function renameFile(typed: string): Promise<boolean> {
   try {
     renamed = await api.renameFilter(old.path, checked.name);
   } catch (err) {
-    // Electron prefixes errors from the main process; show only the reason.
-    status((err as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), true);
+    status(reason(err), true);
     return false;
   }
   state.file = { ...old, name: renamed.name, path: renamed.path };
@@ -631,6 +638,11 @@ async function renameFile(typed: string): Promise<boolean> {
   return true;
 }
 
+/** Why a call to the main process failed: Electron puts a prefix before its errors. */
+function reason(err: unknown): string {
+  return (err as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+}
+
 async function refreshListing(): Promise<void> {
   state.listing = await api.listFilters();
   renderHeader();
@@ -647,6 +659,102 @@ async function openPath(path: string): Promise<void> {
     status(`Could not open the filter: ${(err as Error).message}`, true);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Share codes (share-view.ts)
+
+/** How the open filter speaks, for its share code. The filter folder's own clips are only on this PC, so that voice stays out. */
+function sharedVoice(name: string): SharedVoice {
+  const settings = state.tts.settings;
+  const voice = currentVoice();
+  return {
+    off: settings.offFor.includes(name),
+    offTiers: settings.offTiers?.[name],
+    replaced: settings.namesReplaced?.[name],
+    ...(voice === ORIGINAL_VOICE ? {} : { id: voice, scale: currentScale() }),
+    volume: voiceVolume(),
+  };
+}
+
+/** Sets a new filter up to speak the way its share code says, forgetting what an old filter by that name had. */
+async function useSharedVoice(name: string, voice: SharedVoice = {}): Promise<void> {
+  const settings = state.tts.settings;
+  const put = <T>(all: Record<string, T> | undefined, value: T | undefined): Record<string, T> => {
+    const { [name]: _old, ...rest } = all ?? {};
+    return value === undefined ? rest : { ...rest, [name]: value };
+  };
+  const known = voiceChoices().some((v) => v.id === voice.id);
+  settings.offFor = [...settings.offFor.filter((f) => f !== name), ...(voice.off ? [name] : [])].sort();
+  settings.offTiers = put(settings.offTiers, voice.offTiers);
+  settings.namesReplaced = put(settings.namesReplaced, voice.replaced);
+  settings.voiceFor = put(settings.voiceFor, known ? voice.id : undefined);
+  settings.scaleFor = put(settings.scaleFor, known ? voice.scale : undefined);
+  settings.voiceVolumeFor = put(settings.voiceVolumeFor, voice.volume);
+  await persistTtsSettings();
+}
+
+const shareHost: ShareHost = {
+  current: () => (state.doc && state.file ? { name: filterDisplayName(state.file.name), text: currentText(), voice: sharedVoice(state.file.name) } : null),
+  encode: (shared) => api.shareCode(shared).catch((err) => Promise.reject(new Error(reason(err)))),
+  decode: (pasted) => api.readShareCode(pasted).catch((err) => Promise.reject(new Error(reason(err)))),
+  add: async (shared) => {
+    if (isDirty() && !confirm('Discard your unsaved changes to this filter?')) return false;
+    try {
+      const listing = await api.soundFiles().catch(() => ({ files: [] as string[] }));
+      const file = await api.addFilter(shared.name, settleShared(shared.text, new Set(listing.files)));
+      await useSharedVoice(file.name, shared.voice);
+      await refreshListing();
+      loadDocument(file);
+      status(`Added ${filterDisplayName(file.name)}. ${fileDirty() ? 'Save it, then pick it in game' : 'Pick it in game'}: Options > Game > Item Filter.`);
+      return true;
+    } catch (err) {
+      status(`Could not add the filter: ${reason(err)}`, true);
+      return false;
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
+// The player's own filter styles (Style page)
+
+let styles: StyleListing = { folder: '', styles: [] };
+
+/** Reads the style files again, and redraws when they changed. */
+async function refreshStyles(): Promise<void> {
+  const next = await api.styles().catch((err) => {
+    status(`Could not read your styles: ${reason(err)}`, true);
+    return styles;
+  });
+  if (JSON.stringify(next) === JSON.stringify(styles)) return;
+  styles = next;
+  if (state.mode === 'simple') queueSimpleRender();
+}
+
+const styleFiles: StyleFiles = {
+  list: () => styles.styles,
+  folder: () => styles.folder,
+  save: async (file, text) => {
+    try {
+      await api.saveStyle(file, text);
+    } catch (err) {
+      status(`Could not save the style: ${reason(err)}`, true);
+      return false;
+    }
+    await refreshStyles();
+    return true;
+  },
+  remove: async (style) => {
+    try {
+      await api.removeStyle(style.file);
+    } catch (err) {
+      status(`Could not delete ${style.name}: ${reason(err)}`, true);
+      return;
+    }
+    await refreshStyles();
+    status(`Deleted ${style.name}. Its file is in the recycle bin.`);
+  },
+  openFolder: () => void api.openStyles().catch((err) => status(`Could not open the folder: ${reason(err)}`, true)),
+};
 
 // ---------------------------------------------------------------------------
 // Catalog: trade site items plus every item the filter names
@@ -1269,6 +1377,7 @@ function toggleFileMenu(open = !fileMenuOpen()): void {
   menu.hidden = !open;
   $('file-pill').setAttribute('aria-expanded', open ? 'true' : 'false');
   if (!open) return;
+  $<HTMLButtonElement>('share-filter').disabled = !state.doc;
   const list = $('file-menu-list');
   const files = state.listing?.files ?? [];
   list.replaceChildren(
@@ -2752,6 +2861,8 @@ const simpleHost: SimpleHost = {
       status(`Could not download NeverSink's filter: ${(err as Error).message}`, true);
     }
   },
+  share: () => void openShare(shareHost),
+  paste: (added) => openPaste(shareHost, added),
   catalog: () => state.catalog,
   itemIcon: icon,
   guessList: (name) => (state.doc ? guessCategory(state.catalog.find((i) => i.name === name)?.category, categories(state.doc)) : undefined),
@@ -2780,6 +2891,7 @@ const simpleHost: SimpleHost = {
     setVoiceVolume,
   },
   sounds: soundHost,
+  styles: styleFiles,
   currency: { ...currencyHost, rerender: queueSimpleRender },
   uniques: uniqueData,
   uniqueGroups,
@@ -3365,6 +3477,14 @@ async function init(): Promise<void> {
     toggleFileMenu(false);
     void api.openFolder();
   });
+  $('share-filter').addEventListener('click', () => {
+    toggleFileMenu(false);
+    void openShare(shareHost);
+  });
+  $('paste-filter').addEventListener('click', () => {
+    toggleFileMenu(false);
+    openPaste(shareHost);
+  });
   $('undo').addEventListener('click', undo);
   $('redo').addEventListener('click', redo);
   $('save').addEventListener('click', () => void save());
@@ -3378,9 +3498,13 @@ async function init(): Promise<void> {
   window.addEventListener('focus', () => {
     void refreshTtsClips();
     void refreshSoundFiles();
+    void refreshStyles();
   });
+  api.onStylesChanged(() => void refreshStyles());
   $('category-filter').addEventListener('input', renderCategories);
   document.addEventListener('keydown', (e) => {
+    // An open dialog closes itself, and what is under it stays.
+    if (e.key === 'Escape' && document.querySelector('dialog[open]')) return;
     if (e.key === 'Escape' && state.mode === 'simple' && closeWizardIfOpen(simpleHost)) {
       e.preventDefault();
       return;
@@ -3406,7 +3530,7 @@ async function init(): Promise<void> {
       }
     } else if (!typing && k === 'z' && !e.shiftKey) {
       e.preventDefault();
-      undo();
+      if (!styleEditorUndo()) undo();
     } else if (!typing && (k === 'y' || (k === 'z' && e.shiftKey))) {
       e.preventDefault();
       redo();
@@ -3425,6 +3549,7 @@ async function init(): Promise<void> {
   // The game's alert sounds and the trade site's item list arrive in the background.
   api.alertSounds().then(applySounds).catch(() => undefined);
   void refreshSoundFiles();
+  void refreshStyles();
   (window as unknown as { __designerPreview: typeof preview }).__designerPreview = preview;
 
   api

@@ -66,6 +66,7 @@ import { uniqueArtFile } from './unique-art-store';
 import { lastPricesFile } from './last-prices-file';
 import { Updater } from './updater';
 import { AppearanceWindow, OverlayAppearance } from './appearance';
+import { OverlayThemes } from './overlay-themes';
 import { useGameFont } from './game-font';
 import { hotkeyMenuLines, withKey, type HotkeyProblems } from '../core/hotkey-menu';
 
@@ -152,7 +153,14 @@ async function start(): Promise<void> {
   const store = new ConfigStore();
   store.load();
   // Before any window is made: it styles each overlay page as it loads.
-  const overlayAppearance = new OverlayAppearance(() => store.get().appearance);
+  const overlayThemes: OverlayThemes = new OverlayThemes(join(app.getPath('userData'), 'styles', 'overlay'), () => {
+    overlayAppearance.apply();
+    appearanceWindow.themesChanged();
+  });
+  const overlayAppearance = new OverlayAppearance(
+    () => store.get().appearance,
+    () => overlayThemes.themes,
+  );
   useGameFont(join(app.getPath('userData'), 'fonts'));
 
   const hotkeys = new HotkeyManager();
@@ -270,10 +278,11 @@ async function start(): Promise<void> {
   // Prices the player's own listings through the overlay's checker, so both share one rate limiter.
   const sales = new SalesTracker(store, () => service.currentChecker(), !e2e);
   // Theme, font, text size and opacity for every overlay; open overlays follow each change.
-  const appearanceWindow = new AppearanceWindow(store, () => {
+  const appearanceWindow = new AppearanceWindow(store, overlayThemes, () => {
     overlayAppearance.apply();
     overlay.setSize(store.get().overlay);
   });
+  void overlayThemes.start();
   // The dashboard: every feature in one window, and this play session's stats
   // from Client.txt (the same log the campaign guide follows). e2e runs say
   // whether the game is running through a test hook.
@@ -884,6 +893,7 @@ async function start(): Promise<void> {
   app.on('will-quit', () => {
     pob?.stop();
     appearanceWindow.flush();
+    overlayThemes.close();
     hotkeys.clearAll();
     foreground.stop();
     overlay.destroy();

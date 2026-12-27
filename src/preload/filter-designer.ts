@@ -30,6 +30,14 @@ const bridge: FilterDesignerBridge = {
   addSound: (name, bytes) => ipcRenderer.invoke(FD_IPC.addSound, name, bytes),
   market: (refresh) => ipcRenderer.invoke(FD_IPC.market, refresh === true),
   starterFilter: () => ipcRenderer.invoke(FD_IPC.starterFilter),
+  shareCode: (shared) => ipcRenderer.invoke(FD_IPC.shareCode, shared),
+  readShareCode: (pasted) => ipcRenderer.invoke(FD_IPC.readShareCode, pasted),
+  addFilter: (name, text) => ipcRenderer.invoke(FD_IPC.addFilter, name, text),
+  styles: () => ipcRenderer.invoke(FD_IPC.styles),
+  saveStyle: (file, text) => ipcRenderer.invoke(FD_IPC.saveStyle, file, text),
+  removeStyle: (file) => ipcRenderer.invoke(FD_IPC.removeStyle, file),
+  openStyles: () => ipcRenderer.invoke(FD_IPC.openStyles),
+  onStylesChanged: (changed) => void ipcRenderer.on(FD_IPC.stylesChanged, () => changed()),
   reloadInGame: (fileName) => ipcRenderer.invoke(FD_IPC.reloadInGame, fileName),
 };
 

@@ -3,59 +3,31 @@
  * wizard): whole-filter colour themes. NeverSink's own look comes first;
  * the others recolour every label the way FilterBlade's styles do, and
  * switching back gives NeverSink's colours again. See core/filter/themes.ts.
+ *
+ * Under them are the player's own (core/filter/custom-styles.ts): files in
+ * the app's styles folder, made in style-editor.ts or by their AI
+ * (style-ai.ts).
  */
 import {
-  applyTheme,
-  baseTypes,
-  blocks,
   detectTheme,
   FILTER_THEMES,
-  readStyle,
-  slotOf,
-  themeStyle,
-  type FilterBlock,
+  looksOf,
+  sameLooks,
+  sameStyleName,
+  themeLook,
+  writeStyleFile,
+  type CustomStyle,
   type FilterDocument,
-  type FilterStyle,
   type FilterTheme,
   type ThemeSlot,
   type ThemeState,
 } from '../../core/filter';
+import { styleFileName } from '../../core/style-file';
 import { icon } from './icons';
-import { h, itemLabel } from './preview';
-
-/** What the style page needs from the designer. */
-export interface StyleHost {
-  doc(): FilterDocument | null;
-  edit(change: (doc: FilterDocument) => void, key?: string): void;
-  status(message: string, warn?: boolean): void;
-}
-
-/** Below this share of NeverSink's own colours, a style would only recolour part of the filter. */
-const MIN_MATCH = 0.6;
-
-/** Stand-ins when the filter has no rule for a look, with NeverSink's font sizes. */
-const FALLBACK: Partial<Record<ThemeSlot, { name: string; size: number }>> = {
-  jackpot: { name: 'Mirror of Kalandra', size: 45 },
-  currencyA: { name: 'Divine Orb', size: 45 },
-  currencyB: { name: 'Orb of Annulment', size: 42 },
-  currencyC: { name: 'Exalted Orb', size: 42 },
-  currencyD: { name: 'Regal Orb', size: 40 },
-  currencyE: { name: 'Orb of Augmentation', size: 40 },
-  uniqueA: { name: 'Unique, top tier', size: 45 },
-  uniqueB: { name: 'Unique', size: 42 },
-  uniqueC: { name: 'Unique, low', size: 40 },
-  fragmentA: { name: 'Breach Splinter', size: 45 },
-  fragmentB: { name: 'Fragment', size: 42 },
-  fragmentC: { name: 'Simulacrum Splinter', size: 42 },
-  fragmentD: { name: 'Fragment, low', size: 40 },
-  xenoA: { name: 'Bloodvial', size: 45 },
-  xenoC: { name: 'Verisium', size: 42 },
-  exoticB: { name: 'Exotic base', size: 42 },
-  gem: { name: 'Uncut Skill Gem', size: 42 },
-  jewelleryTiered: { name: 'Rare ring', size: 42 },
-  chanceA: { name: 'Chancing base', size: 45 },
-  mapHigh: { name: 'Waystone (Tier 15)', size: 32 },
-};
+import { h } from './preview';
+import { openStyleAi } from './style-ai';
+import { inUse, lookLabel, samples, supported, useStyle, type Sample, type StyleHost } from './style-common';
+import { draftFrom, editStyle, styleEditor } from './style-editor';
 
 /** What each card shows: the top tiers people notice first. */
 const CARD_SLOTS: ThemeSlot[] = ['jackpot', 'currencyA', 'currencyC', 'uniqueA', 'fragmentA'];
@@ -68,137 +40,46 @@ const PREVIEW_ROWS: { label: string; slots: ThemeSlot[] }[] = [
   { label: 'Other', slots: ['xenoA', 'xenoC', 'exoticB', 'gem', 'jewelleryTiered', 'chanceA', 'mapHigh'] },
 ];
 
-interface Sample {
-  name: string;
-  size: number;
-}
+const label = (theme: FilterTheme, slot: ThemeSlot, known: Map<ThemeSlot, Sample>, scale: number) => lookLabel(themeLook(theme, slot), slot, known, scale);
 
-/** Where to look first for a slot's sample: currency looks on currency, unique looks on uniques… */
-const SAMPLE_TYPES: [RegExp, string[]][] = [
-  [/^(jackpot|currency)/, ['currency']],
-  [/^unique/, ['uniques']],
-  [/^(fragment|splinter)/, ['fragments->generic', 'maplike->special']],
-  [/^xeno/, ['xenotiering']],
-  [/^gem/, ['gems->uncut', 'gems->special']],
-  [/^exotic/, ['exoticbases']],
-  [/^map/, ['waystones']],
-];
-
-/** Names everyone knows, shown when a look's rules have them. */
-const KNOWN = [
-  'Mirror of Kalandra', 'Divine Orb', 'Orb of Annulment', 'Exalted Orb', 'Chaos Orb', 'Regal Orb', 'Vaal Orb',
-  'Orb of Alchemy', 'Orb of Augmentation', 'Orb of Transmutation', "Gemcutter's Prism", "Artificer's Orb",
-];
-
-/** A real item from the filter for each look, so the preview shows the player's own drops. */
-function samples(doc: FilterDocument, theme: FilterTheme): Map<ThemeSlot, Sample> {
-  const bySlot = new Map<ThemeSlot, FilterBlock[]>();
-  for (const block of blocks(doc)) {
-    if (!block.enabled || block.visibility === 'Hide' || !baseTypes(block).length) continue;
-    const slot = slotOf(block, theme);
-    if (!slot) continue;
-    const list = bySlot.get(slot) ?? [];
-    list.push(block);
-    bySlot.set(slot, list);
+/** One style as a card. `preview` (the big preview) follows the hovered card. */
+function styleCard(host: StyleHost, theme: FilterTheme, state: ThemeState, known: Map<ThemeSlot, Sample>, preview?: (theme: FilterTheme) => void): HTMLElement {
+  const active = inUse(theme, state);
+  const changed = active && !sameLooks(theme, state.theme);
+  const ground = h('div', { class: 's-style-ground' }, ...CARD_SLOTS.map((slot) => label(theme, slot, known, 0.3)));
+  const card = h(
+    'button',
+    {
+      class: `s-style-card${active ? ' active' : ''}${changed ? ' changed' : ''}`,
+      'data-theme': theme.id,
+      'aria-pressed': active ? 'true' : 'false',
+      disabled: !supported(state),
+      onclick: () => (!active || changed) && useStyle(host, theme),
+    },
+    ground,
+    h(
+      'span',
+      { class: 's-style-foot' },
+      h('span', { class: 's-style-swatches', 'aria-hidden': 'true' }, ...theme.swatches.map((c) => h('i', { style: `background:${c}` }))),
+      h('span', { class: 's-style-name' }, theme.name),
+      h('span', { class: 's-kicker' }, changed ? 'Changed since. Click to update your filter' : theme.blurb),
+    ),
+    active ? h('span', { class: 's-check' }, icon(changed ? 'refresh' : 'check', 14)) : null,
+  );
+  if (preview) {
+    card.addEventListener('mouseenter', () => preview(theme));
+    card.addEventListener('focus', () => preview(theme));
   }
-  const used = new Set<string>();
-  const found = new Map<ThemeSlot, Sample>();
-  for (const [slot, list] of bySlot) {
-    const types = SAMPLE_TYPES.find(([re]) => re.test(slot))?.[1] ?? [];
-    const rank = (b: FilterBlock) => {
-      const i = types.indexOf(b.type ?? '');
-      return i === -1 ? types.length : i;
-    };
-    const ordered = [...list].sort((a, b) => rank(a) - rank(b));
-    let pick: { block: FilterBlock; name: string } | undefined;
-    for (const block of ordered) {
-      const names = baseTypes(block);
-      const known = KNOWN.find((k) => names.includes(k) && !used.has(k));
-      if (known) {
-        pick = { block, name: known };
-        break;
-      }
-    }
-    if (!pick) {
-      for (const block of ordered) {
-        const name = baseTypes(block).find((n) => !used.has(n));
-        if (name) {
-          pick = { block, name };
-          break;
-        }
-      }
-    }
-    if (!pick) continue;
-    used.add(pick.name);
-    found.set(slot, { name: pick.name, size: readStyle(pick.block).fontSize ?? FALLBACK[slot]?.size ?? 40 });
-  }
-  return found;
+  return card;
 }
 
-function label(theme: FilterTheme, slot: ThemeSlot, known: Map<ThemeSlot, Sample>, scale: number): HTMLElement {
-  const sample = known.get(slot) ?? FALLBACK[slot] ?? { name: slot, size: 40 };
-  const style: FilterStyle = { ...themeStyle(theme, slot), fontSize: sample.size };
-  const el = itemLabel(style, sample.name, 'Show', scale);
-  el.dataset.slot = slot;
-  return el;
-}
-
-/** Whether styles can recolour this filter (its colours are mostly a theme's). */
-export function styleSupported(doc: FilterDocument): boolean {
-  const state = detectTheme(doc);
-  return state.styled > 0 && state.matched / state.styled >= MIN_MATCH;
-}
-
-/** The filter's current style name, for the Home tile. */
-export function styleName(doc: FilterDocument): string {
-  const state = detectTheme(doc);
-  return state.styled && state.matched / state.styled >= MIN_MATCH ? state.theme.name : 'Custom';
-}
-
-function choose(host: StyleHost, theme: FilterTheme, state: ThemeState): void {
-  if (theme.id === state.theme.id) return;
-  let restyled = 0;
-  host.edit((d) => {
-    restyled = applyTheme(d, theme.id, state.theme.id).restyled;
-  });
-  host.status(`${theme.name} style: ${restyled} rules recoloured. Save to see it in game.`);
-}
-
-/** The style cards. `preview` (the big preview) follows the hovered card. */
+/** The style cards: the built-in ones, and for the setup wizard the player's own after them. */
 export function styleGrid(host: StyleHost, doc: FilterDocument, preview?: (theme: FilterTheme) => void): HTMLElement {
   const state = detectTheme(doc);
-  const ok = state.styled > 0 && state.matched / state.styled >= MIN_MATCH;
   const known = samples(doc, state.theme);
-  const grid = h('div', { class: 's-styles', id: 's-styles' });
-  for (const theme of FILTER_THEMES) {
-    const active = ok && theme.id === state.theme.id;
-    const ground = h('div', { class: 's-style-ground' }, ...CARD_SLOTS.map((slot) => label(theme, slot, known, 0.3)));
-    const card = h(
-      'button',
-      {
-        class: `s-style-card${active ? ' active' : ''}`,
-        'data-theme': theme.id,
-        'aria-pressed': active ? 'true' : 'false',
-        disabled: !ok,
-        onclick: () => choose(host, theme, state),
-      },
-      ground,
-      h(
-        'span',
-        { class: 's-style-foot' },
-        h('span', { class: 's-style-swatches', 'aria-hidden': 'true' }, ...theme.swatches.map((c) => h('i', { style: `background:${c}` }))),
-        h('span', { class: 's-style-name' }, theme.name),
-        h('span', { class: 's-kicker' }, theme.blurb),
-      ),
-      active ? h('span', { class: 's-check' }, icon('check', 14)) : null,
-    );
-    if (preview) {
-      card.addEventListener('mouseenter', () => preview(theme));
-      card.addEventListener('focus', () => preview(theme));
-    }
-    grid.append(card);
-  }
-  if (ok) return grid;
+  const mine = preview ? [] : host.styles.list().flatMap((s) => (s.theme ? [s.theme] : []));
+  const grid = h('div', { class: 's-styles', id: 's-styles' }, ...[...FILTER_THEMES, ...mine].map((theme) => styleCard(host, theme, state, known, preview)));
+  if (supported(state)) return grid;
   return h(
     'div',
     { class: 's-stack' },
@@ -207,10 +88,94 @@ export function styleGrid(host: StyleHost, doc: FilterDocument, preview?: (theme
   );
 }
 
+/** What is wrong with a style file, or may be. */
+function troubles(style: CustomStyle): HTMLElement | null {
+  const all = [...style.problems, ...style.notes];
+  if (!all.length) return null;
+  const more = all.length - 4;
+  return h(
+    'div',
+    { class: `s-style-trouble${style.theme ? '' : ' bad'}`, 'data-file': style.file },
+    h('b', {}, style.theme ? `${style.name}: ${style.problems.length ? 'parts left out' : 'worth a look'}` : `${style.file} can't be used`),
+    h('ul', {}, ...all.slice(0, 4).map((p) => h('li', {}, p)), more > 0 ? h('li', {}, `and ${more} more (all in _check.json in the styles folder)`) : null),
+  );
+}
+
+/** "Your styles": the player's files, and ways to get one. */
+function ownStyles(host: StyleHost, doc: FilterDocument, state: ThemeState, preview: (theme: FilterTheme) => void): HTMLElement {
+  const known = samples(doc, state.theme);
+  const list = host.styles.list();
+  const usable = list.filter((s) => s.theme);
+  const grid = h('div', { class: 's-styles', id: 's-my-styles' });
+  for (const style of usable) {
+    grid.append(
+      h(
+        'div',
+        { class: 's-style-own', 'data-file': style.file },
+        styleCard(host, style.theme!, state, known, preview),
+        h(
+          'span',
+          { class: 's-style-tools' },
+          h('button', { class: 'btn ghost icon', 'data-do': 'edit', title: `Edit ${style.name}`, 'aria-label': `Edit ${style.name}`, onclick: () => editStyle(host, { ...draftFrom(style.source!), file: style.file }) }, icon('pencil', 16)),
+          h('button', { class: 'btn ghost icon', 'data-do': 'delete', title: `Delete ${style.name}`, 'aria-label': `Delete ${style.name}`, onclick: () => void host.styles.remove(style) }, icon('trash', 16)),
+        ),
+      ),
+    );
+  }
+  // A friend's filter brings its style along without the file.
+  const carried = supported(state) && state.theme.custom && !usable.some((s) => sameStyleName(s.name, state.theme.name)) ? state.theme : undefined;
+  if (carried) {
+    const keep = async () => {
+      const file = styleFileName(carried.name, list.map((s) => s.file));
+      const text = writeStyleFile({ name: carried.name, basedOn: FILTER_THEMES[0]!.id, looks: looksOf(carried) });
+      if (await host.styles.save(file, text)) host.status(`${carried.name} is in your styles now.`);
+    };
+    grid.append(
+      h(
+        'div',
+        { class: 's-style-own' },
+        styleCard(host, { ...carried, blurb: 'Came with this filter' }, state, known, preview),
+        h('span', { class: 's-style-tools' }, h('button', { class: 'btn', id: 's-style-keep', title: 'Save it as a style of yours, for your other filters', onclick: () => void keep() }, 'Keep')),
+      ),
+    );
+  }
+  const now = supported(state) ? state.theme : FILTER_THEMES[0]!;
+  return h(
+    'section',
+    { class: 's-card', id: 's-own-styles' },
+    h(
+      'div',
+      { class: 's-card-head' },
+      h('div', { class: 's-sub' }, 'Your styles'),
+      h(
+        'div',
+        { class: 's-card-tools' },
+        h(
+          'button',
+          {
+            class: 'btn',
+            id: 's-style-new',
+            title: 'Start from the style you have now and pick your own colours',
+            onclick: () => editStyle(host, { ...draftFrom({ name: '', basedOn: now.custom ? FILTER_THEMES[0]!.id : now.id, looks: looksOf(now) }) }),
+          },
+          icon('palette', 16),
+          'New style',
+        ),
+        h('button', { class: 'btn', id: 's-style-ai', title: 'Instructions for Claude, ChatGPT or any other AI to make one for you', onclick: () => openStyleAi(host) }, icon('wand', 16), 'Make with AI'),
+        h('button', { class: 'btn ghost', id: 's-style-folder', title: 'Each style is a file here: copy one to share it, or drop a friend\'s in', onclick: () => host.styles.openFolder() }, icon('folder', 16), 'Open folder'),
+      ),
+    ),
+    grid.childElementCount ? grid : h('p', { class: 's-note', id: 's-no-styles' }, 'None yet. Pick your own colours, or tell your AI what you want.'),
+    ...list.map(troubles),
+  );
+}
+
 /** The Style page: cards, then a bigger preview of the hovered (else current) style. */
 export function stylePage(host: StyleHost, doc: FilterDocument): HTMLElement {
   const state = detectTheme(doc);
   const known = samples(doc, state.theme);
+  const editor = styleEditor(host, known);
+  if (editor) return editor;
   const big = h('div', { class: 's-style-preview', id: 's-style-preview' });
   const title = h('div', { class: 's-sub' });
   const show = (theme: FilterTheme) => {
@@ -228,6 +193,7 @@ export function stylePage(host: StyleHost, doc: FilterDocument): HTMLElement {
   };
   show(state.theme);
   const grid = styleGrid(host, doc, show);
-  grid.addEventListener('mouseleave', () => show(state.theme));
-  return h('div', { class: 's-stack s-style' }, grid, h('section', { class: 's-card' }, title, big));
+  const own = ownStyles(host, doc, state, show);
+  for (const cards of [grid, own]) cards.addEventListener('mouseleave', () => show(state.theme));
+  return h('div', { class: 's-stack s-style' }, grid, own, h('section', { class: 's-card', id: 's-style-big' }, title, big));
 }

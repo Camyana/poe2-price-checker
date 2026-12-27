@@ -114,7 +114,8 @@ import {
 import { icon, type IconName } from './icons';
 import { chaseCard } from './chase-view';
 import { gearTierCard } from './gear-tier-view';
-import { styleGrid, styleName, stylePage, styleSupported } from './style-view';
+import { styleName, styleSupported, type StyleFiles } from './style-common';
+import { styleGrid, stylePage } from './style-view';
 import { LOOT_SCENES, previewDrops, tierVisibility, type DropResult, type TierVisibility } from '../../core/filter/loot-preview';
 import { defaultLabel, itemSoundField, itemSoundList, missingFile, pickRuleSound, soundName, stillSpeaking, tierSoundChanged, useDefaultSounds, type SoundHost, type SoundItem } from './sound-view';
 import { beam, h, itemLabel, minimapIcon, playAlert, previewVolumeControl, ruleLabel, styleBadges, voiceVolumeControl } from './preview';
@@ -185,6 +186,10 @@ export interface SimpleHost {
   rename(name: string): Promise<boolean>;
   /** Downloads NeverSink's filter and opens it. */
   starter(): Promise<void>;
+  /** Shows the open filter's share code. */
+  share(): void;
+  /** Opens a filter from a share code; `added` runs once it is open. */
+  paste(added: () => void): void;
   catalog(): CatalogItem[];
   itemIcon(name: string): HTMLElement;
   /** The tier list an item no rule names would go in. */
@@ -193,6 +198,8 @@ export interface SimpleHost {
   tts: SimpleTts;
   /** Picking drop sounds (sound-view.ts). */
   sounds: SoundHost;
+  /** The player's own filter styles. */
+  styles: StyleFiles;
   currency: CurrencyHost;
   /** poe.ninja's unique prices and the trade site's unique list; undefined until they first load. */
   uniques(): UniqueData | undefined;
@@ -549,7 +556,8 @@ function homePage(host: SimpleHost, doc: FilterDocument): HTMLElement {
       h('div', { class: 's-hero-text' }, h('div', { class: 's-kicker' }, 'Your filter'), filterName(host, 'hero', h('h1', { id: 's-filter-name' }, filterTitle(file)))),
       h(
         'div',
-        { class: 's-hero-actions' },
+        { class: 's-hero-actions s-row' },
+        h('button', { class: 'btn big', id: 's-share', title: 'Make a code of this filter for a friend', onclick: () => host.share() }, icon('share'), 'Share'),
         h('button', { class: 'btn big', id: 's-change-filter', onclick: () => openWizard(host, 'filter') }, icon('file'), 'Change'),
       ),
     ),
@@ -2331,6 +2339,8 @@ function filterPicker(host: SimpleHost): HTMLElement {
   };
   const download = () => void busy(() => host.starter());
   const open = () => void host.openDialog();
+  // A friend's filter comes set up: straight to getting it into the game.
+  const paste = () => host.paste(() => openWizard(host, 'play'));
 
   if (!files.length) {
     return h(
@@ -2349,6 +2359,13 @@ function filterPicker(host: SimpleHost): HTMLElement {
         h('span', { class: 's-file-icon' }, icon('folder', 26)),
         h('span', { class: 's-file-name' }, 'Open file'),
         h('span', { class: 's-kicker' }, '.filter'),
+      ),
+      h(
+        'button',
+        { class: 's-file special', id: 's-paste-code', disabled: ui.busy, onclick: paste },
+        h('span', { class: 's-file-icon' }, icon('paste', 26)),
+        h('span', { class: 's-file-name' }, 'Paste code'),
+        h('span', { class: 's-kicker' }, 'From a friend'),
       ),
     );
   }
@@ -2380,6 +2397,7 @@ function filterPicker(host: SimpleHost): HTMLElement {
       { class: 's-file-actions' },
       h('button', { class: 'btn', id: 's-get-neversink', disabled: ui.busy, title: 'Download NeverSink\'s filter, the most popular one', onclick: download }, icon(ui.busy ? 'refresh' : 'download', 18), ui.busy ? 'Downloading…' : 'Get NeverSink'),
       h('button', { class: 'btn', id: 's-open-file', disabled: ui.busy, onclick: open }, icon('folder', 18), 'Open file'),
+      h('button', { class: 'btn', id: 's-paste-code', disabled: ui.busy, title: 'Open a filter from a friend\'s share code', onclick: paste }, icon('paste', 18), 'Paste code'),
     ),
     grid,
   );

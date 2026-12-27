@@ -146,15 +146,21 @@ export interface AppConfig {
   sales: {
     /** The player's trade account as the trade site shows it ("Name#1234"). Empty = not set up. */
     account: string;
+    /** Price check listings by itself. Off = only when a button asks for it. */
+    autoCheck: boolean;
     /**
-     * Price check newly found listings overnight (in the night window), not
-     * as soon as they're found, so the checks don't eat the trade site's
-     * rate limit while the player is in game.
+     * Make those checks only between nightStart and nightEnd, not as soon as
+     * a listing is found, so they don't eat the trade site's rate limit
+     * while the player is in game.
      */
     overnight: boolean;
-    /** The night window, local time "HH:MM". It may cross midnight. */
+    /** The hours for automatic checks, local time "HH:MM". They may cross midnight. */
     nightStart: string;
     nightEnd: string;
+    /** Price check an item again once its last check is this old. 0 = never by itself. */
+    recheckHours: number;
+    /** Stash tabs left out of price checks, by name. A new tab is checked. */
+    skipTabs: string[];
     /** Look for changes to the listings this often while the app runs. 0 = only by hand. */
     scanMinutes: number;
   };
@@ -301,9 +307,12 @@ export const DEFAULT_CONFIG: AppConfig = {
   },
   sales: {
     account: '',
+    autoCheck: true,
     overnight: true,
     nightStart: '01:00',
     nightEnd: '07:00',
+    recheckHours: 0,
+    skipTabs: [],
     scanMinutes: 30,
   },
   guide: {

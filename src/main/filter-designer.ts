@@ -4,7 +4,9 @@ import { copyFile, mkdir, readdir, readFile, rename, stat, writeFile } from 'nod
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { catalogFromTradeStatic, type CatalogItem } from '../core/filter/catalog';
-import { filterDisplayName, filterFileName } from '../core/filter/file-names';
+import { readFilterStyles, styleGuide, type CustomStyle } from '../core/filter/custom-styles';
+import { cleanFilterName, filterDisplayName, filterFileName } from '../core/filter/file-names';
+import type { SharedFilter } from '../core/filter/share-code';
 import { isSoundPath, MAX_SOUND_BYTES, soundFileName, SOUNDS_FOLDER } from '../core/filter/sound-files';
 import { clampVolume, isTtsClipFile } from '../core/filter/tts';
 import { uniqueBasesFromTrade, type UniqueBase } from '../core/filter/unlisted-uniques';
@@ -20,13 +22,16 @@ import {
   type ReloadInGameResult,
   type SaveResult,
   type SoundFileListing,
+  type StyleListing,
   type TtsClipListing,
   type TtsSettings,
   type UniqueData,
   type VoicePackListing,
 } from '../shared/filter-designer-ipc';
+import { FilterShare } from './filter-share';
 import { findGameFolder, loadAlertSounds, rememberGameFolder } from './game-sounds';
 import { log } from './logger';
+import { StyleFolder } from './style-folder';
 import { PACKAGE_NAME, resolveVoicesDir } from './voices-dir';
 
 /** Where PoE2 looks for .filter files. Tests point this elsewhere with POE2PC_FILTER_DIR. */
@@ -99,6 +104,13 @@ export class FilterDesigner {
   private uniques?: { at: number; list: Promise<UniqueBase[]> };
   /** The last list that arrived, for when the site can't be reached. */
   private lastUniques: UniqueBase[] = [];
+  private readonly share = new FilterShare(join(app.getAppPath(), 'assets', 'filter-share'));
+  /** The player's own filter styles. Watched from the app's start, so an AI writing one gets its answer without the designer open. */
+  private readonly styles = new StyleFolder({
+    dir: join(app.getPath('userData'), 'styles', 'loot-filter'),
+    guide: styleGuide(),
+    changed: () => void this.checkStyles().then(() => this.win && !this.win.isDestroyed() && this.win.webContents.send(FD_IPC.stylesChanged)),
+  });
 
   constructor(
     private readonly loadStatic: () => Promise<TradeStaticGroup[]>,
@@ -135,6 +147,22 @@ export class FilterDesigner {
       this.loadMarket ? this.loadMarket(refresh === true) : { items: [], source: 'none', warning: 'No price source is set up.' },
     );
     ipcMain.handle(FD_IPC.starterFilter, () => this.starterFilter());
+    ipcMain.handle(FD_IPC.shareCode, (_e, shared: SharedFilter) => {
+      if (typeof shared?.name !== 'string' || typeof shared.text !== 'string') throw new Error('No filter to share.');
+      return this.share.encode(shared);
+    });
+    ipcMain.handle(FD_IPC.readShareCode, (_e, pasted: unknown) => this.share.decode(String(pasted ?? '')));
+    ipcMain.handle(FD_IPC.addFilter, (_e, name: unknown, text: unknown) => {
+      if (typeof name !== 'string' || typeof text !== 'string') throw new Error('No filter to add.');
+      return this.addFilter(cleanFilterName(name), text);
+    });
+    ipcMain.handle(FD_IPC.styles, async (): Promise<StyleListing> => {
+      await this.styles.ready();
+      return { folder: this.styles.dir, styles: await this.checkStyles() };
+    });
+    ipcMain.handle(FD_IPC.saveStyle, (_e, file: unknown, text: unknown) => this.styles.save(String(file), String(text)));
+    ipcMain.handle(FD_IPC.removeStyle, (_e, file: unknown) => this.styles.remove(String(file)));
+    ipcMain.handle(FD_IPC.openStyles, () => this.styles.open());
     ipcMain.handle(FD_IPC.reloadInGame, (_e, fileName: unknown) =>
       this.reloadInGame && typeof fileName === 'string' ? this.reloadInGame(fileName) : { outcome: 'failed' },
     );
@@ -218,14 +246,26 @@ export class FilterDesigner {
     if (!res.ok) throw new Error(`the download failed (HTTP ${res.status})`);
     const text = await res.text();
     if (!/^\s*(Show|Hide)\b/m.test(text)) throw new Error('the download is not a loot filter');
+    return this.addFilter('NeverSink', text);
+  }
+
+  /** Writes a new filter into the game's filter folder, under a name no file has yet. */
+  private async addFilter(base: string, text: string): Promise<LoadedFilter> {
     const folder = gameFilterFolder();
     await mkdir(folder, { recursive: true });
-    let name = 'NeverSink.filter';
-    for (let i = 2; existsSync(join(folder, name)); i++) name = `NeverSink (${i}).filter`;
+    let name = `${base}.filter`;
+    for (let i = 2; existsSync(join(folder, name)); i++) name = `${base} (${i}).filter`;
     const path = join(folder, name);
-    await writeFile(path, text, 'utf8');
-    log.info(`Filter designer: downloaded NeverSink's filter to ${path}`);
+    await writeFile(path, text, { encoding: 'utf8', flag: 'wx' });
+    log.info(`Filter designer: added ${path}`);
     return { name, path, text };
+  }
+
+  /** Reads the player's styles, and leaves what is wrong with them where the AI that wrote one can read it. */
+  private async checkStyles(): Promise<CustomStyle[]> {
+    const styles = readFilterStyles(await this.styles.list());
+    await this.styles.report(styles.map(({ file, theme, problems, notes }) => ({ file, ok: !!theme, problems, notes })));
+    return styles;
   }
 
   private async openDialog(): Promise<LoadedFilter | null> {

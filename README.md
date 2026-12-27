@@ -337,6 +337,44 @@ and a name another filter has (in any case) or Windows can't use is refused
 (`src/core/filter/file-names.ts`). Code:
 `src/renderer/filter-designer/simple-view.ts`, `simple.css`, `icons.ts`.
 
+**Share codes** send a filter to a friend as text. **Share** (Home, or
+Advanced's filter menu) makes a code of the open filter, unsaved edits
+included; the friend picks **Change**, then **Paste code** (or drops the text
+file Discord makes of a long paste), sees what is in it, and gets it as a new
+filter next to their own. The whole filter is in the code, so nothing is
+uploaded and a code never expires. It is squeezed against NeverSink's filters:
+one with only another class, style or strictness is a few hundred to 2,000
+characters, a heavily edited one up to about 10,000. How the filter speaks
+(voice, volume, tiers without names) goes along; sound files don't, so a rule
+that plays one falls back to a game sound on the friend's PC. A code from
+someone else can't point outside the filter folder or load other filter files.
+Code: `src/core/filter/share-code.ts`, `src/main/filter-share.ts`,
+`share-view.ts`.
+
+**Styles** recolour every label in the filter at once (Simple mode's **Style**
+page, and a step of the setup wizard): NeverSink's own look, Blossom, Verdant,
+Frost and Obsidian. They work on NeverSink and FilterBlade filters, change
+colours only, and switching back gives the first colours again.
+
+**Your styles**, on the same page, are ones you make:
+
+- **New style** shows every kind of drop in the colours you have now. Click one,
+  pick its text, border and background, name the style and save it.
+- **Make with AI** copies instructions for Claude, ChatGPT or any other AI: say
+  what you want, paste them there, and paste its answer back. An AI that can
+  work with files on your PC saves the style itself.
+- Each style is a JSON file in `%APPDATA%\poe2-price-checker\styles\loot-filter`
+  (**Open folder**). A new or changed file shows up at once, with anything wrong
+  in it named on the page and in `_check.json` there; `AGENTS.md` in the folder is
+  the guide to the format, for people and AIs. Copy a file to share a style.
+
+After a change to a style your filter is in, click its card to bring the filter
+along. A filter carries its style in `# @look` lines at the top, so it can still
+be switched back when the file is gone, and a friend who gets the filter (as a
+file or a share code) can **Keep** the style. Such a share code is a few
+thousand characters longer. Code: `src/core/filter/themes.ts`,
+`custom-styles.ts`, `style-view.ts`, `style-editor.ts`, `style-ai.ts`.
+
 **Advanced** uses the same look (`advanced.css`): the same top bar, where the
 filter's name opens a menu of the filters in the game folder; sidebar rows
 with icons; and an eye on each tier S to E that hides or shows the whole tier
@@ -541,8 +579,17 @@ card below has the same box for each tier the game marks on unidentified gear
 set a border's colour, not its width. A ticked rule carries a
 `# @border rarity` comment; saving writes a `[BORDER]` copy of it above for
 each rarity it lets through, and opening the filter takes those out again.
-Code: `src/core/filter/rarity-borders.ts`,
-`src/renderer/filter-designer/gear-tier-view.ts`.
+Code: `src/core/filter/rarity-borders.ts`.
+
+**Tiered gear** (the Chase page, in both modes): a row for each tier the game
+marks on unidentified gear, with a switch that hides that tier in maps and
+**Magic** and **Rare** chips that hide just one of the two. The filter's own
+rules ask for a tier "or better", so switching them off would only drop a
+Tier 4 item into the Tier 3 rule; instead a tier that is off is a Hide rule
+for exactly that tier (`$type->gear-tier-off`) above the first tiered gear
+rule. It holds at every strictness, the other tiers and the campaign don't
+change, and overrides, chase bases and exceptional bases still show. Code:
+`src/core/filter/gear-tiers.ts`, `src/renderer/filter-designer/gear-tier-view.ts`.
 
 **Currency tab.** **Currency** in the sidebar lists every item sold on the
 Currency Exchange (currency, fragments, abyss bones, uncut and lineage gems,
@@ -762,22 +809,32 @@ open). The first time, type your trade account as the trade site shows it
   the comparison search on the trade site.
 - **Changes**: what happened since the app started watching: listed, gone
   (sold or taken down), back, repriced (▲ / ▼) and moved between tabs.
-- The app looks at your listings every 30 minutes while it runs, and when you
-  open the window. It uses the trade site's Seller Account search, so it sees
+- The app looks at your listings every 30 minutes while it runs (or as often
+  as you set), and when you open the window. It uses the trade site's Seller Account search, so it sees
   what the trade site lists: online, offline and instant buyout.
 - **Price checks** use the same search as Ctrl+E, leaving your own listing
   out (Ctrl+E does too once your account is set here: it's shown with a "You"
-  tag but not counted). New items wait for the night (moon button, 01:00 to 07:00) so they
+  tag but not counted). New items wait for the night (01:00 to 07:00) so they
   don't eat the trade site's rate limit while you play; the app has to be
   running then. The lightning button checks every item not priced yet, now;
-  the circle-arrows button checks every item again. Checks by day keep a third
-  of each rate limit window free for your own Ctrl+E checks. A look for
-  changes that would have to wait long for the rate limit says when it will
-  try again instead.
+  the circle-arrows button checks every item again. Checks keep a third of
+  each rate limit window free for your own Ctrl+E checks, less in the set
+  hours once nobody has used the PC for 10 minutes. A look for changes that
+  would have to wait long for the rate limit says when it will try again
+  instead. **Stop** on the progress bar also holds automatic checks for 12
+  hours.
+- **Price check settings** (the sliders button): switch automatic checks off
+  (the buttons still work), check new items **as found** or in **set hours**
+  of your own, check priced items **again** every 12 hours to every week, tick
+  the **tabs to check** (the lightning and circle-arrows buttons keep to them
+  too; a new tab is checked until you untick it) and pick how often to look
+  for changes. **Check** on an item works in any tab.
 
-Settings (`sales` in the settings file): `account`, `overnight`,
-`nightStart`, `nightEnd` and `scanMinutes` (0 = only when you ask). The log is
-kept in `sales.json` in the settings folder; gone items are kept 14 days.
+Settings (`sales` in the settings file): `account`, `autoCheck`, `overnight`
+(true = set hours), `nightStart`, `nightEnd`, `recheckHours` (0 = never),
+`skipTabs` (tab names left out) and `scanMinutes` (0 = only when you ask). The
+log is kept in `sales.json` in the settings folder; gone items are kept 14
+days.
 
 ### Map history
 
@@ -1227,6 +1284,18 @@ text size (80% to 140%), panel opacity and the price check's size. Galaxy
 also puts a pink and purple nebula with stars behind the panels. Changes
 show on the open overlays at once and are saved.
 
+**Your own overlay themes.** **New theme** on the same page copies the theme you
+have and opens it for changes: four main colours that bring their shades along,
+every single colour, and a picture behind the panels if you like. Each theme is
+a small JSON file in `%APPDATA%\poe2-price-checker\styles\overlay\` (**Open
+folder**), and a file that is added or changed there shows up at once, so your
+own AI agent can make themes too: tell it to work in that folder, where
+`AGENTS.md` explains the format and `_check.json` tells it what the app made of
+its file. For an AI that can't write files, **Copy AI instructions** gives you
+the same guide to paste into the chat, and **Paste theme** adds the theme from
+its answer. **Copy theme** in the editor and **Paste theme** also pass a theme
+to a friend (a picture doesn't travel along).
+
 Everything else is in `config.json` in `%APPDATA%\poe2-price-checker\`:
 tray menu > **Advanced settings** > **Edit settings file** (or Dashboard >
 General > **Open**) opens it; save it, then choose **Reload settings file**
@@ -1255,7 +1324,7 @@ General > **Open**) opens it; save it, then choose **Reload settings file**
 | `overlay.scale` | `1` | Zoom for the whole overlay. Settings still on the old default, `0.85`, move to `1` (Dec 15 2026); pick another value, such as `0.9`, to keep it smaller. |
 | `crafting.scale` | `1` | Zoom for the crafting simulator, `0.6` to `1.5`. Its title bar has a slider for it. |
 | `overlay.inventoryWidthRatio` | `0.6163` | Inventory panel width ÷ screen height. Nudge it if the overlay overlaps the panel or leaves a gap. |
-| `appearance.theme` | `tooltip` | Colour theme for every overlay: `tooltip`, `obsidian`, `midnight`, `ember`, `verdant`, `amethyst`, `galaxy` or `contrast`. Set it in **Overlay appearance...**. |
+| `appearance.theme` | `tooltip` | Colour theme for every overlay: `tooltip`, `obsidian`, `midnight`, `ember`, `verdant`, `amethyst`, `galaxy` or `contrast`, or one of your own as `custom:` and its file name (`custom:deep-sea`). Set it in **Overlay appearance...**. |
 | `appearance.font` | `game` | Item text font: `game` (your own Fontin SmallCaps file, else Marcellus SC), `classic` (Constantia) or `clean` (Segoe UI). |
 | `appearance.textScale` | `1` | Text size for every overlay, `0.8` to `1.4`. The price check keeps its width (use `overlay.scale` to zoom all of it). |
 | `appearance.opacity` | `0.97` | How solid the overlay panels are, `0.6` to `1`. Screen check tags stay solid. |

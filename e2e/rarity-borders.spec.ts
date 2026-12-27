@@ -7,6 +7,7 @@ import { startNinja } from './mock-ninja';
 import { appPage } from './app-page';
 
 // Rarity borders: white, blue or yellow by the rarity a drop has, ticked per chase base and per tier of unidentified gear.
+// Also the Tiered gear card's switches, which hide a tier or just its magic or rare gear.
 const root = join(__dirname, '..');
 /** Set POE2PC_BORDER_FIXTURE to a real NeverSink filter to screenshot the page with it. */
 const realFilter = process.env.POE2PC_BORDER_FIXTURE;
@@ -126,6 +127,40 @@ test('advanced: the same boxes, and one in a rule\'s own panel', async () => {
   await expect(tierRow(page, 2).locator('.rarity-border')).toHaveJSProperty('indeterminate', true);
 });
 
+test('tiered gear: switch a tier off, then only its magic gear, and on again', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const page = await launch('simple');
+  await page.locator('.s-rail-btn[data-page="chase"]').click();
+  // Something to save, for the text to come back to.
+  await tierRow(page, 2).locator('.rarity-border').check();
+  await save(page);
+  const plain = saved();
+  const row = tierRow(page, 2);
+  const chip = (rarity: string) => row.locator(`[data-gear-rarity="${rarity}"]`);
+
+  await expect(row.locator('.gt-on')).toBeChecked();
+  await row.locator('.gt-power').click();
+  await expect(row.locator('.gt-on')).not.toBeChecked();
+  await expect(row.locator('.item-label.hidden-item')).toHaveCount(2);
+  await expect(chip('Magic')).toHaveAttribute('aria-pressed', 'false');
+  await save(page);
+  expect(saved()).toMatch(/Hide # \$type->gear-tier-off \$tier->tier2 [^\n]*\n\tUnidentifiedItemTier >= 2\r?\n\tRarity Magic Rare\r?\n/);
+  // Above the tier's own rules and their border copies.
+  expect(saved().indexOf('gear-tier-off')).toBeLessThan(saved().indexOf('$type->ut->'));
+
+  // The rare gear back: the tier is on, its magic gear stays hidden.
+  await chip('Rare').click();
+  await expect(row.locator('.gt-on')).toBeChecked();
+  await expect(row.locator('.item-label.hidden-item')).toHaveText(/^Magic /);
+  await save(page);
+  expect(saved()).toMatch(/gear-tier-off [^\n]*\n[^\n]*\n\tRarity Magic\r?\n/);
+
+  await chip('Magic').click();
+  await expect(row.locator('.item-label.hidden-item')).toHaveCount(0);
+  await save(page);
+  expect(saved()).toBe(plain);
+});
+
 test('rarity borders with a real filter: screenshots', async () => {
   test.skip(!realFilter, 'Set POE2PC_BORDER_FIXTURE to a .filter file.');
   mkdirSync(shots, { recursive: true });
@@ -136,7 +171,9 @@ test('rarity borders with a real filter: screenshots', async () => {
       await row.locator('.rarity-border').check();
       await expect(row.locator('.rarity-border')).toBeChecked();
     }
-    await tierRow(page, 5).scrollIntoViewIfNeeded();
+    await tierRow(page, 2).locator('.gt-power').click();
+    await tierRow(page, 3).locator('[data-gear-rarity="Magic"]').click();
+    await tierRow(page, 2).scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(shots, `rarity-borders-${mode}.png`), fullPage: true });
     await close();

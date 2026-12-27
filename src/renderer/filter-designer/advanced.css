@@ -24,8 +24,8 @@
 .file-menu-item:hover { background: rgba(255, 255, 255, 0.05); }
 .file-menu-item.active { background: var(--gold-soft); color: #fff3dc; }
 .file-menu-empty { padding: 14px; color: var(--muted); text-align: center; }
-.file-menu-actions { display: flex; gap: 8px; padding: 8px; border-top: 1px solid var(--line); }
-.file-menu-actions .btn { flex: 1; justify-content: center; }
+.file-menu-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; border-top: 1px solid var(--line); }
+.file-menu-actions .btn { justify-content: center; }
 
 /* Spoken names switch: a small pill, only when there are clips. */
 .tts-control {

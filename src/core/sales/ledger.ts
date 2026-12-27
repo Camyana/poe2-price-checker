@@ -123,7 +123,7 @@ export interface SaleBook {
   /** Newest last. */
   log: SaleEvent[];
   lastScan?: number;
-  /** Items waiting for a price check: now (asked for) and tonight. */
+  /** Items waiting for a price check: asked for by the player, and automatic ones (see schedule.ts). */
   queue: { now: string[]; night: string[] };
 }
 
@@ -324,17 +324,6 @@ export function latestValuation(rec: SaleRecord): Valuation | undefined {
 export function unpriced(book: SaleBook): string[] {
   return Object.values(book.items)
     .filter((r) => r.goneAt === undefined && !r.valuations.some((v) => !v.error))
-    .map((r) => r.id);
-}
-
-/** Listed items whose last price check is from before VALUATION_VERSION: they're checked again. */
-export function outdated(book: SaleBook): string[] {
-  return Object.values(book.items)
-    .filter((r) => {
-      if (r.goneAt !== undefined) return false;
-      const last = [...r.valuations].reverse().find((v) => !v.error);
-      return !!last && last.v !== VALUATION_VERSION;
-    })
     .map((r) => r.id);
 }
 

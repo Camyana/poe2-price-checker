@@ -15,6 +15,11 @@ import { readStyle, type FilterStyle, type Rgba } from './style';
  * for that slot. So switching works from any theme to any other and back
  * (to NeverSink's look, byte for byte), and leaves alone every rule whose
  * look is not a theme's: chase bases, the user's own colours, other filters.
+ *
+ * A player's own style (custom-styles.ts) is a theme too, but its file can
+ * change or go missing, and a friend who gets the filter never had it. So a
+ * filter in one carries the style's looks as "# @look" lines under its
+ * "# STYLE:" line, and those are what switching away reads.
  */
 
 /** NeverSink's looks (1.0, all strictness levels), with the rules that use them. */
@@ -107,6 +112,8 @@ export interface FilterTheme {
   swatches: string[];
   /** Looks that differ from NeverSink's (a theme never drops a colour NeverSink sets). */
   looks: Partial<Record<ThemeSlot, string>>;
+  /** A player's own style: filters in it carry its looks. */
+  custom?: boolean;
 }
 
 /** Shorthand: the same colour for text and border, on a background. */
@@ -431,6 +438,10 @@ export interface ThemeLook {
   background?: ThemeColor;
 }
 
+/** The parts of a look, in the order a look's text has them. */
+export const LOOK_PARTS = ['text', 'border', 'background'] as const;
+export type LookPart = (typeof LOOK_PARTS)[number];
+
 function parseHex(hex: string): ThemeColor | undefined {
   if (hex === '-') return undefined;
   const n = hex.replace('#', '');
@@ -471,20 +482,29 @@ function themeLookKey(look: ThemeLook): string {
   return `${colorKey(look.text?.rgba)}|${colorKey(look.border?.rgba)}|${colorKey(look.background?.rgba)}`;
 }
 
-const indexes = new Map<string, Map<string, ThemeSlot>>();
+/** By theme object, not id: a player's style keeps its id when its file changes. */
+const indexes = new WeakMap<FilterTheme, Map<string, ThemeSlot>>();
 
-/** Look key -> slot for one theme. A look two slots share would be ambiguous; tests keep them apart. */
+/**
+ * Look key -> slot for one theme. A look two slots share would be ambiguous;
+ * tests keep the built-in themes' apart, and distinctLooks a player's own.
+ */
 export function themeIndex(theme: FilterTheme): Map<string, ThemeSlot> {
-  let index = indexes.get(theme.id);
+  let index = indexes.get(theme);
   if (!index) {
     index = new Map();
     for (const slot of THEME_SLOTS) {
       const key = themeLookKey(themeLook(theme, slot));
       if (!index.has(key)) index.set(key, slot);
     }
-    indexes.set(theme.id, index);
+    indexes.set(theme, index);
   }
   return index;
+}
+
+/** Whether two themes give every slot the same look. */
+export function sameLooks(a: FilterTheme, b: FilterTheme): boolean {
+  return a === b || THEME_SLOTS.every((slot) => themeLookKey(themeLook(a, slot)) === themeLookKey(themeLook(b, slot)));
 }
 
 /** The slot a rule's look fills in a theme, if any. */
@@ -529,6 +549,105 @@ export function writeStyleHeader(doc: FilterDocument, value: string): void {
 }
 
 // ---------------------------------------------------------------------------
+// A player's own looks, as a filter carries them
+
+const hex2 = (n: number) => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, '0');
+
+function hexText(c: ThemeColor | undefined): string {
+  if (!c) return '-';
+  const { r, g, b, a } = c.rgba;
+  return `#${hex2(r)}${hex2(g)}${hex2(b)}${c.alpha || a !== 255 ? hex2(a) : ''}`;
+}
+
+/** A look as NEVERSINK_LOOKS writes it. */
+export function lookText(look: ThemeLook): string {
+  return LOOK_PARTS.map((part) => hexText(look[part])).join(' ');
+}
+
+/**
+ * Looks from outside the app, made safe to switch to and back from: a colour
+ * NeverSink sets is never missing (his stands in), and it is written with an
+ * alpha where his is, so his lines come back as they were.
+ */
+export function settleLook(slot: ThemeSlot, look: Partial<Record<LookPart, Rgba>>): ThemeLook {
+  const base = themeLook(DEFAULT_THEME, slot);
+  const part = (p: LookPart): ThemeColor | undefined => {
+    const rgba = look[p];
+    return rgba ? { rgba, alpha: base[p]?.alpha ?? true } : base[p];
+  };
+  return { text: part('text'), border: part('border'), background: part('background') };
+}
+
+/**
+ * Moves looks that more than one slot has apart, by a step of blue nobody
+ * can see: each rule's slot is found by its look, so no two may be the same.
+ * The first slot with a look keeps it. Same looks in, same looks out.
+ */
+export function distinctLooks(looks: Record<ThemeSlot, ThemeLook>): Record<ThemeSlot, ThemeLook> {
+  const wanted = new Set(THEME_SLOTS.map((slot) => themeLookKey(looks[slot])));
+  const taken = new Set<string>();
+  const out = {} as Record<ThemeSlot, ThemeLook>;
+  for (const slot of THEME_SLOTS) {
+    let look = looks[slot];
+    let key = themeLookKey(look);
+    if (taken.has(key)) {
+      const part = LOOK_PARTS.find((p) => look[p])!;
+      const { rgba, alpha } = look[part]!;
+      const step = rgba.b < 128 ? 1 : -1;
+      for (let b = rgba.b + step; taken.has(key) || wanted.has(key); b += step) {
+        look = { ...look, [part]: { rgba: { ...rgba, b }, alpha } };
+        key = themeLookKey(look);
+      }
+    }
+    taken.add(key);
+    out[slot] = look;
+  }
+  return out;
+}
+
+/** The looks of a theme that differ from NeverSink's, as `FilterTheme.looks` wants them. */
+export function looksRecord(looks: Record<ThemeSlot, ThemeLook>): Partial<Record<ThemeSlot, string>> {
+  const out: Partial<Record<ThemeSlot, string>> = {};
+  for (const slot of THEME_SLOTS) {
+    if (themeLookKey(looks[slot]) !== themeLookKey(themeLook(DEFAULT_THEME, slot))) out[slot] = lookText(looks[slot]);
+  }
+  return out;
+}
+
+const LOOK_LINE = /^#\s*@look\s+(\w+)\s+(#[0-9a-f]{6}(?:[0-9a-f]{2})?|-)\s+(#[0-9a-f]{6}(?:[0-9a-f]{2})?|-)\s+(#[0-9a-f]{6}(?:[0-9a-f]{2})?|-)\s*$/i;
+const ANY_LOOK_LINE = /^#\s*@look\b/;
+
+/** The player's own style a filter carries, if it is in one. */
+export function carriedTheme(doc: FilterDocument): FilterTheme | undefined {
+  const first = doc.nodes[0];
+  if (first?.kind !== 'raw') return undefined;
+  const looks = Object.fromEntries(THEME_SLOTS.map((slot) => [slot, themeLook(DEFAULT_THEME, slot)])) as Record<ThemeSlot, ThemeLook>;
+  let any = false;
+  for (const line of first.lines) {
+    const m = LOOK_LINE.exec(line);
+    if (!m || !Object.hasOwn(NEVERSINK_LOOKS, m[1]!)) continue;
+    const look = parseLook(`${m[2]} ${m[3]} ${m[4]}`);
+    looks[m[1] as ThemeSlot] = settleLook(m[1] as ThemeSlot, { text: look.text?.rgba, border: look.border?.rgba, background: look.background?.rgba });
+    any = true;
+  }
+  if (!any) return undefined;
+  const name = readStyleHeader(doc) ?? 'Custom style';
+  return { id: 'custom:', name, header: name, blurb: '', swatches: [], looks: looksRecord(looks), custom: true };
+}
+
+/** Writes a player's style into the filter, or takes the last one out (`theme` is a built-in). */
+function carryTheme(doc: FilterDocument, theme: FilterTheme): void {
+  const first = doc.nodes[0];
+  if (first?.kind !== 'raw') return;
+  const kept = first.lines.filter((l) => !ANY_LOOK_LINE.test(l));
+  if (theme.custom) {
+    const at = kept.findIndex((l) => STYLE_LINE.test(l));
+    kept.splice(at + 1, 0, ...THEME_SLOTS.flatMap((slot) => (theme.looks[slot] ? [`# @look ${slot} ${theme.looks[slot]}`] : [])));
+  }
+  first.lines = kept;
+}
+
+// ---------------------------------------------------------------------------
 // Which theme a filter has, and switching
 
 export interface ThemeState {
@@ -542,8 +661,9 @@ export interface ThemeState {
 }
 
 /**
- * The filter's theme: the one its "# STYLE:" line names, else the one whose
- * looks most of its rules have (NeverSink's when it's a tie).
+ * The filter's theme: the one its "# STYLE:" line names, else the player's
+ * own style it carries, else the one whose looks most of its rules have
+ * (NeverSink's when it's a tie).
  */
 export function detectTheme(doc: FilterDocument): ThemeState {
   const styledBlocks = blocks(doc).filter(hasColor);
@@ -554,6 +674,8 @@ export function detectTheme(doc: FilterDocument): ThemeState {
   const header = readStyleHeader(doc)?.toUpperCase();
   const named = FILTER_THEMES.find((t) => t.header === header);
   if (named) return { theme: named, styled: styledBlocks.length, matched: count(named), fromHeader: true };
+  const carried = carriedTheme(doc);
+  if (carried) return { theme: carried, styled: styledBlocks.length, matched: count(carried), fromHeader: true };
   let best: ThemeState = { theme: DEFAULT_THEME, styled: styledBlocks.length, matched: count(DEFAULT_THEME), fromHeader: false };
   for (const theme of FILTER_THEMES.slice(1)) {
     const matched = count(theme);
@@ -576,7 +698,7 @@ const sameColor = (a: ThemeColor | undefined, b: ThemeColor | undefined) =>
 /** Gives one rule a slot's look; lines that already match are left as written. */
 function restyle(block: FilterBlock, from: ThemeLook, to: ThemeLook): boolean {
   let changed = false;
-  for (const part of ['text', 'border', 'background'] as const) {
+  for (const part of LOOK_PARTS) {
     const before = from[part];
     const after = to[part];
     if (sameColor(before, after) || (!before && !after)) continue;
@@ -600,11 +722,12 @@ export interface ThemeResult {
 /**
  * Switches the filter to a theme: every rule whose look is one of the
  * current theme's gets the new theme's look for it; other rules keep theirs.
- * Writes the theme into the "# STYLE:" header line.
+ * Writes the theme into the "# STYLE:" header line, with its looks when it is
+ * a player's own. `to` is a built-in's id, or the theme itself.
  */
-export function applyTheme(doc: FilterDocument, toId: string, fromId?: string): ThemeResult {
-  const to = themeById(toId) ?? DEFAULT_THEME;
-  const from = themeById(fromId) ?? detectTheme(doc).theme;
+export function applyTheme(doc: FilterDocument, to: string | FilterTheme): ThemeResult {
+  const target = typeof to === 'string' ? (themeById(to) ?? DEFAULT_THEME) : to;
+  const from = detectTheme(doc).theme;
   const index = themeIndex(from);
   let restyled = 0;
   let kept = 0;
@@ -615,8 +738,9 @@ export function applyTheme(doc: FilterDocument, toId: string, fromId?: string): 
       kept++;
       continue;
     }
-    if (restyle(block, themeLook(from, slot), themeLook(to, slot))) restyled++;
+    if (restyle(block, themeLook(from, slot), themeLook(target, slot))) restyled++;
   }
-  writeStyleHeader(doc, to.header);
+  writeStyleHeader(doc, target.header);
+  carryTheme(doc, target);
   return { restyled, kept };
 }

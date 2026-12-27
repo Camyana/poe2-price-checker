@@ -12,7 +12,7 @@ const bridge: SalesBridge = {
     ipcRenderer.on(SALES_IPC.update, (_e, view: SalesView) => listener(view));
   },
   setAccount: (account) => ipcRenderer.invoke(SALES_IPC.setAccount, account),
-  setOvernight: (on) => ipcRenderer.invoke(SALES_IPC.setOvernight, on === true),
+  changeSettings: (change) => ipcRenderer.invoke(SALES_IPC.changeSettings, change),
   scan: () => ipcRenderer.invoke(SALES_IPC.scan),
   checkUnpriced: () => ipcRenderer.invoke(SALES_IPC.checkUnpriced),
   checkAll: () => ipcRenderer.invoke(SALES_IPC.checkAll),

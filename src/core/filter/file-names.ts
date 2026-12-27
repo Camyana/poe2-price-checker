@@ -15,6 +15,16 @@ export function filterDisplayName(fileName: string): string {
   return fileName.replace(/\.filter$/i, '');
 }
 
+/** A name from someone else's PC, made into one this PC can use: what can't be in a file name goes. */
+export function cleanFilterName(name: string): string {
+  const base = filterDisplayName(name)
+    .replace(new RegExp(BAD_CHARS.source, 'g'), ' ')
+    .replace(/\s+/g, ' ')
+    .slice(0, MAX_LENGTH - 10)
+    .replace(/^ +|[. ]+$/g, '');
+  return !base || RESERVED.test(base) ? 'Shared filter' : base;
+}
+
 /**
  * The file name for a name a player typed: trimmed, with ".filter" added
  * (typing it is fine too), or why it can't be a file name.

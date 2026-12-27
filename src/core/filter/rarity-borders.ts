@@ -64,27 +64,6 @@ export function rarityBorders(block: FilterBlock): Rgba[] {
 }
 
 // ---------------------------------------------------------------------------
-// Tiered gear: unidentified items the game marks "Tier 2" to "Tier 5"
-
-export interface GearTier {
-  tier: number;
-  /** Its rules, in filter order (hidden and switched-off ones too, for when the loot level shows them). */
-  rules: FilterBlock[];
-}
-
-/** The filter's rules for tiered gear by the lowest tier each asks for, best first. */
-export function gearTiers(doc: FilterDocument): GearTier[] {
-  const out = new Map<number, FilterBlock[]>();
-  for (const block of blocks(doc)) {
-    const line = findLine(block, 'UnidentifiedItemTier');
-    if (!line || !takesRarityBorder(block) || !['>=', '==', '=', undefined].includes(line.operator)) continue;
-    const tier = Number(line.values[0]);
-    if (tier > 1) out.set(tier, [...(out.get(tier) ?? []), block]);
-  }
-  return [...out].map(([tier, rules]) => ({ tier, rules })).sort((a, b) => b.tier - a.tier);
-}
-
-// ---------------------------------------------------------------------------
 // Writing the [BORDER] rules
 
 function borderRule(source: FilterBlock, rarity: ItemRarity, id: number): FilterBlock {

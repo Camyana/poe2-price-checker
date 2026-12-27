@@ -1,13 +1,15 @@
 /**
  * The My sales window: the Items table (the player's listings by stash tab,
  * against the cheapest other listing and the expected sale price), the
- * Changes log, and the drawer with one item's details. The data comes from
+ * Changes log, and the drawer with one item's details or the price check
+ * settings. The data comes from
  * src/main/sales-tracker.ts over `window.sales`; this file draws, sorts and
  * filters it.
  */
 import type { ListedItem } from '../../core/pricing/listed-item';
 import type { Price } from '../../core/pricing/types';
 import type { SaleEvent, SaleEventKind } from '../../core/sales/ledger';
+import { RECHECK_CHOICES, SCAN_CHOICES, type SalesSettings } from '../../core/sales/schedule';
 import type { SaleDetail, SaleItemView, SalesBridge, SalesView } from '../../shared/sales-ipc';
 
 declare global {
@@ -46,6 +48,8 @@ let place = '';
 let query = '';
 let kindFilter: SaleEventKind | '' = '';
 let openId: string | null = null;
+/** The drawer shows the settings instead of an item. */
+let settingsOpen = false;
 let editingAccount = false;
 const details = new Map<string, SaleDetail>();
 const GONE = '\u0000gone';
@@ -100,6 +104,7 @@ const ICONS: Record<string, string> = {
   start: 'M5 12h14M12 5v14',
   hourglass: 'M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9',
   warn: 'M12 3 2 20h20zM12 10v4M12 17h.01',
+  sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
   user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
 };
 
@@ -240,10 +245,22 @@ function slotState(item: SaleItemView): HTMLElement | null {
   const v = item.valuation;
   if (item.queue === 'checking') return h('span.state', { title: 'Checking now' }, h('span.spin'));
   if (item.queue === 'now') return h('span.state.q', { title: 'Queued for a price check' }, icon('hourglass'));
-  if (item.queue === 'night') return h('span.state.night', { title: `Price check tonight${data ? ` (${data.nightStart} to ${data.nightEnd})` : ''}` }, icon('moon'));
+  if (item.queue === 'night') return h('span.state.night', { title: `Waiting for a price check${fromTime()}` }, icon(waitIcon()));
   if (v?.error) return h('span.state.err', { title: v.error }, icon('warn'));
-  if (!v) return h('span.state.none', { title: 'Not price checked yet' }, '—');
+  if (!v) return h('span.state.none', { title: isSkipped(item.location.tab) ? "This tab isn't price checked" : 'Not price checked yet' }, '—');
   return null;
+}
+
+/** Whether a tab is left out of price checks. */
+const isSkipped = (tab: string) => !!data?.settings.skipTabs.includes(tab);
+
+/** " (from 01:00)" while automatic checks wait for their hours. */
+const fromTime = () => (data?.queue.nightAt ? ` (from ${clock(data.queue.nightAt)})` : '');
+
+/** A moon for hours that start in the evening or at night, else a clock. */
+function waitIcon(): string {
+  const hour = Number(data?.settings.nightStart.slice(0, 2));
+  return data?.settings.overnight && (hour >= 18 || hour < 6) ? 'moon' : 'clock';
 }
 
 function checkedTip(item: SaleItemView): string {
@@ -342,23 +359,21 @@ function renderTop(): void {
       scan.running ? h('span.spin') : icon('scan'),
     ),
   );
-  const listed = data.items.filter((i) => i.goneAt === undefined);
+  const listed = data.items.filter((i) => i.goneAt === undefined && !isSkipped(i.location.tab));
   const unpriced = listed.filter((i) => !i.valuation || i.valuation.error).length;
-  const b = h('button.act', { title: `Price check the ${unpriced} item${unpriced === 1 ? '' : 's'} not checked yet, now`, click: () => void api.checkUnpriced().then(() => toast('Checking unpriced items')) }, icon('bolt'));
+  const where = data.settings.skipTabs.length ? ' in the tabs you picked' : '';
+  const b = h('button.act', { title: `Price check the ${unpriced} item${unpriced === 1 ? '' : 's'} not checked yet${where}, now`, click: () => void api.checkUnpriced().then(() => toast('Checking unpriced items')) }, icon('bolt'));
   if (unpriced) b.append(h('span.badge', null, String(unpriced)));
   else b.setAttribute('disabled', '');
   actions.append(b);
   actions.append(
     h(
       'button.act',
-      { title: `Price check all ${listed.length} items again`, click: () => void api.checkAll().then(() => toast('Checking every item again')) },
+      { title: `Price check all ${listed.length} items${where} again`, click: () => void api.checkAll().then(() => toast('Checking every item again')) },
       icon('all'),
     ),
   );
-  const moonTip = data.overnight
-    ? `New items are price checked overnight (${data.nightStart} to ${data.nightEnd}). Click to check them as they're found.`
-    : `New items are price checked as they're found. Click to wait for the night (${data.nightStart} to ${data.nightEnd}).`;
-  actions.append(h(`button.act.moon${data.overnight ? '.on' : ''}`, { title: moonTip, click: () => void api.setOvernight(!data!.overnight) }, icon('moon')));
+  actions.append(h(`button.act${settingsOpen ? '.on' : ''}`, { id: 'open-settings', title: 'Price check settings', click: toggleSettings }, icon('sliders')));
 }
 
 function setView(next: View): void {
@@ -397,7 +412,7 @@ function renderStats(): void {
     stat('down', String(under), VERDICT_TIP[basis].under, 'under'),
   );
   if (data.queue.tonight) {
-    box.append(h('div.sep'), stat('moon', String(data.queue.tonight), `Waiting for tonight's price checks${data.queue.nightAt ? ` (from ${clock(data.queue.nightAt)})` : ''}`, 'night'));
+    box.append(h('div.sep'), stat(waitIcon(), String(data.queue.tonight), `Waiting for a price check${fromTime()}`, 'night'));
   }
 
   const banner = $('banner');
@@ -451,7 +466,7 @@ function renderSide(): void {
   const listed = all.reduce((n, p) => n + p.items.length, 0);
   const row = (key: string, ic: Node, name: string, count: number, tip: string, sum?: number) =>
     h(
-      `button.place${place === key ? '.on' : ''}`,
+      `button.place${place === key ? '.on' : ''}${isSkipped(key) ? '.skipped' : ''}`,
       { title: tip, click: () => ((place = key), render()) },
       ic,
       h('span.place-name', null, name),
@@ -462,7 +477,7 @@ function renderSide(): void {
   side.append(h('div.side-head', null, 'Tabs'));
   for (const p of all) {
     side.append(
-      row(p.key, placeIcon(p.instant), p.name, p.items.length, `${p.instant ? 'Merchant tab (instant buyout)' : 'Stash tab'}: ${p.name}`, total(p.items, (i) => i.priceExalted)),
+      row(p.key, placeIcon(p.instant), p.name, p.items.length, `${p.instant ? 'Merchant tab (instant buyout)' : 'Stash tab'}: ${p.name}${isSkipped(p.key) ? ' (not price checked)' : ''}`, total(p.items, (i) => i.priceExalted)),
     );
   }
   const gone = (data.items ?? []).filter((i) => i.goneAt !== undefined).length;
@@ -786,8 +801,12 @@ function renderChanges(main: HTMLElement): void {
 // ------------------------------------------------------------------ drawer
 
 function openDrawer(id: string): void {
-  const wasOpen = !!openId;
+  const wasOpen = !!openId || settingsOpen;
   openId = id;
+  if (settingsOpen) {
+    settingsOpen = false;
+    renderTop();
+  }
   renderDrawer();
   document.querySelectorAll('.row.on').forEach((c) => c.classList.remove('on'));
   const rowEl = document.querySelector(`.row[data-id="${CSS.escape(id)}"]`);
@@ -804,6 +823,8 @@ function openDrawer(id: string): void {
 
 function closeDrawer(): void {
   openId = null;
+  settingsOpen = false;
+  renderTop();
   renderDrawer();
   document.querySelectorAll('.row.on').forEach((c) => c.classList.remove('on'));
 }
@@ -877,9 +898,14 @@ function modsCard(item: ListedItem): HTMLElement {
 
 function renderDrawer(): void {
   const drawer = $('drawer');
+  const settings = settingsOpen && !!data?.account && !editingAccount;
   const item = openId ? data?.items.find((i) => i.id === openId) : undefined;
-  document.body.classList.toggle('drawer-open', !!item);
-  drawer.setAttribute('aria-hidden', item ? 'false' : 'true');
+  document.body.classList.toggle('drawer-open', settings || !!item);
+  drawer.setAttribute('aria-hidden', settings || item ? 'false' : 'true');
+  if (settings) {
+    renderSettings(drawer);
+    return;
+  }
   if (!item) {
     drawer.replaceChildren();
     return;
@@ -991,6 +1017,166 @@ function renderDrawer(): void {
   drawer.scrollTop = keep;
 }
 
+// ------------------------------------------------------------------ settings (in the drawer)
+
+function toggleSettings(): void {
+  if (settingsOpen) return closeDrawer();
+  closeDrawer();
+  settingsOpen = true;
+  renderTop();
+  renderDrawer();
+}
+
+/** Applies a change here at once, and saves it. */
+function changeSettings(change: Partial<SalesSettings>): void {
+  if (!data) return;
+  data.settings = { ...data.settings, ...change };
+  render();
+  void api.changeSettings(change);
+}
+
+/** "12 waiting, from 01:00": what automatic checks are doing. */
+function autoStatus(): string {
+  if (!data) return '';
+  const { settings, queue } = data;
+  if (!settings.autoCheck) return 'Off. The buttons at the top still check prices.';
+  if (queue.held) return `Stopped${queue.nightAt ? ` until ${clock(queue.nightAt)}` : ''}.`;
+  if (queue.running) return `Checking ${Math.min(queue.done + 1, queue.total)} of ${queue.total}.`;
+  if (queue.tonight) return `${queue.tonight} waiting${queue.nightAt ? `, from ${clock(queue.nightAt)}` : ''}.`;
+  return 'Nothing waiting.';
+}
+
+/** Every tab with something on sale, and any left out that is empty now. */
+function tabChoices(): { name: string; instant: boolean; count: number }[] {
+  const tabs = places().map((p) => ({ name: p.name, instant: p.instant, count: p.items.length }));
+  for (const name of data?.settings.skipTabs ?? []) if (!tabs.some((t) => t.name === name)) tabs.push({ name, instant: false, count: 0 });
+  return tabs;
+}
+
+function every(n: number, unit: string): string {
+  return `Every ${n === 1 ? unit : `${n} ${unit}s`}`;
+}
+
+const scanLabel = (minutes: number) => (!minutes ? 'Only by hand' : minutes < 60 ? every(minutes, 'minute') : every(minutes / 60, 'hour'));
+const recheckLabel = (hours: number) => (!hours ? 'Never' : hours < 24 ? every(hours, 'hour') : hours === 168 ? 'Every week' : every(hours / 24, 'day'));
+
+/** A drop-down of numbers. A value from the settings file that isn't offered is listed too. */
+function choice(key: string, value: number, choices: number[], label: (n: number) => string, pick: (n: number) => void): HTMLSelectElement {
+  const select = h('select.pick', { 'data-k': key });
+  for (const n of choices.includes(value) ? choices : [...choices, value].sort((a, b) => a - b)) select.append(h('option', { value: String(n) }, label(n)));
+  select.value = String(value);
+  select.addEventListener('change', () => pick(Number(select.value)));
+  return select;
+}
+
+/** A time that saves once typing pauses: Chromium reports every digit as a change. */
+function timeField(key: 'nightStart' | 'nightEnd', label: string): HTMLInputElement {
+  const input = h('input.time', { type: 'time', 'data-k': key, 'aria-label': label, value: data!.settings[key] });
+  let timer: number | undefined;
+  const save = () => {
+    window.clearTimeout(timer);
+    if (input.value && input.value !== data?.settings[key]) changeSettings({ [key]: input.value });
+  };
+  input.addEventListener('input', () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(save, 900);
+  });
+  input.addEventListener('blur', save);
+  return input;
+}
+
+let settingsDrawn = '';
+
+function renderSettings(drawer: HTMLElement): void {
+  const s = data!.settings;
+  const tabs = tabChoices();
+  const active = document.activeElement;
+  // Drawing again would close an open list or lose the digit being typed; it's done on leaving the field.
+  const busy = drawer.contains(active) && !!active?.matches('select, input.time');
+  const drawn = JSON.stringify([s, tabs]);
+  const status = drawer.querySelector('.set-status');
+  if (status && (busy || drawn === settingsDrawn)) {
+    status.textContent = autoStatus();
+    return;
+  }
+  settingsDrawn = drawn;
+
+  const auto = h('input', { type: 'checkbox', role: 'switch', 'data-k': 'auto' });
+  auto.checked = s.autoCheck;
+  auto.addEventListener('change', () => changeSettings({ autoCheck: auto.checked }));
+
+  const when = (hours: boolean, label: string, tip: string) =>
+    h(`button.basis-opt${s.overnight === hours ? '.on' : ''}`, { title: tip, 'data-k': `when-${hours}`, 'aria-pressed': String(s.overnight === hours), click: () => changeSettings({ overnight: hours }) }, label);
+
+  const list = h('div.tab-list');
+  for (const t of tabs) {
+    const box = h('input', { type: 'checkbox', 'data-k': `tab-${t.name}` });
+    box.checked = !s.skipTabs.includes(t.name);
+    box.addEventListener('change', () => {
+      const rest = data!.settings.skipTabs.filter((n) => n !== t.name);
+      changeSettings({ skipTabs: box.checked ? rest : [...rest, t.name] });
+    });
+    list.append(h('label.tab-check', null, box, placeIcon(t.instant), h('span.place-name', { title: t.name }, t.name), h('span.count', null, String(t.count))));
+  }
+
+  const keep = drawer.scrollTop;
+  const focus = drawer.contains(active) ? active?.getAttribute('data-k') : null;
+  drawer.replaceChildren(
+    h('div.d-head.set-head', null, icon('sliders', 'gold'), h('span.d-name', null, 'Price checks'), h('span.spacer'), h('button.x', { title: 'Close (Esc)', click: closeDrawer }, icon('close'))),
+    h('div.block.set', null, h('label.set-row', null, h('span', null, 'Check prices automatically'), h('span.switch', null, auto, h('span.slider'))), h('div.set-status', { role: 'status' }, autoStatus())),
+    h(
+      `div.block.set${s.autoCheck ? '' : '.off'}`,
+      null,
+      h(
+        'div.set-row',
+        null,
+        h('span', null, 'When'),
+        h('div.basis-switch', null, when(false, 'As found', 'Check a new item as soon as it is seen'), when(true, 'Set hours', 'Check new items between these times, while the app is running')),
+      ),
+      s.overnight ? h('div.set-row', null, h('span', null, 'Between'), h('div.times', null, timeField('nightStart', 'From'), h('span.dim', null, 'and'), timeField('nightEnd', 'Until'))) : null,
+      h(
+        'label.set-row',
+        null,
+        h('span', { title: 'How often an item that has a price is checked again' }, 'Check again'),
+        choice('recheck', s.recheckHours, RECHECK_CHOICES, recheckLabel, (recheckHours) => changeSettings({ recheckHours })),
+      ),
+    ),
+    h(
+      'div.block.set',
+      null,
+      h(
+        'div.set-row',
+        null,
+        h('span', { title: 'A new tab is checked until you untick it' }, 'Tabs to check'),
+        h(
+          'span.set-links',
+          null,
+          h('button.set-link', { 'data-k': 'all', click: () => changeSettings({ skipTabs: [] }) }, 'All'),
+          h('button.set-link', { 'data-k': 'none', click: () => changeSettings({ skipTabs: tabs.map((t) => t.name) }) }, 'None'),
+        ),
+      ),
+      tabs.length ? list : h('div.set-status', null, 'Nothing on sale yet.'),
+    ),
+    h(
+      'div.block.set',
+      null,
+      h(
+        'label.set-row',
+        null,
+        h('span', { title: 'How often the app looks at what you have on sale' }, 'Look for changes'),
+        choice('scan', s.scanMinutes, SCAN_CHOICES, scanLabel, (scanMinutes) => changeSettings({ scanMinutes })),
+      ),
+    ),
+  );
+  drawer.scrollTop = keep;
+  if (focus) drawer.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`)?.focus();
+}
+
+// Leaving a list or a time field: draw what was held back while it had focus.
+$('drawer').addEventListener('focusout', () => {
+  if (settingsOpen) window.setTimeout(renderDrawer, 0);
+});
+
 // ------------------------------------------------------------------ setup (no account yet)
 
 function renderSetup(main: HTMLElement): void {
@@ -1043,7 +1229,7 @@ function renderDock(): void {
       `${q.done} / ${q.total}`,
     ),
     h('span.dock-bar', null, h('span.dock-fill', { style: `width:${pct}%` })),
-    h('button.dock-stop', { title: 'Stop', click: () => void api.stop() }, icon('stop')),
+    h('button.dock-stop', { title: data.settings.autoCheck ? 'Stop (automatic checks wait 12 hours)' : 'Stop', click: () => void api.stop() }, icon('stop')),
   );
 }
 
@@ -1082,7 +1268,7 @@ $('who').addEventListener('click', () => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && openId) closeDrawer();
+  if (e.key === 'Escape' && (openId || settingsOpen)) closeDrawer();
   if (e.key === 'f' && e.ctrlKey) {
     e.preventDefault();
     document.querySelector<HTMLInputElement>('input.find')?.focus();
@@ -1090,8 +1276,8 @@ document.addEventListener('keydown', (e) => {
 });
 
 api.onUpdate((next) => {
-  // Keep focus in the find box while updates arrive.
-  const typing = document.activeElement instanceof HTMLInputElement;
+  // Keep focus in the find and account boxes while updates arrive.
+  const typing = !!document.activeElement?.matches('input.find, input.acct');
   data = { ...next, currencyIcons: { ...data?.currencyIcons, ...next.currencyIcons } };
   if (view === 'changes') localStorage.setItem('sales:seen', String(Date.now()));
   if (typing) {

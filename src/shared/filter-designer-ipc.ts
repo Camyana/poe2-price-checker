@@ -4,10 +4,12 @@
  * A new call touches all four files ("Add an IPC call" in AGENTS.md).
  */
 import type { CatalogItem } from '../core/filter/catalog';
+import type { CustomStyle } from '../core/filter/custom-styles';
+import type { SharedFilter } from '../core/filter/share-code';
 import type { UniqueBase, UniquePrice } from '../core/filter/unlisted-uniques';
 import type { VoicePackInfo, VoiceScale } from '../core/filter/voices';
 
-/** IPC channels of the loot filter designer window (all invoke/handle). */
+/** IPC channels of the loot filter designer window (invoke/handle, but for stylesChanged). */
 export const FD_IPC = {
   listFilters: 'filter-designer:list',
   readFilter: 'filter-designer:read',
@@ -36,6 +38,17 @@ export const FD_IPC = {
   market: 'filter-designer:market',
   // Simple mode: a first filter for players who have none
   starterFilter: 'filter-designer:starter-filter',
+  // Share codes
+  shareCode: 'filter-designer:share-code',
+  readShareCode: 'filter-designer:read-share-code',
+  addFilter: 'filter-designer:add-filter',
+  // The player's own filter styles
+  styles: 'filter-designer:styles',
+  saveStyle: 'filter-designer:save-style',
+  removeStyle: 'filter-designer:remove-style',
+  openStyles: 'filter-designer:open-styles',
+  /** Sent to the page when a style file was added, changed or removed. */
+  stylesChanged: 'filter-designer:styles-changed',
   // Types /reloaditemfilter in the game's chat
   reloadInGame: 'filter-designer:reload-in-game',
 } as const;
@@ -81,6 +94,13 @@ export interface SoundFileListing {
   folder: string;
   /** Paths from the filter folder, with "/" ("sounds/air horn.mp3"), as a filter names them. */
   files: string[];
+}
+
+/** The player's own filter styles (core/filter/custom-styles.ts). */
+export interface StyleListing {
+  /** The folder their files are in. */
+  folder: string;
+  styles: CustomStyle[];
 }
 
 /** Spoken item names: remembered between sessions. */
@@ -227,6 +247,21 @@ export interface FilterDesignerBridge {
   market(refresh?: boolean): Promise<MarketData>;
   /** Downloads NeverSink's filter into the game's filter folder and returns it. */
   starterFilter(): Promise<LoadedFilter>;
+  /** The code that holds a filter (core/filter/share-code.ts). */
+  shareCode(shared: SharedFilter): Promise<string>;
+  /** The filter a pasted code holds. */
+  readShareCode(pasted: string): Promise<SharedFilter>;
+  /** Saves a new filter in the game's filter folder, under `name` or that with a number, and returns it. */
+  addFilter(name: string, text: string): Promise<LoadedFilter>;
+  /** The player's own styles, good and bad. Makes their folder and its guide when missing. */
+  styles(): Promise<StyleListing>;
+  /** Writes one style file ("Cherry.json"), new or over the old one. */
+  saveStyle(file: string, text: string): Promise<void>;
+  /** Moves one to the recycle bin. */
+  removeStyle(file: string): Promise<void>;
+  openStyles(): Promise<void>;
+  /** Calls back when a style file was added, changed or removed, by anyone. */
+  onStylesChanged(changed: () => void): void;
   /** Brings the game to the front and types /reloaditemfilter in its chat. `fileName` is the open filter. */
   reloadInGame(fileName: string): Promise<ReloadInGameResult>;
 }

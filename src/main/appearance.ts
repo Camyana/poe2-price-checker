@@ -1,5 +1,5 @@
-import { app, BrowserWindow, ipcMain, type WebContents } from 'electron';
-import { openAppWindow, type AppWindow, type PageHost } from './hosted-page';
+import { app, ipcMain, type WebContents } from 'electron';
+import { openAppWindow, windowOf, type AppWindow, type PageHost } from './hosted-page';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -10,10 +10,12 @@ import {
   normalizeOverlayScale,
   OVERLAY_SCALE,
   type AppearanceSettings,
+  type OverlayTheme,
 } from '../core/appearance';
-import { APPEARANCE_IPC, type AppearanceState } from '../shared/appearance-ipc';
+import { APPEARANCE_IPC, type AppearanceState, type ThemeAdded } from '../shared/appearance-ipc';
 import type { ConfigStore } from './config-store';
 import { log } from './logger';
+import type { OverlayThemes } from './overlay-themes';
 
 /** A theme's picture (dist/renderer/themes/) as the overlays load it. */
 const themeArtUrl = (file: string): string => pathToFileURL(join(__dirname, '../renderer/themes', file)).href;
@@ -30,8 +32,12 @@ export class OverlayAppearance {
   /** Overlay pages and the key of the sheet each has now. */
   private readonly inserted = new Map<WebContents, string>();
 
-  constructor(private readonly settings: () => Partial<AppearanceSettings>) {
-    this.css = appearanceCss(settings(), themeArtUrl);
+  /** `own`: the player's own themes (overlay-themes.ts). */
+  constructor(
+    private readonly settings: () => Partial<AppearanceSettings>,
+    private readonly own: () => OverlayTheme[],
+  ) {
+    this.css = appearanceCss(settings(), themeArtUrl, own());
     app.on('web-contents-created', (_e, contents) => {
       contents.on('dom-ready', () => {
         // A new page: the last sheet went with the old one.
@@ -44,7 +50,9 @@ export class OverlayAppearance {
 
   /** Restyles every open overlay from the current settings. */
   apply(): void {
-    this.css = appearanceCss(this.settings(), themeArtUrl);
+    const css = appearanceCss(this.settings(), themeArtUrl, this.own());
+    if (css === this.css) return;
+    this.css = css;
     for (const contents of [...this.inserted.keys()]) void this.insert(contents);
   }
 
@@ -69,7 +77,8 @@ export class OverlayAppearance {
  * The Appearance window: an ordinary desktop window (not an overlay) where
  * the player picks the overlays' theme, font, text size, opacity and the
  * price check's size, with a preview. Each change applies to the overlays at
- * once (onChange) and is saved to config.json a moment later.
+ * once (onChange) and is saved to config.json a moment later. The player's own
+ * themes are made and changed here too, as files (overlay-themes.ts).
  */
 export class AppearanceWindow {
   private win: AppWindow | null = null;
@@ -79,6 +88,7 @@ export class AppearanceWindow {
 
   constructor(
     private readonly store: ConfigStore,
+    private readonly themes: OverlayThemes,
     private readonly onChange: () => void,
   ) {
     ipcMain.handle(APPEARANCE_IPC.get, () => this.state());
@@ -86,6 +96,34 @@ export class AppearanceWindow {
     ipcMain.handle(APPEARANCE_IPC.reset, () =>
       this.set({ appearance: DEFAULT_APPEARANCE, overlayScale: OVERLAY_SCALE.default } satisfies AppearanceState),
     );
+    ipcMain.handle(APPEARANCE_IPC.themes, async () => {
+      // In case the folder's watch missed something.
+      await themes.look();
+      return themes.state;
+    });
+    ipcMain.handle(APPEARANCE_IPC.createTheme, async (_e, from: unknown): Promise<ThemeAdded> => this.use(await themes.create(String(from))));
+    ipcMain.handle(APPEARANCE_IPC.saveTheme, (_e, id: unknown, content: unknown) => themes.save(String(id), content));
+    ipcMain.handle(APPEARANCE_IPC.deleteTheme, async (_e, id: unknown) => {
+      const base = await themes.remove(String(id));
+      return this.store.get().appearance.theme === id ? this.set({ appearance: { theme: base } }) : this.state();
+    });
+    ipcMain.handle(APPEARANCE_IPC.pasteTheme, async (): Promise<ThemeAdded> => {
+      const added = await themes.paste();
+      return 'id' in added ? this.use(added.id) : added;
+    });
+    ipcMain.handle(APPEARANCE_IPC.copyTheme, (_e, id: unknown) => themes.copy(String(id)));
+    ipcMain.handle(APPEARANCE_IPC.choosePicture, () => themes.choosePicture(windowOf(this.win)));
+    ipcMain.handle(APPEARANCE_IPC.openThemes, () => themes.open());
+    ipcMain.handle(APPEARANCE_IPC.copyInstructions, () => themes.copyInstructions());
+  }
+
+  /** The player's own themes changed: tells the page, when it is open. */
+  themesChanged(): void {
+    if (this.win && !this.win.isDestroyed()) this.win.webContents.send(APPEARANCE_IPC.themesChanged, this.themes.state);
+  }
+
+  private use(id: string): ThemeAdded {
+    return { id, state: this.set({ appearance: { theme: id } }), own: this.themes.state };
   }
 
   state(): AppearanceState {

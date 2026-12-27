@@ -69,13 +69,15 @@ async function shot(page: Page, name: string): Promise<void> {
 
 test('style page: pick a theme, preview others, save, and go back to NeverSink byte for byte', async () => {
   test.skip(!!realFilter, 'Assertions target the bundled fixture.');
-  const fixture = join(fixtures, 'themes.filter');
-  const original = readFileSync(fixture, 'utf8');
-  const page = await launch(fixture);
+  const page = await launch(join(fixtures, 'themes.filter'));
 
   // The wizard has a Style step before Play.
   await expect(page.locator('.s-stepper li[data-step="style"]')).toHaveCount(1);
   await page.locator('#s-wiz-close').click();
+  // Opening the fixture brings its renamed items up to date (renamed-bases.ts), so that is what to come back to.
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  const original = saved();
 
   await expect(page.locator('.s-tile[data-page="style"] .s-tile-value')).toHaveText('NeverSink');
   await page.locator('.s-rail-btn[data-page="style"]').click();
@@ -90,10 +92,10 @@ test('style page: pick a theme, preview others, save, and go back to NeverSink b
 
   // Hovering a card previews it below; leaving goes back to the one in use.
   await page.locator('.s-style-card[data-theme="frost"]').hover();
-  await expect(page.locator('.s-style .s-card .s-sub')).toHaveText('Frost');
+  await expect(page.locator('#s-style-big .s-sub')).toHaveText('Frost');
   await expect(page.locator('#s-style-preview .item-label[data-slot="currencyA"]').first()).toHaveCSS('background-color', 'rgb(31, 111, 209)');
   await page.mouse.move(5, 5);
-  await expect(page.locator('.s-style .s-card .s-sub')).toHaveText('NeverSink');
+  await expect(page.locator('#s-style-big .s-sub')).toHaveText('NeverSink');
 
   // Picking one recolours the filter; Save writes it.
   await page.locator('.s-style-card[data-theme="blossom"]').click();
