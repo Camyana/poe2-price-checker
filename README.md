@@ -133,6 +133,14 @@ leave that slot empty or pick another key.
   range it rolled. A copy with mods still unrevealed is compared with copies
   with as many unrevealed (**Unrevealed Modifiers**), since buyers pay for
   the gamble.
+- **Timeless jewels** (Heroic Tragedy, Undying Hate) are searched by their
+  exact number, because the number decides which notables the passives around
+  the jewel become: 4322 is a different jewel, not a better 4321. Every name
+  is searched (Vorana, Medved, Olroth), as the name only matters for a
+  Keystone in the radius; switch on **Only Vorana** (the line under the
+  number) to keep to yours. When nobody else has your number listed, you get
+  the cheapest copies with any number instead, headed **Floor Price** so it
+  isn't mistaken for the price of yours.
 - **Waystones** are priced by what running them gives, not by their mods.
   The search takes the waystone's **Item Rarity**, **Pack Size**, **Monster
   Rarity**, **Monster Effectiveness** and **Waystone Drop Chance**, each
@@ -160,7 +168,7 @@ leave that slot empty or pick another key.
   trade site's limits; searches repeated within a minute are answered from
   memory. It compares asks one line at a time, so two stats that only
   matter together show small each, and a rare's combination of mods is
-  worth more than any one of them.
+  worth more than any one of them. A Timeless jewel's number isn't weighed.
 - **Estimated Value** is read off the listings found: the cheapest, the
   expected sale price (the middle of the 3 cheapest, each seller counted
   once at their cheapest), a range, and a

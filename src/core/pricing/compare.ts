@@ -15,7 +15,7 @@ export function compareWithYours(item: ListedItem, draft: SearchDraft): ListedIt
   // valued as the trade site values them.
   const yours = new Map<string, { value: number; text: string[]; flip: Flip }>();
   for (const stat of draft.stats) {
-    if (stat.source === 'pseudo' || stat.itemValue === undefined) continue;
+    if (stat.source === 'pseudo' || stat.itemValue === undefined || stat.seed) continue;
     // A listing may carry the stat under any of the ids the site words alike.
     const keys = [stat.id, ...(stat.anyOf ?? [])].map((id) => statKey(id, stat.source));
     const entry = keys.map((k) => yours.get(k)).find((e) => e !== undefined) ?? {

@@ -2547,7 +2547,8 @@ function headlineStats(build: PobBuild): { label: string; value: string }[] {
 /** "Better than mine": every enabled min raised by `factor`, rounded up. */
 function raiseMins(draft: SearchDraft, factor: number): void {
   const up = (v: number | undefined) => (v === undefined ? v : v > 0 ? Math.ceil(v * factor) : v);
-  for (const s of draft.stats) if (s.enabled && s.min !== undefined) s.min = up(s.min);
+  // A Timeless jewel's number has no better: it stays the number.
+  for (const s of draft.stats) if (s.enabled && s.min !== undefined && !s.seed) s.min = up(s.min);
   for (const p of draft.properties ?? []) if (p.enabled && p.min !== undefined) p.min = up(p.min);
 }
 

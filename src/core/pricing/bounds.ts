@@ -23,6 +23,15 @@ export function statBounds(value: number, percent: number): { min?: number; max?
 }
 
 /**
+ * A stat filter's bounds for its item's value. A Timeless jewel's number
+ * (timeless.ts) is that number exactly: under or over it is another jewel.
+ */
+export function filterBounds(stat: { itemValue?: number; seed?: boolean }, percent: number): { min?: number; max?: number } {
+  if (stat.itemValue === undefined) return {};
+  return stat.seed ? { min: stat.itemValue, max: stat.itemValue } : statBounds(stat.itemValue, percent);
+}
+
+/**
  * A property filter (armour, DPS...): whole numbers for big values, two
  * decimals for small ones (1.65 attacks per second). `whole`: always a whole
  * number (a waystone's +4% pack size starts at 3, not 3.8).

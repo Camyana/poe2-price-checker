@@ -166,7 +166,8 @@ const propertyLine = (p: PropertyFilterDraft): WeighLine => ({
  *    total already weighed. Left out: lines the advanced copy shows are the
  *    same on every copy of a unique, drawbacks ("reduced", where a smaller
  *    roll is the better copy, which a minimum can't ask for), implicits (the
- *    base's) and runes (the player's).
+ *    base's), runes (the player's) and a Timeless jewel's number, which has
+ *    no better or worse.
  * 4. Critical hit and block chance that a mod raises.
  */
 export function weighableLines(draft: SearchDraft): WeighLine[] {
@@ -195,7 +196,7 @@ export function weighableLines(draft: SearchDraft): WeighLine[] {
   const lines = isWaystoneDraft(draft)
     ? []
     : draft.stats.filter(
-        (s) => OWN_SOURCES.has(s.source) && !s.fixed && s.itemValue !== undefined && s.itemValue > 0 && !s.feeds?.some((f) => weighed.has(f)),
+        (s) => OWN_SOURCES.has(s.source) && !s.fixed && !s.seed && s.itemValue !== undefined && s.itemValue > 0 && !s.feeds?.some((f) => weighed.has(f)),
       );
   return [...main.map(propertyLine), ...totals.map(statLine), ...lines.map(statLine), ...late.map(propertyLine)].slice(0, MAX_WEIGHED);
 }

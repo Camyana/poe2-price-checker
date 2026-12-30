@@ -61,6 +61,11 @@ export interface StatFilterDraft {
   verdict?: ModVerdict;
   /** A unique's roll: how far up its range, 0-100, and the range (see unique-rolls.ts). */
   roll?: { percent: number; range: string };
+  /**
+   * A Timeless jewel's number, which says which jewel it is rather than how
+   * good: searched exactly, never weighed or called better or worse (timeless.ts).
+   */
+  seed?: boolean;
   /** A unique's line that is the same on every copy (the advanced copy shows no range): weighing it says nothing. */
   fixed?: boolean;
   /**
@@ -398,6 +403,11 @@ export interface PriceResult {
    * priced was found.
    */
   estimate?: ValueEstimate | null;
+  /**
+   * Set when nobody is selling a Timeless jewel with this item's number: the
+   * listings are the cheapest of any number, so the estimate is a floor price.
+   */
+  floor?: { number: number };
   /** Currency art by currency id ("exalted" -> image URL), for drawing prices. */
   currencyIcons?: Record<string, string>;
   warnings: string[];
