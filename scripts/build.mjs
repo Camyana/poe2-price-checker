@@ -41,6 +41,15 @@ await Promise.all([
     format: 'cjs',
     external: ['electron', 'koffi'],
   }),
+  // One automatic price update of a loot filter, in a utility process so the app never stutters for it.
+  build({
+    ...common,
+    entryPoints: ['src/main/price-update-host.ts'],
+    outfile: 'dist/main/price-update-host.js',
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron'],
+  }),
   build({
     ...common,
     entryPoints: ['src/preload/index.ts'],

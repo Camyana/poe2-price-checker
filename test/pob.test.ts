@@ -7,7 +7,7 @@ import { buildSummary, parseBuild, PobBuildError, slotLabel } from '../src/core/
 import { buildEffect, diffItems, guessSlot, handsHold, slotsFor } from '../src/core/pob/compare';
 import { applyRange, baseClass, isPobItemText, pobItemHeader, pobItemText } from '../src/core/pob/item';
 import { children, parseXml, XmlError } from '../src/core/pob/xml';
-import { BuildSourceError, decodeBuildCode, loadPastedBuild, ninjaCharacter, ninjaIcons, ninjaModel } from '../src/main/pob-sources';
+import { BuildSourceError, decodeBuildCode, loadPastedBuild, ninjaCharacter, ninjaAnswer, ninjaIcons } from '../src/main/pob-sources';
 
 const xml = readFileSync(join(__dirname, 'fixtures/pob/ranger.xml'), 'utf8');
 const build = parseBuild(xml);
@@ -268,23 +268,31 @@ describe('build sources', () => {
       return new Response('', { status: 404 });
     };
     const pages: string[] = [];
+    const model = { items: [{ itemData: { id: '1111aaaa', icon: 'https://web.poecdn.com/bow.png' } }] };
     const readNinja = async (page: string) => {
       pages.push(page);
-      return { type: 'found', charModel: { pathOfBuildingExport: code(xml), items: [{ itemData: { id: '1111aaaa', icon: 'https://web.poecdn.com/bow.png' } }] } };
+      return { code: code(xml), page, model };
     };
     const via = { fetchImpl, userAgent: 'test', readNinja };
     const ninja = await loadPastedBuild('https://poe.ninja/poe2/builds/vaal/character/Some-1234/SomeRanger?i=2', via);
     expect(ninja.label).toBe('poe.ninja: SomeRanger');
     expect(ninja.icons?.get('1111aaaa')).toBe('https://web.poecdn.com/bow.png');
-    // The page is opened (as a browser would), not poe.ninja's API, which refuses the app.
+    // The page is shown to the player; poe.ninja's API isn't asked for anything.
     expect(pages).toEqual(['https://poe.ninja/poe2/builds/vaal/character/Some-1234/SomeRanger']);
     expect(asked.some((u) => u.includes('poe.ninja'))).toBe(false);
     await loadPastedBuild('poe.ninja/poe2/profile/Some-1234/vaal/character/SomeRanger', via);
     expect(pages[1]).toBe('https://poe.ninja/poe2/profile/Some-1234/vaal/character/SomeRanger');
-    await expect(loadPastedBuild('https://poe.ninja/poe2/builds/vaal', via)).rejects.toThrow(/isn't a character/);
-    await expect(
-      loadPastedBuild('https://poe.ninja/poe2/builds/vaal/character/A-1/B', { ...via, readNinja: async () => ({ type: 'found', charModel: {} }) }),
-    ).rejects.toThrow(/no Path of Building export/);
+    // From the builds page, the character is the one whose page the player copied on.
+    const found = await loadPastedBuild('https://poe.ninja/poe2/builds/vaal?class=Deadeye', {
+      ...via,
+      readNinja: async (page) => {
+        pages.push(page);
+        return { code: code(xml), page: 'https://poe.ninja/poe2/builds/vaal/character/Some-1234/Another' };
+      },
+    });
+    expect(pages[2]).toBe('https://poe.ninja/poe2/builds/vaal?class=Deadeye');
+    expect(found).toMatchObject({ label: 'poe.ninja: Another', page: 'https://poe.ninja/poe2/builds/vaal/character/Some-1234/Another' });
+    await expect(loadPastedBuild('https://poe.ninja/poe2/economy/vaal', via)).rejects.toThrow(/isn't a PoE2 character/);
     expect((await loadPastedBuild('pobb.in/abc123', via)).label).toBe('pobb.in/abc123');
     expect((await loadPastedBuild(code(xml), via)).xml).toBe(xml);
     expect((await loadPastedBuild(xml, via)).label).toBe('Pasted build');
@@ -292,10 +300,15 @@ describe('build sources', () => {
     await expect(loadPastedBuild('   ', via)).rejects.toThrow(BuildSourceError);
   });
 
-  it("finds the build in either of poe.ninja's answers", () => {
-    expect(ninjaModel({ charModel: { pathOfBuildingExport: 'abc' } })).toEqual({ pathOfBuildingExport: 'abc' });
-    expect(ninjaModel({ pathOfBuildingExport: 'abc', items: [] })).toEqual({ pathOfBuildingExport: 'abc', items: [] });
-    expect(ninjaModel({ type: 'notFound' })).toBeUndefined();
-    expect(ninjaModel(null)).toBeUndefined();
+  it("finds the build and the character in poe.ninja's answers", () => {
+    const c = code(xml);
+    // As its character pages have it since 2026-12: the character without its code, then the code by itself.
+    expect(ninjaAnswer(JSON.stringify({ name: 'A', items: [], hasPathOfBuildingExport: true }))).toEqual({ model: { name: 'A', items: [], hasPathOfBuildingExport: true } });
+    expect(ninjaAnswer(JSON.stringify({ export: c }))).toEqual({ code: c });
+    expect(ninjaAnswer(`${c}\n`)).toEqual({ code: c });
+    // As they had it before.
+    expect(ninjaAnswer(JSON.stringify({ type: 'found', charModel: { pathOfBuildingExport: c, items: [] } }))).toEqual({ code: c, model: { pathOfBuildingExport: c, items: [] } });
+    expect(ninjaAnswer(JSON.stringify({ charModel: { pathOfBuildingExport: null, items: [] } }))).toEqual({ model: { pathOfBuildingExport: null, items: [] } });
+    for (const other of ['{"type":"notFound"}', 'null', '[]', '<!doctype html>', '{"export":"too short"}']) expect(ninjaAnswer(other)).toEqual({});
   });
 });

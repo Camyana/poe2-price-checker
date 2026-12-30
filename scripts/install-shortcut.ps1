@@ -7,8 +7,13 @@ Adds "PoE2 Buddy" to the Start menu, or removes it.
 The shortcut runs scripts\launch.cjs with the repo's own Electron, so no
 console window opens and the app is rebuilt first if the source changed.
 A shortcut to this folder under the app's old name (PoE2 Price Checker) goes.
+
+-Refresh only repairs a shortcut that already starts something in this folder,
+and never adds one. electron-dev.mjs uses it after making a new renamed copy of
+Electron, since Electron points the shortcut at its own exe when the app shows
+a notification (see scripts\bare-start.mjs).
 #>
-param([switch]$Remove)
+param([switch]$Remove, [switch]$Refresh)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -18,6 +23,12 @@ $link = Join-Path $programs 'PoE2 Buddy.lnk'
 $oldLink = Join-Path $programs 'PoE2 Price Checker.lnk'
 $electron = Join-Path $root 'node_modules\electron\dist\electron.exe'
 $shell = New-Object -ComObject WScript.Shell
+
+if ($Refresh) {
+  if (-not (Test-Path -LiteralPath $link)) { return }
+  $modules = (Join-Path $root 'node_modules') + '\'
+  if (-not $shell.CreateShortcut($link).TargetPath.StartsWith($modules, [StringComparison]::OrdinalIgnoreCase)) { return }
+}
 
 # The old name's shortcut, only when it starts this folder: an installed copy's has the same name.
 if ((Test-Path -LiteralPath $oldLink) -and ($shell.CreateShortcut($oldLink).TargetPath -eq $electron)) {

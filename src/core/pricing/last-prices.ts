@@ -1,4 +1,5 @@
 import type { ParsedItem } from '../item/types';
+import { seedOf } from './timeless';
 import type { PriceResult } from './types';
 
 /*
@@ -44,12 +45,14 @@ export const LAST_PRICE_MAX_AGE_MS = 14 * 86_400_000;
 /**
  * Which unique an item is, or undefined when it isn't one. An unidentified
  * unique shows only its base (its check offers every unique on it), so it
- * has a key of its own.
+ * has a key of its own. So does each number of a Timeless jewel: copies with
+ * another number are other jewels, at their own prices.
  */
 export function lastPriceKey(item: ParsedItem): string | undefined {
   if (item.rarity !== 'Unique') return undefined;
   const name = item.identified && item.name ? item.name : '(unidentified)';
-  return `${name} | ${item.baseType}`;
+  const seed = item.identified ? seedOf(item) : undefined;
+  return `${name} | ${item.baseType}${seed === undefined ? '' : ` | ${seed}`}`;
 }
 
 /**

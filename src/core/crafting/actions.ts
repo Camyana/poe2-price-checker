@@ -13,7 +13,8 @@ import {
 } from './item';
 import { candidates, pickOne, pickWeighted, runScenario, type Scenario } from './roll';
 import { ADDS_SOCKET, emptySockets, EXTRA_SUFFIX, noMoreCrafted, roomForRune, runesFor, runesOn, socketRune, socketsOf, usualSockets, type CraftRune } from './runes';
-import type { Affix, CraftItem, CraftMod, ItemPool, Pending, Random, Side } from './types';
+import type { AbyssLord } from '../mods/types';
+import type { Affix, CraftItem, CraftMod, ItemPool, Pending, PoolMod, Random, Side } from './types';
 
 /**
  * Every currency the simulator can use, and what it does.
@@ -55,9 +56,9 @@ export interface CraftAction {
   target?: (affix: Affix) => boolean;
   /** Why it can't be used right now, or null. */
   check(ctx: CraftContext): string | null;
-  /** The ways it can go, for currencies that add random mods. */
+  /** The ways it can go, for currencies that add modifiers. */
   scenarios?(ctx: CraftContext): Scenario[];
-  /** Only for what scenarios can't tell. */
+  /** Only for what a scenario's `add` can't tell. */
   apply?(ctx: CraftContext, random: Random, target?: Affix): ApplyResult;
 }
 
@@ -170,6 +171,9 @@ const swap = (item: CraftItem, old: Affix, affix: Affix): CraftItem => ({
   ...item,
   affixes: item.affixes.map((a) => (a === old ? affix : a)),
 });
+
+/** One of these, each as likely as the others. */
+const evenly = (mods: readonly CraftMod[]): PoolMod[] => mods.map((mod) => ({ mod, weight: 1, guess: false }));
 
 const removable = (item: CraftItem, side?: Side) => item.affixes.filter((a) => !a.fractured && (!side || a.side === side));
 
@@ -464,6 +468,7 @@ export function essenceActions(pool: ItemPool): EssenceAction[] {
       const mods = pool.oneOf.get(id) ?? [mod];
       const fitting = (item: CraftItem) => mods.filter((m) => !m.groups.some((g) => takenGroups(item).has(g)));
       const roll = (item: CraftItem, random: Random) => rollAffix(pickOne(fitting(item), random)!, random, extra);
+      const adds = (item: CraftItem) => [evenly(fitting(item))];
       const shared = ({ item }: CraftContext) =>
         first(
           locked(item),
@@ -479,6 +484,7 @@ export function essenceActions(pool: ItemPool): EssenceAction[] {
           ...base,
           info: `Makes a Magic item Rare and adds ${mods.length > 1 ? 'one of these modifiers' : 'this modifier'}.`,
           check: (ctx) => shared(ctx) ?? first(magicOnly(ctx.item) && 'Flasks and charms can’t be Rare.'),
+          scenarios: ({ item }) => [{ chance: 1, item: { ...item, rarity: 'Rare' }, draws: adds(item) }],
           apply: ({ item }, random) => ({ item: withAffix({ ...item, rarity: 'Rare' }, roll(item, random)) }),
         };
       }
@@ -488,12 +494,17 @@ export function essenceActions(pool: ItemPool): EssenceAction[] {
         const full = countSide(item, side) >= affixLimits(item)[side];
         return removable(item, sideFrom(omens, 'essencePrefix', 'essenceSuffix')).filter((a) => !full || a.side === side);
       };
+      const scenarios = (ctx: CraftContext): Scenario[] => {
+        const list = targets(ctx);
+        return list.map((t) => ({ chance: 1 / list.length, item: without(ctx.item, t), draws: adds(ctx.item) }));
+      };
       return {
         ...base,
         info: `Removes a random modifier from a Rare item and adds ${mods.length > 1 ? 'one of these' : 'this one'}.`,
         omens: ['essencePrefix', 'essenceSuffix'],
         check: (ctx) => shared(ctx) ?? first(!targets(ctx).length && 'No modifier it could remove to make room.'),
-        apply: (ctx, random) => ({ item: withAffix(without(ctx.item, pickOne(targets(ctx), random)!), roll(ctx.item, random)) }),
+        scenarios,
+        apply: (ctx, random) => ({ item: withAffix(pickWeighted(scenarios(ctx), (s) => s.chance, random)!.item, roll(ctx.item, random)) }),
       };
     });
 }
@@ -516,11 +527,10 @@ const ANCIENT_MIN_LEVEL = 40;
 const MARK_MIN_LEVEL = 50;
 const LORD_KINDS = new Set<ItemKind>(['weapon', 'ring', 'amulet', 'belt']);
 
-function lordFrom(omens: ReadonlySet<OmenId>): Pending['lord'] {
-  if (omens.has('boneUlaman')) return 'Ulaman';
-  if (omens.has('boneAmanamu')) return 'Amanamu';
-  return omens.has('boneKurgal') ? 'Kurgal' : undefined;
-}
+/** The omen that brings each lord's modifiers. */
+export const LORD_OMEN: Record<AbyssLord, OmenId> = { Ulaman: 'boneUlaman', Amanamu: 'boneAmanamu', Kurgal: 'boneKurgal' };
+const LORDS = Object.keys(LORD_OMEN) as AbyssLord[];
+const lordFrom = (omens: ReadonlySet<OmenId>) => LORDS.find((lord) => omens.has(LORD_OMEN[lord]));
 
 export function boneActions(itemClass: string): CraftAction[] {
   const kind = itemKind(itemClass);
@@ -536,6 +546,24 @@ export function boneActions(itemClass: string): CraftAction[] {
       const allowed = (['P', 'S'] as const).filter((s) => !wanted || s === wanted);
       const open = openSides(item).filter((s) => allowed.includes(s));
       return open.length ? open : allowed.filter((s) => removable(item, s).length > 0);
+    };
+    /** The item with its hidden modifier, for each side and each modifier that may have to go. */
+    const scenarios = (ctx: CraftContext): Scenario[] => {
+      const { item } = ctx;
+      const lord = LORD_KINDS.has(kind) ? lordFrom(ctx.omens) : undefined;
+      const hidden = (side: Side, level: number): Affix => ({
+        side,
+        values: [],
+        desecrated: true,
+        pending: { kind: 'desecrated', minLevel: level, ...(lord ? { lord } : {}) },
+      });
+      const mark = item.affixes.find(isAbyssMark);
+      if (mark) return [{ chance: 1, item: swap(item, mark, hidden(mark.side, Math.max(minLevel, MARK_MIN_LEVEL))) }];
+      const on = sides(ctx);
+      return on.flatMap((side) => {
+        const rooms = countSide(item, side) < affixLimits(item)[side] ? [item] : removable(item, side).map((a) => without(item, a));
+        return rooms.map((room) => ({ chance: 1 / on.length / rooms.length, item: withAffix(room, hidden(side, minLevel)) }));
+      });
     };
     return {
       id: `${grade} ${bone}`,
@@ -555,21 +583,8 @@ export function boneActions(itemClass: string): CraftAction[] {
           ctx.item.affixes.some((a) => a.desecrated) && 'It already has a desecrated modifier.',
           !ctx.item.affixes.some(isAbyssMark) && !sides(ctx).length && 'No room, and nothing it could remove.',
         ),
-      apply: (ctx, random) => {
-        const lord = LORD_KINDS.has(kind) ? lordFrom(ctx.omens) : undefined;
-        const hidden = (side: Side, level: number): Affix => ({
-          side,
-          values: [],
-          desecrated: true,
-          pending: { kind: 'desecrated', minLevel: level, ...(lord ? { lord } : {}) },
-        });
-        const mark = ctx.item.affixes.find(isAbyssMark);
-        if (mark) return { item: swap(ctx.item, mark, hidden(mark.side, Math.max(minLevel, MARK_MIN_LEVEL))) };
-        const side = pickOne(sides(ctx), random)!;
-        const full = countSide(ctx.item, side) >= affixLimits(ctx.item)[side];
-        const room = full ? without(ctx.item, pickOne(removable(ctx.item, side), random)!) : ctx.item;
-        return { item: withAffix(room, hidden(side, minLevel)) };
-      },
+      scenarios,
+      apply: (ctx, random) => ({ item: pickWeighted(scenarios(ctx), (s) => s.chance, random)!.item }),
     } satisfies CraftAction;
   });
 }
@@ -582,20 +597,35 @@ export const WELL_CHOICES = 3;
  */
 const DESECRATED_WEIGHT = 1000;
 
-/** The modifiers the Well of Souls offers for the item's hidden one. */
-export function wellChoices({ pool, item }: CraftContext, random: Random): Affix[] {
-  const hidden = item.affixes.find((a) => a.pending?.kind === 'desecrated');
-  if (!hidden) return [];
+export const hiddenOn = (item: CraftItem): Affix | undefined => item.affixes.find((a) => a.pending?.kind === 'desecrated');
+
+/** What the Well of Souls can offer for the item's hidden modifier. */
+export interface WellOffers {
+  ordinary: PoolMod[];
+  /** The ones only the Well has. */
+  desecrated: PoolMod[];
+  /** Whose modifier is sure to be among them (the omens of the three lords). */
+  lord?: AbyssLord;
+}
+
+export function wellOffers(pool: ItemPool, item: CraftItem): WellOffers {
+  const hidden = hiddenOn(item);
+  if (!hidden) return { ordinary: [], desecrated: [] };
   const { minLevel, lord } = hidden.pending!;
   const rest = without(item, hidden);
   const taken = takenGroups(rest);
-  const special = pool.desecrated.filter(
-    (m) => m.side === hidden.side && m.level <= item.itemLevel && !m.groups.some((g) => taken.has(g)),
-  );
-  let offers = [
-    ...candidates(pool, rest, { minLevel, sides: [hidden.side] }),
-    ...special.map((mod) => ({ mod, weight: DESECRATED_WEIGHT, guess: true })),
-  ];
+  const special = pool.desecrated.filter((m) => m.side === hidden.side && m.level <= item.itemLevel && !m.groups.some((g) => taken.has(g)));
+  return {
+    ordinary: candidates(pool, rest, { minLevel, sides: [hidden.side] }),
+    desecrated: special.map((mod) => ({ mod, weight: DESECRATED_WEIGHT, guess: true })),
+    ...(lord ? { lord } : {}),
+  };
+}
+
+/** The modifiers the Well of Souls offers for the item's hidden one. */
+export function wellChoices({ pool, item }: CraftContext, random: Random): Affix[] {
+  const { ordinary, desecrated, lord } = wellOffers(pool, item);
+  let offers = [...ordinary, ...desecrated];
   const out: Affix[] = [];
   const offer = (list: typeof offers) => {
     const pick = pickWeighted(list, (o) => o.weight, random);
@@ -609,7 +639,7 @@ export function wellChoices({ pool, item }: CraftContext, random: Random): Affix
 }
 
 export function takeWellChoice(item: CraftItem, choice: Affix): CraftItem {
-  const hidden = item.affixes.find((a) => a.pending?.kind === 'desecrated');
+  const hidden = hiddenOn(item);
   return hidden ? swap(item, hidden, choice) : item;
 }
 
@@ -661,6 +691,15 @@ const bloodforgedFor = (pool: ItemPool, pending: Pending) =>
 
 const isMark = (a: Affix) => a.pending?.kind === 'forgemark' || a.pending?.kind === 'bloodmark';
 
+/** What a mark on the item can turn into. */
+function markBecomes(pool: ItemPool, item: CraftItem, mark: Affix): PoolMod[] {
+  const { kind, minLevel } = mark.pending!;
+  const rest = without(item, mark);
+  if (kind !== 'bloodmark') return candidates(pool, rest, { minLevel, sides: [mark.side] });
+  const taken = takenGroups(rest);
+  return evenly(bloodforgedFor(pool, mark.pending!).filter((m) => m.level <= item.itemLevel && !m.groups.some((g) => taken.has(g))));
+}
+
 const reforge: CraftAction = {
   id: 'Reforging Bench',
   label: 'Reforge',
@@ -668,31 +707,13 @@ const reforge: CraftAction = {
   free: true,
   info: 'Turns every mark into a new fractured modifier.',
   check: ({ item }) => first(locked(item), !item.affixes.some(isMark) && 'Mark a modifier first.'),
-  scenarios: ({ item }) => {
-    // For the odds only: each Forgemark on its own.
-    const marks = item.affixes.filter((a) => a.pending?.kind === 'forgemark');
-    return marks.map((m) => ({
-      chance: 1 / marks.length,
-      item: without(item, m),
-      add: { count: 1, minLevel: m.pending!.minLevel, sides: [m.side] },
-    }));
-  },
+  scenarios: ({ pool, item }) => [{ chance: 1, item, draws: item.affixes.filter(isMark).map((mark) => markBecomes(pool, item, mark)) }],
   apply: ({ pool, item }, random) => {
     let next = item;
     for (const mark of item.affixes.filter(isMark)) {
-      const { kind, minLevel } = mark.pending!;
-      const rest = without(next, mark);
-      const taken = takenGroups(rest);
-      const mod =
-        kind === 'bloodmark'
-          ? pickOne(
-              bloodforgedFor(pool, mark.pending!).filter((m) => m.level <= item.itemLevel && !m.groups.some((g) => taken.has(g))),
-              random,
-            )
-          : pickWeighted(candidates(pool, rest, { minLevel, sides: [mark.side] }), (c) => c.weight, random)?.mod;
-      next = mod
-        ? swap(next, mark, rollAffix(mod, random, { fractured: true, ...(kind === 'bloodmark' ? { bloodforged: true } : {}) }))
-        : rest;
+      const mod = pickWeighted(markBecomes(pool, next, mark), (c) => c.weight, random)?.mod;
+      const bloodforged = mark.pending!.kind === 'bloodmark';
+      next = mod ? swap(next, mark, rollAffix(mod, random, { fractured: true, ...(bloodforged ? { bloodforged } : {}) })) : without(next, mark);
     }
     return { item: next };
   },

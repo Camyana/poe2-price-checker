@@ -12,7 +12,7 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, shell, Tray, type MenuItemConstructorOptions } from 'electron';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { PoeNinjaMarket } from '../core/pricing/currency-market';
 import { ExchangeHistory } from '../core/pricing/exchange-history';
 import { PriceChecker } from '../core/pricing/price-checker';
@@ -33,13 +33,14 @@ import { isGameWindow, overlaysAllowed, type ForegroundWindow } from '../core/ga
 import { ForegroundWatcher } from './foreground-watcher';
 import { GameKeyBindings } from './game-keys';
 import { reloadFilterInGame } from './game-chat';
+import { otherGameFilter } from '../core/game-chat';
 import type { ReloadInGameResult } from '../shared/filter-designer-ipc';
 import { overlayGate } from './overlay-gate';
 import { HotkeyManager } from './hotkeys';
 import { log, startFileLog } from './logger';
 import { MoneyGuides } from './money-guides';
 import { DashboardWindow, type Launchers, type SettingsHooks } from './dashboard';
-import { SessionTracker } from './session-tracker';
+import { gameProcessRunning, SessionTracker } from './session-tracker';
 import { DropReader } from './drop-reader';
 import { LootFilterTier } from './filter-tier';
 import { registerMapMediaScheme, serveMapMedia } from './map-media';
@@ -233,6 +234,25 @@ async function start(): Promise<void> {
     () => createApi(store).items(),
     designerUniquePrices(() => service.context()),
   );
+  // Automatic price updates of loot filters. The game reads a filter only when
+  // told to, so while it runs a quiet notification offers the reload; typing it
+  // unasked would take the keyboard in the middle of a fight. e2e runs note it instead.
+  const priceNotes: string[] = [];
+  /** Kept here, or its click would be lost once it is garbage collected. */
+  let priceNote: Notification | undefined;
+  designer.priceUpdates.notify = (path, what) => {
+    const file = basename(path);
+    if (e2e) return void priceNotes.push(`${file}: ${what}`);
+    if (!Notification.isSupported() || otherGameFilter(gameKeys.itemFilter(), file)) return;
+    void gameProcessRunning().then((running) => {
+      if (!running) return;
+      priceNote?.close();
+      priceNote = new Notification({ title: 'Loot filter prices updated', body: `${what}. Click to reload it in game.`, silent: true });
+      priceNote.on('click', () => void reloadInGame(file));
+      priceNote.show();
+    });
+  };
+  if (!e2e) designer.priceUpdates.start();
   const guide = new CampaignGuideOverlay(store);
   // The guides hand trade searches to the Trade market page and charts to the
   // Currency exchange page; both are made below, before anything can call these.
@@ -261,6 +281,7 @@ async function start(): Promise<void> {
     checker: () => service.currentChecker(),
     observe: (bucket, status, headers) => tradeLimiter.observe(bucket, status, headers),
     ...(e2e ? { openExternal: async (url: string) => void tradeLinks.push(url) } : {}),
+    ...(e2e && process.env.POE2PC_NINJA_BUILDS ? { ninjaBuilds: process.env.POE2PC_NINJA_BUILDS } : {}),
     ...(e2e && process.env.POE2PC_POB_BUILDS ? { buildsFolder: async () => process.env.POE2PC_POB_BUILDS! } : {}),
     ...(pob ? { pob } : {}),
     // Searches and pins Claude (or another program) drops in the inbox folder: a quiet Windows notification when the page isn't in front.
@@ -795,6 +816,10 @@ async function start(): Promise<void> {
       pressDesignerKey: () => onDesignerKey(),
       /** Filters the designer's "Reload in game" asked for, in order. */
       filterReloads: () => [...filterReloads],
+      /** Runs the automatic price updates that are due at this time (e2e runs have no timer). */
+      lookAtPrices: (now?: number) => designer.priceUpdates.look(now),
+      /** What the price updates would have told the player in a notification, in order. */
+      priceNotes: () => [...priceNotes],
       openMoneyGuides: () => moneyGuides.open(),
       openDashboard: () => dashboard.open(),
       setDashboardArt: (art: Record<string, string>) => dashboard.setArt(art),
@@ -891,6 +916,7 @@ async function start(): Promise<void> {
   }
 
   app.on('will-quit', () => {
+    designer.priceUpdates.stop();
     pob?.stop();
     appearanceWindow.flush();
     overlayThemes.close();

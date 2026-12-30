@@ -164,6 +164,12 @@ export class StatIndex {
     return this.byId.get(id)?.text;
   }
 
+  /** Every entry that shares a stat's hash and differs by its option ("explicit.stat_3418580811|21", "...|22"), in the site's order. */
+  options(id: string): { id: string; text: string }[] {
+    const hash = id.split('|', 1)[0]!;
+    return id.includes('|') ? [...this.byId.values()].filter((e) => e.id.startsWith(`${hash}|`)) : [];
+  }
+
   /**
    * Finds a stat of a given type by any of several wordings, e.g. a pseudo
    * stat ("+#% total Elemental Resistance"). Returns the first that exists.

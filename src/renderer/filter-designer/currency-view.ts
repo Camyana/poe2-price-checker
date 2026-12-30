@@ -19,6 +19,7 @@ import {
   isHiddenTier,
   isPriceUnit,
   moveToTier,
+  readTierPrices,
   PARENT_TIERS,
   planAutoTier,
   PRICE_UNITS,
@@ -35,10 +36,12 @@ import {
   type TierMove,
   type TierPlace,
   type TierPrice,
+  type TierPicks,
   type TierPrices,
   type ValueList,
 } from '../../core/filter';
 import type { MarketData, MarketItem } from '../../shared/filter-designer-ipc';
+import { autoUpdateRow, type AutoUpdateHost } from './auto-update-view';
 import { h, itemLabel } from './preview';
 
 /** What the tab needs from the designer. */
@@ -56,6 +59,8 @@ export interface CurrencyHost {
   selected(): string | undefined;
   /** Redraws the middle column. */
   rerender(): void;
+  /** The open filter's automatic price updates. */
+  autoUpdate: AutoUpdateHost;
 }
 
 const PRICES_KEY = 'fd.cx.tierPrices';
@@ -66,13 +71,7 @@ function loadTierPrices(): TierPrices {
   const out: TierPrices = { ...DEFAULT_TIER_PRICES };
   try {
     const saved = JSON.parse(localStorage.getItem(PRICES_KEY) ?? 'null') as Record<string, unknown> | null;
-    if (saved) {
-      for (const k of PARENT_TIERS) {
-        const p = saved[k] as { amount?: unknown; unit?: unknown } | undefined;
-        if (typeof p?.amount === 'number' && p.amount >= 0 && isPriceUnit(p.unit)) out[k] = { amount: p.amount, unit: p.unit };
-      }
-      return out;
-    }
+    if (saved) return readTierPrices(saved);
     const old = JSON.parse(localStorage.getItem(OLD_THRESHOLDS_KEY) ?? '{}') as Record<string, unknown>;
     for (const k of PARENT_TIERS) {
       const v = old[k];
@@ -87,7 +86,21 @@ function loadTierPrices(): TierPrices {
 function saveTierPrices(): void {
   localStorage.setItem(PRICES_KEY, JSON.stringify(view.prices));
   localStorage.removeItem(OLD_THRESHOLDS_KEY);
+  picksChanged();
 }
+
+/** A remembered list of names. */
+function loadNames(key: string): Set<string> {
+  try {
+    const list = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return new Set(Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+const KEEP_KEY = 'fd.cx.keep';
+const KEEP_UNIQUES_KEY = 'fd.cx.keepUniques';
 
 const view = {
   data: undefined as MarketData | undefined,
@@ -98,15 +111,43 @@ const view = {
   /** Each tier's minimum price, in the currency picked for it. Remembered. */
   prices: loadTierPrices(),
   /** Items auto-tiering leaves alone. Remembered. */
-  keep: new Set<string>(((): string[] => {
-    try {
-      const list = JSON.parse(localStorage.getItem('fd.cx.keep') ?? '[]');
-      return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
-    } catch {
-      return [];
-    }
-  })()),
+  keep: loadNames(KEEP_KEY),
+  /** Unique bases re-tiering leaves alone. Remembered. */
+  keepUniques: loadNames(KEEP_UNIQUES_KEY),
 };
+
+let picksChanged = (): void => undefined;
+
+/** Calls back whenever a tier price or a lock changes: the automatic updates go by them too. */
+export function onTierPicksChanged(changed: () => void): void {
+  picksChanged = changed;
+}
+
+/** Everything the player set for tiering by price. */
+export function tierPicks(): TierPicks {
+  return { prices: view.prices, keep: [...view.keep], keepUniques: [...view.keepUniques] };
+}
+
+/** Locks an item in its tier, or lets re-tiering by price move it again (the caller redraws). */
+export function keepItem(name: string, keep: boolean): void {
+  if (keep) view.keep.add(name);
+  else view.keep.delete(name);
+  localStorage.setItem(KEEP_KEY, JSON.stringify([...view.keep]));
+  picksChanged();
+}
+
+/** Unique bases locked in their tier. */
+export function keptUniques(): ReadonlySet<string> {
+  return view.keepUniques;
+}
+
+/** The same for a unique base. */
+export function keepUnique(base: string, keep: boolean): void {
+  if (keep) view.keepUniques.add(base);
+  else view.keepUniques.delete(base);
+  localStorage.setItem(KEEP_UNIQUES_KEY, JSON.stringify([...view.keepUniques]));
+  picksChanged();
+}
 
 /** Each tier's minimum price. The simple mode's Prices page edits the same ones. */
 export function tierPrices(): TierPrices {
@@ -124,6 +165,7 @@ export function resetTierPrices(): void {
   view.prices = { ...DEFAULT_TIER_PRICES };
   localStorage.removeItem(PRICES_KEY);
   localStorage.removeItem(OLD_THRESHOLDS_KEY);
+  picksChanged();
 }
 
 /** Number of Currency Exchange items, once prices have loaded (for the sidebar). */
@@ -204,6 +246,12 @@ export function priceSummary(host: CurrencyHost): { loading: boolean; data?: Mar
 export function exaltedPerDivine(host: CurrencyHost): number | undefined {
   if (!view.data && !view.loading) loadMarket(host);
   return view.data?.exaltedPerDivine;
+}
+
+/** Currency Exchange prices (loading them the first time); undefined until they arrive. */
+export function marketData(host: CurrencyHost): MarketData | undefined {
+  if (!view.data && !view.loading) loadMarket(host);
+  return view.data;
 }
 
 /** Items listed with the current category and filter text, most valuable first. */
@@ -452,6 +500,7 @@ function autoPanel(d: Derived, scoped: TierMove[], priced: boolean, host: Curren
       reset,
       apply,
     ),
+    autoUpdateRow(host.autoUpdate),
   );
   return panel;
 }
@@ -504,9 +553,7 @@ function itemRow(item: MarketItem, d: Derived, move: TierMove | undefined, host:
   const keep = h('button', { class: `cx-keep${kept ? ' on' : ''}`, title: kept ? 'Kept where it is: auto-tier leaves it alone. Click to let it move.' : 'Keep it where it is when auto-tiering' }, kept ? '🔒' : '🔓');
   keep.addEventListener('click', (e) => {
     e.stopPropagation();
-    if (kept) view.keep.delete(item.name);
-    else view.keep.add(item.name);
-    localStorage.setItem('fd.cx.keep', JSON.stringify([...view.keep]));
+    keepItem(item.name, !kept);
     host.rerender();
   });
   return h(
@@ -555,21 +602,25 @@ function tierControl(item: MarketItem, st: CurrencyStatus, d: Derived, host: Cur
   const hide = list.hideFallback;
   if (hide) select.append(h('option', { value: 'hide', selected: !!st.hidden, title: `Hidden by the list's Hide rule (${tierLabel(hide)})` }, 'Hide'));
   select.addEventListener('change', () => {
+    // The next automatic update would undo a pick by hand, so it locks the item.
+    const locked = host.autoUpdate.on() ? ' Locked, so price updates leave it there.' : '';
     if (select.value === 'hide' && hide) {
+      if (locked) keepItem(item.name, true);
       host.edit((doc) => moveToTier(doc, item.name, hide));
-      host.status(`${item.name} is hidden now (${categoryLabel(list.key)} · ${tierLabel(hide)}).`);
+      host.status(`${item.name} is hidden now (${categoryLabel(list.key)} · ${tierLabel(hide)}).${locked}`);
       return;
     }
     const letter = select.value as ParentTier;
     const target = list.tiers.get(letter);
     if (!target) return;
+    if (locked) keepItem(item.name, true);
     const hiddenTier = isHiddenTier(list, letter);
     const off = !target.enabled && !hiddenTier && !isEmptiedTier(list, letter);
     host.edit((doc) => moveToTier(doc, item.name, target));
     host.status(
       off
         ? `Moved ${item.name} to ${categoryLabel(list.key)} ${LETTER(letter)}, which is switched off, so it won't show by its tier.`
-        : `Moved ${item.name} to ${categoryLabel(list.key)} ${LETTER(letter)}${hiddenTier ? ' (hidden at this strictness)' : ''}.`,
+        : `Moved ${item.name} to ${categoryLabel(list.key)} ${LETTER(letter)}${hiddenTier ? ' (hidden at this strictness)' : ''}.${locked}`,
       off,
     );
   });

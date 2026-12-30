@@ -14,6 +14,8 @@ const fixture = (name: string) => join(__dirname, 'fixtures/temple', name);
 export const BOARD_PNG = fixture('board.png');
 /** The same temple later that day with five cards dealt, the first picked up, and four medallions; all else blacked out. */
 export const HAND_PNG = fixture('hand.png');
+/** The Architect's console (Dec 28 2026): six Restricted Rooms on offer, the first picked up, for three lit squares, and six medallions. */
+export const REWARDS_PNG = fixture('rewards.png');
 
 /** An 8 bit RGB PNG as Electron's toBitmap gives it. */
 export function readPng(file: string): Bitmap {
@@ -81,16 +83,26 @@ function paste(from: Bitmap, [fx, fy]: [number, number], to: Bitmap, [tx, ty]: [
   }
 }
 
-/** The hand fixture with only these of its five cards dealt (0 the top one), stacked as the game stacks that many. */
-export function dealt(shot: Bitmap, cards: readonly number[]): Bitmap {
+/** The hand fixture with only these of its five cards dealt (0 the top one), stacked as the game stacks that many; the rewards one has six. */
+export function dealt(shot: Bitmap, cards: readonly number[], of = 5): Bitmap {
   const next = { ...shot, data: shot.data.slice() };
   const blank = { ...shot, data: new Uint8Array(shot.data.length) };
   const middle: [number, number] = [CARD_X, cardY(1, 0)];
-  paste(blank, middle, next, middle, CARD.w, 300);
+  paste(blank, middle, next, middle, CARD.w, 330);
   const inFrame = (u: number, v: number) => Math.abs(u) / CARD.w + Math.abs(v) / CARD.h <= 1;
-  cards.forEach((card, i) => paste(shot, [CARD_X, cardY(5, card)], next, [CARD_X, cardY(cards.length, i)], CARD.w, CARD.h, inFrame));
+  cards.forEach((card, i) => paste(shot, [CARD_X, cardY(of, card)], next, [CARD_X, cardY(cards.length, i)], CARD.w, CARD.h, inFrame));
   return next;
 }
+
+/** The hand fixture with something dark over this part of it (shares of its height): no medallions, a tooltip. */
+export function covered(shot: Bitmap, { left, right, top, bottom }: { left: number; right: number; top: number; bottom: number }): Bitmap {
+  const next = { ...shot, data: shot.data.slice() };
+  const h = shot.height;
+  for (let y = Math.round(top * h); y < bottom * h; y++) next.data.fill(12, (y * shot.width + Math.round(left * h)) * 4, (y * shot.width + Math.round(right * h)) * 4);
+  return next;
+}
+/** Where the medallions are on it. */
+export const MEDALLIONS = { left: 16 / 9 - 0.21, right: 16 / 9, top: 0.45, bottom: 0.77 };
 
 /** The same with a room on another square, copied from the one on `from`. */
 export function built(shot: Bitmap, on: number, from: number): Bitmap {

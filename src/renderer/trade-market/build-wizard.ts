@@ -1,7 +1,8 @@
 /**
  * The steps to load a build, shared by the Trade market's build drawer and
- * the Path of Building page: a poe.ninja character link (or pobb.in, or a
- * PoB code), or a build from Path of Building's own folder on this PC.
+ * the Path of Building page: a character copied on poe.ninja's own page (which
+ * opens over the app), a link or a PoB code, or a build from Path of
+ * Building's own folder on this PC.
  */
 import type { BuildSource, LocalBuild, TradeMarketBridge } from '../../shared/trade-market-ipc';
 import { el } from './doll';
@@ -36,14 +37,14 @@ export function buildWizard(opts: WizardOptions): HTMLElement {
   const step1 = el('li', 'wiz-step');
   step1.append(el('span', 'wiz-num', '1'));
   const s1 = el('div', 'wiz-text');
-  s1.append(el('b', undefined, 'Find your character on poe.ninja'));
-  s1.append(el('p', undefined, "Search your character's name on poe.ninja's PoE2 builds, open it, and copy the page's address."));
-  s1.append(button('Open poe.ninja builds ↗', 'btn ghost small', () => api.openExternal('https://poe.ninja/poe2/builds')));
+  s1.append(el('b', undefined, 'Get your character from poe.ninja'));
+  s1.append(el('p', undefined, 'poe.ninja opens over the app. Find your character there, click it, and press \u201cCopy PoB code\u201d on its page: it loads here by itself, with your items\u2019 pictures.'));
+  s1.append(button('Open poe.ninja', 'btn gold', () => opts.onLoad({ kind: 'text', text: 'https://poe.ninja/poe2/builds' })));
   step1.append(s1);
   const step2 = el('li', 'wiz-step');
   step2.append(el('span', 'wiz-num', '2'));
   const s2 = el('div', 'wiz-text');
-  s2.append(el('b', undefined, 'Paste it here'));
+  s2.append(el('b', undefined, 'Or paste a link or a code'));
   const row = el('div', 'wiz-input');
   const input = el('input');
   input.id = 'build-link';
@@ -55,9 +56,9 @@ export function buildWizard(opts: WizardOptions): HTMLElement {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') go();
   });
-  row.append(input, button('Load build', 'btn gold', go));
+  row.append(input, button('Load build', 'btn', go));
   s2.append(row);
-  s2.append(el('p', 'muted small', "A pobb.in link or a Path of Building code (PoB: Import/Export Build > Generate) works too. poe.ninja's version comes with your items' pictures."));
+  s2.append(el('p', 'muted small', 'Your character\u2019s address on poe.ninja, a pobb.in link, or a Path of Building code (PoB: Import/Export Build > Generate).'));
   step2.append(s2);
   steps.append(step1, step2);
   box.append(steps);

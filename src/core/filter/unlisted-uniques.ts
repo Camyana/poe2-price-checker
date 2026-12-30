@@ -329,9 +329,9 @@ export function isUniqueTierRise(move: UniqueTierMove): boolean {
  * would put Mageblood's Utility Belt in a mixed tier for its cheap Ingenuity,
  * and a Runemastered copy listed once no higher than Tier 2, but neither is a
  * reason to take a unique worth hundreds of divines out of Tier 1. Thin or
- * mixed prices only hold a base back from rising.
+ * mixed prices only hold a base back from rising. Bases in `keep` stay too.
  */
-export function planUniqueTiers(doc: FilterDocument, prices: UniquePrice[]): UniqueTierMove[] {
+export function planUniqueTiers(doc: FilterDocument, prices: UniquePrice[], keep: ReadonlySet<string> = new Set()): UniqueTierMove[] {
   const rules = tierRules(doc).filter((b) => VALUE_TIERS.includes(b.tier ?? ''));
   const byTag = (tag: string) => rules.find((b) => b.tier === tag);
   const priced = new Map<string, UniquePrice[]>();
@@ -342,7 +342,7 @@ export function planUniqueTiers(doc: FilterDocument, prices: UniquePrice[]): Uni
   for (const from of rules) {
     if (!from.enabled) continue;
     for (const base of baseTypes(from)) {
-      if (seen.has(base)) continue;
+      if (seen.has(base) || keep.has(base)) continue;
       seen.add(base);
       const own = priced.get(base);
       const tag = own && priceTier(own, trusted);

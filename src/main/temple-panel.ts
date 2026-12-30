@@ -67,7 +67,10 @@ export function seeTemple(shot: Electron.NativeImage, sure = false): TempleSight
   if (!bitmap) return undefined;
   const temple = readTemple(bitmap);
   if (!sure && !looksLikeTemple(temple)) return undefined;
-  return { temple, hand: readHand(bitmap, temple.grid), medallions: readMedallions(bitmap), width: bitmap.width };
+  const hand = readHand(bitmap, temple.grid);
+  // At the Architect's console the player stands in the Architect's room, and their marker hides its icon.
+  if (hand.rewards.length && temple.unsure.length === 1 && !temple.board.some((t) => t?.id === 'architect')) temple.board[temple.unsure.pop()!] = { id: 'architect' };
+  return { temple, hand, medallions: readMedallions(bitmap), width: bitmap.width };
 }
 
 function bitmapOf(shot: Electron.NativeImage): Bitmap | undefined {
@@ -94,7 +97,8 @@ interface Glance {
  * console closes.
  *
  * Following must not cost the game any frames, or hold up the mouse:
- *  - it looks only after the mouse is let go, never while a card is dragged,
+ *  - it looks only after the mouse is let go, never while a card is dragged
+ *    (and now and then while there is no card to see, or one is covered),
  *    and first at thumbnails of the cards and medallions. Only when those
  *    have changed does it read them, and the board after them, off pictures
  *    of just those parts;
@@ -126,6 +130,8 @@ export class TemplePanel {
   private away = 0;
   private moving = 0;
   private missing = 0;
+  /** Reads made for the lit squares alone. */
+  private relit = 0;
   /** The player asked for a whole new read. */
   private asked = false;
   /** Something was clicked since the cards were last looked at. */
@@ -196,6 +202,7 @@ export class TemplePanel {
     this.display = display;
     const state = this.stateOf(sight, display);
     this.lastState = state;
+    log.info(`Temple planner: opened, ${inShort(state)}`);
     const win = this.ensure();
     win.setBounds(display.bounds);
     await this.ready;
@@ -235,9 +242,10 @@ export class TemplePanel {
     return {
       grid: { ...at(temple.grid), dx: temple.grid.dx * k, dy: temple.grid.dy * k },
       board: temple.board,
-      hand: { cards: hand.cards.map(at), unknown: hand.unknown.map(at) },
+      hand: { cards: hand.cards.map(at), rewards: hand.rewards.map(at), unknown: hand.unknown.map(at) },
       medallions: medallions.map(at),
       unsure: temple.unsure,
+      lit: temple.lit,
       hotkey: this.hotkeyLabel(),
     };
   }
@@ -314,7 +322,11 @@ export class TemplePanel {
     this.away = 0;
     // Nothing goes without a click. Should clicks not be heard here, the cards are looked at anyway.
     const { clicked } = this;
-    if (known && this.heard && !clicked && !this.missing) return IDLE_MS;
+    const settled = !clicked && !this.missing && (!known || this.heard);
+    // With no cards on screen, or one covered, there may be more to see: the console deals them a moment after it opens.
+    if (known && settled && named(lastState) && !lastState.hand.unknown.length) return IDLE_MS;
+    // Restricted Rooms go on the squares the game lights up: none seen yet, so a click may have brought them out.
+    const relight = clicked && lastState.hand.rewards.length > 0 && !lastState.lit.length && this.relit < AGAIN_MOST;
     this.clicked = false;
     const hand = await this.glanceHand(display, access);
     if (gone()) return IDLE_MS;
@@ -322,8 +334,8 @@ export class TemplePanel {
       this.blind = [plate, ...hand].every(isBlank);
       if (this.blind) log.warn('Temple planner: the screen reads as black, so each click takes a whole screenshot');
       this.known = { plate, hand };
-      if (this.blind || !clicked) return IDLE_MS;
-    } else if (!this.missing && !edited(known.hand, hand)) {
+      if (this.blind) return IDLE_MS;
+    } else if (!this.missing && !relight && !edited(known.hand, hand)) {
       return IDLE_MS;
     }
 
@@ -335,12 +347,13 @@ export class TemplePanel {
     const read = { hand: readHand(cards, grid), medallions: readMedallions(cards) };
     let held = performance.now() - busy;
     if (gone()) return IDLE_MS;
-    // A card lit up under the pointer, or picked up: the plan stands.
-    if (!this.missing && sameHand(read, lastState)) {
+    // A card lit up under the pointer, or picked up: the plan stands. Without a click it takes cards that weren't there before.
+    if (!this.missing && !relight && (sameHand(read, lastState) || (settled && named(read) <= named(lastState)))) {
       this.known = { plate, hand };
       return IDLE_MS;
     }
 
+    if (relight) this.relit++;
     // The plan goes see-through for the board's picture: hiding the window would hand Esc back to the game meanwhile.
     try {
       win.setOpacity(0);
@@ -363,7 +376,9 @@ export class TemplePanel {
       const state: TempleState = {
         ...lastState,
         ...seen,
-        hand: { cards: read.hand.cards.map(at), unknown: read.hand.unknown.map(at) },
+        // With nothing lit for the moment, the squares that are still free stand.
+        lit: seen.lit.length ? seen.lit : lastState.lit.filter((cell) => !seen.board[cell]),
+        hand: { cards: read.hand.cards.map(at), rewards: read.hand.rewards.map(at), unknown: read.hand.unknown.map(at) },
         medallions: read.medallions.map(at),
       };
       this.known = { plate, hand: now };
@@ -380,7 +395,7 @@ export class TemplePanel {
 
   private async send(win: BrowserWindow, state: TempleState, how: string): Promise<void> {
     if (JSON.stringify(state) === JSON.stringify(this.lastState)) return;
-    log.info(`Temple planner: ${state.board.filter(Boolean).length} squares filled, ${state.hand.cards.length} cards, ${state.medallions.length} medallions (${how})`);
+    log.info(`Temple planner: ${inShort(state)} (${how})`);
     this.lastState = state;
     win.webContents.send(TEMPLE_IPC.state, state);
     await wait(DRAWN_MS);
@@ -493,6 +508,7 @@ export class TemplePanel {
     this.away = 0;
     this.moving = 0;
     this.missing = 0;
+    this.relit = 0;
     this.asked = false;
     this.clicked = false;
     this.pressed = 0;
@@ -534,11 +550,17 @@ export class TemplePanel {
 
 /** Whether these are the cards and medallions the plan was made for. */
 function sameHand(read: { hand: HandRead; medallions: MedallionSpot[] }, { hand, medallions }: TempleState): boolean {
-  const names = (h: HandRead, m: MedallionSpot[]) => JSON.stringify([h.cards.map((c) => c.card), h.unknown.length, m.map((s) => [s.id, s.room])]);
+  const names = (h: HandRead, m: MedallionSpot[]) => JSON.stringify([h.cards.map((c) => c.card), h.rewards.map((r) => r.id), h.unknown.length, m.map((s) => [s.id, s.room])]);
   return names(read.hand, read.medallions) === names(hand, medallions);
 }
 
+/** How many cards and medallions were read. */
+const named = ({ hand, medallions }: { hand: HandRead; medallions: MedallionSpot[] }) => hand.cards.length + hand.rewards.length + medallions.length;
+
+const inShort = ({ board, hand, medallions, lit }: TempleState) =>
+  `${board.filter(Boolean).length} squares filled, ${hand.cards.length} cards${hand.rewards.length ? `, ${hand.rewards.length} Restricted Rooms for ${lit.length} squares` : ''}${hand.unknown.length ? ` and ${hand.unknown.length} not known` : ''}, ${medallions.length} medallions`;
+
 /** How many rooms the player can still place. */
-const roomsHeld = ({ hand, medallions }: TempleState) => hand.cards.length + medallions.filter((m) => m.room).length;
+const roomsHeld = ({ hand, medallions }: TempleState) => hand.cards.length + hand.rewards.length + medallions.filter((m) => m.room).length;
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));

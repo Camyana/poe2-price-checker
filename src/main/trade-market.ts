@@ -1,5 +1,5 @@
 import { app, clipboard, ipcMain, net, shell, type WebContents } from 'electron';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -97,12 +97,13 @@ import {
   type TreeResult,
   type UrlResult,
 } from '../shared/trade-market-ipc';
-import { openAppWindow, type AppWindow, type PageHost } from './hosted-page';
+import { openAppWindow, windowOf, type AppWindow, type PageHost } from './hosted-page';
 import { InboxFolder, type InboxResult } from './inbox-folder';
+import { PlayersLikeYou, type PlayersBuild } from './players-like-you';
 import { MAX_ITEM_TEXT, ItemMakerSource, checkedCard } from './item-maker';
 import { log } from './logger';
 import { readNinjaPage } from './ninja-page';
-import { buildsFolder, listLocalBuilds, loadPastedBuild, readLocalBuild, type LoadedBuild, type NinjaReader } from './pob-sources';
+import { buildsFolder, listLocalBuilds, loadPastedBuild, ninjaCharacter, ninjaPageUrl, readLocalBuild, type LoadedBuild, type NinjaCopy, type NinjaReader } from './pob-sources';
 import type { LoadInfo, PassivesRequest, PobEngine, PobGem, SkillPair } from './pob-engine/engine';
 import { SkillIcons } from './pob-engine/skill-icons';
 import { PassiveTrees } from './pob-engine/tree-data';
@@ -125,8 +126,10 @@ export interface TradeMarketOptions {
   openExternal?: (url: string) => Promise<void>;
   /** Fetch for build links (pobb.in, pastebin). */
   fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
-  /** Reads a poe.ninja character page (a hidden window by default). */
+  /** Shows a poe.ninja page for the player to copy their build on (a window over the app by default). */
   readNinja?: NinjaReader;
+  /** poe.ninja's address for its builds pages (tests have pages of their own). */
+  ninjaBuilds?: string;
   /** Path of Building's builds folder (tests point it at fixtures). */
   buildsFolder?: () => Promise<string>;
   /** Where history and saved searches are kept. */
@@ -191,6 +194,8 @@ interface StoredBuild {
   label: string;
   icons?: [string, string][];
   source?: BuildSource;
+  /** When it was loaded (builds kept before 2026-12-30 don't say). */
+  at?: number;
   /** The skills Compare showed sheet DPS for (SkillOption ids). */
   picked?: string[];
   /** The passive tree as edited on the Path of Building page. */
@@ -219,6 +224,7 @@ interface LoadedState {
   build: PobBuild;
   label: string;
   source?: BuildSource;
+  at?: number;
   icons: Map<string, string>;
   /** Each slot's item as the item parser reads it. */
   parsed: Map<string, ParsedItem>;
@@ -277,6 +283,8 @@ export class TradeMarketWindow {
   private writing: Promise<void> = Promise.resolve();
   private loaded?: LoadedState;
   private buildLoading = false;
+  /** The load waits for the player to copy their build on poe.ninja. */
+  private buildWaiting = false;
   private buildError?: string;
   private current?: CurrentSearch & { id?: string };
   /** The league the trade view is showing (the site can switch it). */
@@ -290,6 +298,7 @@ export class TradeMarketWindow {
   private readonly openExternal: (url: string) => Promise<void>;
   private readonly fetchImpl: (url: string, init?: RequestInit) => Promise<Response>;
   private readonly dataDir: string;
+  private playersKey?: { xml: string; key: string };
   /** The compare on show (its key), so Path of Building's answer goes to the right one. */
   private shown?: CompareView;
   private compareSeq = 0;
@@ -301,6 +310,8 @@ export class TradeMarketWindow {
   private jewelOffer?: { key: string; data: Promise<JewelData> };
   /** What the item maker works from. */
   private readonly itemSource?: ItemMakerSource;
+  /** The Path of Building page's Players like you tab. */
+  private readonly players: PlayersLikeYou;
   private engineError?: string;
   /** Changes to the build's gems and items run one after another, each on the last one's build. */
   private editQueue: Promise<unknown> = Promise.resolve();
@@ -344,6 +355,26 @@ export class TradeMarketWindow {
         void this.warmEngine();
       };
     }
+    this.players = new PlayersLikeYou({
+      ...(options.pob ? { pob: options.pob } : {}),
+      build: () => this.playersBuild(),
+      engineTrouble: () => {
+        const engine = this.engineView();
+        if (engine.state === 'missing') return engine.message ?? 'Path of Building isn\u2019t here, so nothing can be tried on your build.';
+        if (engine.state === 'downloading') return `Getting Path of Building (${engine.progress ?? 0}%)...`;
+        if (engine.state === 'failed') return engine.message ?? 'Path of Building didn\u2019t start.';
+        return engine.state === 'starting' ? 'Path of Building is reading the build...' : undefined;
+      },
+      context: options.context,
+      checker: options.checker,
+      tradeUrl: (query, league) => reopenUrl(this.baseUrl, this.realm, this.pageLeague ?? league, 'search', query),
+      send: (view) => {
+        if (this.pobWin && !this.pobWin.isDestroyed()) this.pobWin.webContents.send(TM_IPC.playersUpdate, view);
+      },
+      openExternal: (url) => this.openExternal(url),
+      dataDir: this.dataDir,
+      ...(options.ninjaBuilds ? { ninja: options.ninjaBuilds } : {}),
+    });
     const own = (e: { sender: WebContents }) => this.pages().some((w) => e.sender === w.webContents);
     const handle = (channel: string, fn: (...args: unknown[]) => unknown) =>
       ipcMain.handle(channel, (e, ...args) => {
@@ -385,6 +416,13 @@ export class TradeMarketWindow {
     handle(TM_IPC.gemFits, (where) => this.gemFits(where));
     handle(TM_IPC.gemRank, (request) => this.gemRank(request));
     handle(TM_IPC.gemTip, (gem) => this.gemTip(gem));
+    handle(TM_IPC.players, () => this.players.view());
+    handle(TM_IPC.playersPick, (pick) => this.players.pick(pick));
+    handle(TM_IPC.playersOpen, (open) => this.players.open(open));
+    handle(TM_IPC.playersRead, () => this.players.readAgain());
+    handle(TM_IPC.playersClosed, () => this.players.closed());
+    handle(TM_IPC.playersSlots, () => this.players.slots());
+    handle(TM_IPC.playersTrade, (slot, fight) => this.players.trade(slot, fight));
     handle(TM_IPC.itemData, () => this.itemData());
     handle(TM_IPC.itemCheck, (text) => this.itemCheck(text));
     handle(TM_IPC.itemKnown, (lines) => this.itemKnown(lines));
@@ -490,8 +528,11 @@ export class TradeMarketWindow {
         contextIsolation: true,
         sandbox: true,
         nodeIntegration: false,
+        // For poe.ninja's builds page on the Players like you tab, and nothing else (players-like-you.ts).
+        webviewTag: true,
       },
     });
+    this.players.attach(win);
     win.on('closed', () => {
       if (this.pobWin === win) this.pobWin = null;
     });
@@ -506,6 +547,26 @@ export class TradeMarketWindow {
   /** The pages open now: the Trade market and the Path of Building page. */
   private pages(): AppWindow[] {
     return [this.win, this.pobWin].filter((w): w is AppWindow => !!w && !w.isDestroyed());
+  }
+
+  /** The build as the Players like you tab needs it. */
+  private playersBuild(): PlayersBuild | undefined {
+    const loaded = this.loaded;
+    if (!loaded) return undefined;
+    if (this.playersKey?.xml !== loaded.xml) this.playersKey = { xml: loaded.xml, key: createHash('sha1').update(loaded.xml).digest('hex') };
+    const page = ninjaPageOf(loaded.source);
+    const league = page && ninjaCharacter(new URL(page))?.league.toLowerCase();
+    return {
+      xml: loaded.xml,
+      key: this.playersKey.key,
+      className: loaded.build.ascendancy || loaded.build.className,
+      level: loaded.build.level,
+      label: loaded.label.replace(/^[^:]{1,20}: /, ''),
+      ...(loaded.skills && !loaded.reading ? { skills: loaded.skills } : {}),
+      ...(league ? { league } : {}),
+      ...(page ? { page } : {}),
+      ...(loaded.at ? { loadedAt: loaded.at } : {}),
+    };
   }
 
   /** Sends to every open page. */
@@ -733,6 +794,7 @@ export class TradeMarketWindow {
     const edits = this.loaded && this.editsView(this.loaded);
     if (edits) state.edits = edits;
     if (this.buildLoading) state.loading = true;
+    if (this.buildWaiting) state.waiting = 'Press \u201cCopy PoB code\u201d on your character\u2019s page in the poe.ninja window.';
     if (this.buildError) state.error = this.buildError;
     return state;
   }
@@ -920,10 +982,13 @@ export class TradeMarketWindow {
         loaded = await readLocalBuild(folder, src.file);
       } else {
         const ua = await this.userAgent();
-        loaded = await loadPastedBuild(src.text, { fetchImpl: this.fetchImpl, userAgent: ua, readNinja: this.options.readNinja ?? readNinjaPage });
+        loaded = await loadPastedBuild(src.text, { fetchImpl: this.fetchImpl, userAgent: ua, readNinja: this.options.readNinja ?? ((page) => this.askNinja(page)) });
       }
-      this.useBuild(loaded, src);
-      this.storeBuild(loaded, src);
+      // The player may have gone to another character's page than the one asked for.
+      const from: BuildSource = loaded.page ? { kind: 'text', text: loaded.page } : src;
+      const at = Date.now();
+      this.useBuild(loaded, from, [], {}, at);
+      this.storeBuild(loaded, from, at);
     } catch (err) {
       log.warn('Trade market: build did not load', err);
       this.buildError = message(err);
@@ -931,6 +996,19 @@ export class TradeMarketWindow {
       this.buildLoading = false;
     }
     return this.state();
+  }
+
+  /** poe.ninja over the page the player is on, till they copy their build there or close it. */
+  private async askNinja(page: string): Promise<NinjaCopy> {
+    this.buildWaiting = true;
+    this.push();
+    try {
+      const over = this.pages().find((w) => w.isVisible()) ?? this.pages()[0];
+      return await readNinjaPage(page, windowOf(over), this.options.ninjaBuilds);
+    } finally {
+      this.buildWaiting = false;
+      windowOf(this.pages().find((w) => w.isVisible()))?.focus();
+    }
   }
 
   private async userAgent(): Promise<string> {
@@ -952,7 +1030,7 @@ export class TradeMarketWindow {
   }
 
   /** Takes a build in, with the changes kept with it. Throws PobBuildError when it isn't one. */
-  private useBuild(loaded: LoadedBuild, source?: BuildSource, picked: string[] = [], edits: BuildEdits = {}): void {
+  private useBuild(loaded: LoadedBuild, source?: BuildSource, picked: string[] = [], edits: BuildEdits = {}, at?: number): void {
     const icons = loaded.icons ?? new Map<string, string>();
     const xml = applyEdits(loaded.xml, edits);
     this.loaded = {
@@ -965,6 +1043,7 @@ export class TradeMarketWindow {
       icons,
       picked,
       ...(source ? { source } : {}),
+      ...(at ? { at } : {}),
       ...readBuild(xml, loaded.label, icons, source),
     };
     this.compared = undefined;
@@ -1843,10 +1922,10 @@ export class TradeMarketWindow {
     return join(this.dataDir, 'trade-market-build.json');
   }
 
-  private storeBuild(loaded: LoadedBuild, source: BuildSource): void {
+  private storeBuild(loaded: LoadedBuild, source: BuildSource, at: number): void {
     // Pasted XML can be big and holds nothing a reload needs: keep links, codes and file paths only.
     const keep = source.kind === 'file' || source.text.length < 64 * 1024 ? source : undefined;
-    const stored: StoredBuild = { xml: loaded.xml, label: loaded.label, ...(loaded.icons ? { icons: [...loaded.icons] } : {}), ...(keep ? { source: keep } : {}) };
+    const stored: StoredBuild = { xml: loaded.xml, label: loaded.label, at, ...(loaded.icons ? { icons: [...loaded.icons] } : {}), ...(keep ? { source: keep } : {}) };
     this.storedBuild = stored;
     this.writeBuild(stored);
   }
@@ -1863,12 +1942,13 @@ export class TradeMarketWindow {
       const picked = Array.isArray(stored.picked) ? stored.picked.filter((id): id is string => typeof id === 'string') : [];
       this.storedBuild = stored as StoredBuild;
       const edits = readEdits(stored.edits);
+      const at = typeof stored.at === 'number' ? stored.at : undefined;
       try {
-        this.useBuild({ xml: stored.xml, label: stored.label, icons }, buildSource(stored.source), picked, edits);
+        this.useBuild({ xml: stored.xml, label: stored.label, icons }, buildSource(stored.source), picked, edits, at);
       } catch (err) {
         if (!hasEdits(edits)) throw err;
         log.warn('Trade market: the changes kept with the build could not be used', err);
-        this.useBuild({ xml: stored.xml, label: stored.label, icons }, buildSource(stored.source), picked);
+        this.useBuild({ xml: stored.xml, label: stored.label, icons }, buildSource(stored.source), picked, {}, at);
       }
       this.restoreTree(stored.tree);
     } catch {
@@ -2521,6 +2601,18 @@ function withPart<K extends BuildEditPart>(edits: BuildEdits, part: K, value: Bu
   return value === undefined ? rest : { ...rest, [part]: value };
 }
 
+/** The poe.ninja character page a build came from. */
+function ninjaPageOf(source: BuildSource | undefined): string | undefined {
+  if (source?.kind !== 'text') return undefined;
+  const link = /(?:https?:\/\/)?(?:www\.)?(poe\.ninja\/\S+)/.exec(source.text.slice(0, 2000))?.[1];
+  try {
+    const url = link && new URL(`https://${link}`);
+    return url && ninjaCharacter(url) ? ninjaPageUrl(url) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function pushUndo<T>(steps: T[], step: T): void {
   steps.push(step);
   if (steps.length > EDIT_UNDO_MAX) steps.shift();
@@ -2547,7 +2639,8 @@ function headlineStats(build: PobBuild): { label: string; value: string }[] {
 /** "Better than mine": every enabled min raised by `factor`, rounded up. */
 function raiseMins(draft: SearchDraft, factor: number): void {
   const up = (v: number | undefined) => (v === undefined ? v : v > 0 ? Math.ceil(v * factor) : v);
-  for (const s of draft.stats) if (s.enabled && s.min !== undefined) s.min = up(s.min);
+  // A Timeless jewel's number has no better: it stays the number.
+  for (const s of draft.stats) if (s.enabled && s.min !== undefined && !s.seed) s.min = up(s.min);
   for (const p of draft.properties ?? []) if (p.enabled && p.min !== undefined) p.min = up(p.min);
 }
 

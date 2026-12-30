@@ -23,6 +23,8 @@ export interface TempleState {
   medallions: MedallionSpot[];
   /** Squares with something on them that wasn't recognised. */
   unsure: number[];
+  /** Squares the game lights up for the card picked up. */
+  lit: number[];
   hotkey: string;
 }
 

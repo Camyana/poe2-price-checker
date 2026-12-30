@@ -2,7 +2,7 @@ import { test, expect, _electron as electron, type ElectronApplication, type Pag
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BOARD_PNG, built, dealt, HAND_PNG, readPng, writePng } from '../test/temple-shot';
+import { BOARD_PNG, built, covered, dealt, HAND_PNG, MEDALLIONS, readPng, REWARDS_PNG, writePng } from '../test/temple-shot';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
 
 const root = join(__dirname, '..');
@@ -17,7 +17,7 @@ const ART = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="59" heig
 
 type Hooks = {
   templeShot(png: string): Promise<boolean>;
-  templeState(): { board: ({ id: string } | null)[]; hand: { cards: unknown[] }; medallions: unknown[] } | null;
+  templeState(): { board: ({ id: string } | null)[]; hand: { cards: unknown[]; rewards: unknown[] }; medallions: unknown[] } | null;
   templeScreen(png: string): void;
   screenCheck(lines: Record<string, unknown[]>): Promise<string[]>;
 };
@@ -96,9 +96,10 @@ test('follows the player through the hand, the medallions included', async () =>
   const marks = () =>
     page.locator('.square.now').evaluateAll((nodes) => nodes.map((n) => ({ cell: Number((n as SVGElement).dataset.cell), room: (n as SVGElement).dataset.room!, number: n.querySelector('.badge text')!.textContent })));
   const before = await marks();
-  // Two Synthflesh Labs, an Armoury and the Generator medallion have a place; each number is beside its card or medallion too.
+  // Two Synthflesh Labs and an Armoury have a place, and the room medallions keep; each number is beside its card or medallion too.
   expect(before.map((m) => m.number)).toEqual(before.map((_, n) => String(n + 1)));
-  await expect(page.locator('.square.medallion')).toHaveCount(1);
+  await expect(page.locator('.square.medallion')).toHaveCount(0);
+  await expect(page.locator('.keep-note', { hasText: 'keep for later' })).toHaveCount(2);
   await expect(page.locator('#plan > .badge')).toHaveCount(before.length + 2);
   // The two Quipolatl's Medallions, on two rooms.
   await expect(page.locator('.use.tier')).toHaveCount(2);
@@ -121,6 +122,111 @@ test('follows the player through the hand, the medallions included', async () =>
   const { data, width, height } = readPng(HAND_PNG);
   await hook((h, png) => h.templeScreen(png), writePng({ data: new Uint8Array(data.length).fill(90), width, height }).toString('base64'));
   await expect.poll(visible, { timeout: 10_000 }).toBe(false);
+});
+
+test('plans a room medallion like a card when the cards leave it a place', async () => {
+  await hook((h, png) => h.templeShot(png), writePng(dealt(readPng(HAND_PNG), [0])).toString('base64'));
+  const page = await planner();
+  await expect(page.locator('body')).toHaveAttribute('data-ready', 'cards', { timeout: 20_000 });
+  await expect(page.locator('.square.medallion[data-room="armoury"]')).toHaveCount(1);
+  await expect(page.locator('.square.now[data-room="synthflesh"]')).toHaveCount(1);
+  await expect(page.locator('.section .card .number.tool')).toHaveCount(3);
+});
+
+test('places the cards with no medallions on screen, and those dealt after it opened', async () => {
+  const cards = covered(readPng(HAND_PNG), MEDALLIONS);
+  const [with5, none] = [cards, dealt(cards, [])].map((picture) => writePng(picture).toString('base64'));
+  // A screen whose picture can change with nothing clicked.
+  await app.evaluate(({ nativeImage }, png) => {
+    const g = globalThis as unknown as { onScreen: Electron.NativeImage };
+    const real = nativeImage.createFromBuffer.bind(nativeImage);
+    g.onScreen = real(Buffer.from(png, 'base64'));
+    nativeImage.createFromBuffer = () => ({ getSize: () => g.onScreen.getSize(), crop: (r: Electron.Rectangle) => g.onScreen.crop(r) }) as Electron.NativeImage;
+    (globalThis as unknown as { __poe2pc: Hooks }).__poe2pc.templeScreen('');
+    nativeImage.createFromBuffer = real;
+  }, none!);
+  expect(await hook((h, png) => h.templeShot(png), none)).toBe(true);
+  const page = await planner();
+  await expect(page.locator('#content')).toContainText('No room cards on screen', { timeout: 20_000 });
+  // Past the first look.
+  await page.waitForTimeout(1500);
+  await app.evaluate(({ nativeImage }, png) => void ((globalThis as unknown as { onScreen: unknown }).onScreen = nativeImage.createFromBuffer(Buffer.from(png, 'base64'))), with5!);
+  await expect.poll(async () => (await hook((h) => h.templeState()))!.hand.cards.length, { timeout: 10_000 }).toBe(5);
+  expect((await hook((h) => h.templeState()))!.medallions).toEqual([]);
+  await expect(page.locator('body')).toHaveAttribute('data-ready', 'cards', { timeout: 20_000 });
+  await expect(page.locator('.square.now[data-room="synthflesh"]')).toHaveCount(2);
+  await expect(page.locator('.square.now[data-room="armoury"]')).toHaveCount(1);
+  await expect(page.locator('.square.medallion')).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/temple-no-medallions.png' });
+});
+
+test('reads cards that were still being dealt when it opened', async () => {
+  await hook((h, png) => h.templeScreen(png), HAND);
+  // The first look, with nothing clicked, already sees them.
+  await hook((h, png) => h.templeShot(png), writePng(dealt(covered(readPng(HAND_PNG), MEDALLIONS), [])).toString('base64'));
+  await expect.poll(async () => (await hook((h) => h.templeState()))!.hand.cards.length, { timeout: 2_000 }).toBe(5);
+});
+
+test('heads for the Architect or Atziri when asked to', async () => {
+  await hook((h, png) => h.templeShot(png), HAND);
+  const page = await planner();
+  const ready = () => expect(page.locator('body')).toHaveAttribute('data-ready', 'cards', { timeout: 20_000 });
+  await ready();
+  const choice = (name: string) => page.locator('.choices').getByRole('button', { name });
+  await expect(choice('Snake')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.way')).toHaveCount(0);
+  await choice('Architect').click();
+  await expect(choice('Architect')).toHaveAttribute('aria-pressed', 'true');
+  await ready();
+  await expect(page.locator('.way')).toHaveText(/^The Architect: (these cards reach it|\d+ more rooms? after these cards)\.$/);
+  await expect(page.locator('.square.now')).not.toHaveCount(0);
+  await page.screenshot({ path: 'test-results/temple-architect.png' });
+  await choice('Atziri').click();
+  await ready();
+  // The Royal Access Chamber comes from the Architect.
+  await expect(page.locator('.way')).toHaveText([/^Atziri's Chamber: \d+ more rooms? after these cards\.$/, /^Royal Access Chamber: the Architect has it once killed\./]);
+  // Kept for the next temple: one that reaches her door.
+  await hook((h, png) => h.templeShot(png), TEMPLE);
+  await expect(page.locator('.way').first()).toHaveText("Atziri's Chamber: reached.");
+  await expect(choice('Atziri')).toHaveAttribute('aria-pressed', 'true');
+  await page.screenshot({ path: 'test-results/temple-atziri.png' });
+});
+
+test("marks the Restricted Rooms to take at the Architect's console", async () => {
+  const REWARDS = readFileSync(REWARDS_PNG).toString('base64');
+  await hook((h, png) => h.templeScreen(png), REWARDS);
+  await hook((h, png) => h.templeShot(png), REWARDS);
+  const page = await planner();
+  await expect(page.locator('body')).toHaveAttribute('data-ready', 'cards', { timeout: 20_000 });
+  const marks = () => page.locator('.square.now').evaluateAll((nodes) => nodes.map((n) => `${(n as SVGElement).dataset.cell} ${(n as SVGElement).dataset.room}`));
+  const [A3, G4, I4, B5] = [18, 33, 35, 37];
+  const loot = [`${G4} reward-currency`, `${I4} reward-currency`, `${A3} reward-gem`];
+  expect(await marks()).toEqual(loot);
+  await expect(page.locator('.section .card .number')).toHaveText(['1', '2', '3']);
+  await expect(page.locator('#plan > .badge')).toHaveCount(3);
+  await expect(page.locator('.section .card.keep')).toHaveCount(3);
+  await expect(page.locator('.way')).toContainText('chase Atziri to have it placed');
+  await page.screenshot({ path: 'test-results/temple-rewards.png' });
+
+  // The way to Atziri needs the Royal Access Chamber.
+  const choice = (name: string) => page.locator('.choices').getByRole('button', { name });
+  await choice('Atziri').click();
+  expect(await marks()).toEqual([`${G4} access`, `${I4} reward-currency`, `${A3} reward-currency`]);
+  await expect(page.locator('.way')).toContainText('before the Royal Access Chamber');
+  await page.screenshot({ path: 'test-results/temple-rewards-atziri.png' });
+  await choice('Snake').click();
+
+  // One the player doesn't want.
+  await page.getByRole('button', { name: 'Fix cards' }).click();
+  await page.locator('.section .card', { hasText: 'Vault of Reverence' }).getByRole('button').click();
+  expect(await marks()).toEqual([...loot.slice(0, 2), `${A3} reward-unique`]);
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  // The first goes down, and the others close up.
+  const next = writePng(built(dealt(readPng(REWARDS_PNG), [0, 2, 3, 4, 5], 6), G4, B5)).toString('base64');
+  await hook((h, png) => h.templeScreen(png), next);
+  await expect.poll(async () => (await hook((h) => h.templeState()))!.hand.rewards.length, { timeout: 10_000 }).toBe(5);
+  await expect.poll(marks).toEqual(loot.slice(1));
 });
 
 test('shows the snake an emptied board would take', async () => {

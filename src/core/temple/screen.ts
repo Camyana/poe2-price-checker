@@ -15,7 +15,7 @@
 import { CELLS, colOf, ENTRANCE, rowOf, type Tile } from './board';
 import type { MedallionId } from './medallions';
 import icons from './room-icons.json';
-import { isRoom, type RoomId, type TileId } from './rooms';
+import { isRestricted, isRoom, type RestrictedId, type RoomId, type TileId } from './rooms';
 import type { Card } from './snake';
 
 /** Pixels as Electron's nativeImage.toBitmap gives them (blue, green, red, alpha). */
@@ -48,6 +48,8 @@ export interface TempleRead {
   board: (Tile | null)[];
   /** Squares with something on them that no icon matched. */
   unsure: number[];
+  /** Empty squares the game lights up green: where the card picked up can go. */
+  lit: number[];
 }
 
 /** Shares of the display's height. */
@@ -111,7 +113,8 @@ export function readTemple(shot: Bitmap): TempleRead {
   }
   if (found.length >= 3) grid = { ...grid, x: grid.x + median(found.map((f) => f.x)), y: grid.y + median(found.map((f) => f.y)) };
   const cells = Array.from({ length: CELLS }, (_, i) => readCell(shot, grid, i));
-  return { grid, cells, board: cells.map((c) => c.tile), unsure: cells.flatMap((c, i) => (!c.tile && c.match >= UNSURE ? [i] : [])) };
+  const board = cells.map((c) => c.tile);
+  return { grid, cells, board, unsure: cells.flatMap((c, i) => (!c.tile && c.match >= UNSURE ? [i] : [])), lit: litSquares(shot, grid, board) };
 }
 
 /**
@@ -120,7 +123,7 @@ export function readTemple(shot: Bitmap): TempleRead {
  * and tiers. Nothing leaves the board meanwhile, so a square that can't be
  * read any more has the pointer or a tooltip over it, and keeps its room.
  */
-export function rereadBoard(shot: Bitmap, grid: BoardGrid, before: readonly (Tile | null)[]): { board: (Tile | null)[]; unsure: number[] } {
+export function rereadBoard(shot: Bitmap, grid: BoardGrid, before: readonly (Tile | null)[]): { board: (Tile | null)[]; unsure: number[]; lit: number[] } {
   const unsure: number[] = [];
   const board = before.map((was, i) => {
     if (was && !isRoom(was.id)) return was;
@@ -129,8 +132,35 @@ export function rereadBoard(shot: Bitmap, grid: BoardGrid, before: readonly (Til
     if (!was && match >= UNSURE) unsure.push(i);
     return was;
   });
-  return { board, unsure };
+  return { board, unsure, lit: litSquares(shot, grid, board) };
 }
+
+/**
+ * The empty squares that glow green, brightest along their edges. Measured on
+ * two consoles: green is 20 to 70 over blue there, and no more than 1 on any
+ * other empty square.
+ */
+function litSquares(shot: Bitmap, grid: BoardGrid, board: readonly (Tile | null)[]): number[] {
+  return board.flatMap((tile, i) => {
+    if (tile) return [];
+    const [x, y] = cellCentre(grid, i);
+    let [n, overBlue, overRed] = [0, 0, 0];
+    for (const [sx, sy] of SIDE_STEPS) {
+      for (let along = 0.2; along <= 0.81; along += 0.1) {
+        for (const out of [0.75, 0.8, 0.85]) {
+          const [px, py] = [Math.round(x + sx * grid.dx * out * along), Math.round(y + sy * grid.dy * out * (1 - along))];
+          if (px < 0 || py < 0 || px >= shot.width || py >= shot.height) continue;
+          const at = (py * shot.width + px) * 4;
+          overBlue += shot.data[at + 1]! - shot.data[at]!;
+          overRed += shot.data[at + 1]! - shot.data[at + 2]!;
+          n++;
+        }
+      }
+    }
+    return n && overBlue / n > LIT && overRed > 0 ? [i] : [];
+  });
+}
+const LIT = 10;
 
 export function cellCentre(grid: BoardGrid, cell: number): [number, number] {
   const [c, r] = [colOf(cell), rowOf(cell)];
@@ -244,6 +274,8 @@ export interface HandCard {
 export interface HandRead {
   /** Top to bottom. */
   cards: HandCard[];
+  /** The Restricted Rooms on offer at the Architect's console (rewards.ts), top to bottom. */
+  rewards: { id: RestrictedId; x: number; y: number }[];
   /** Cards seen that no icon matched (the red Sacrifice card, or one not known here). */
   unknown: { x: number; y: number }[];
 }
@@ -259,10 +291,15 @@ const HAND = { x: 0.2618, y: 0.4845, gap: 0.1, most: 9, frame: { dx: 0.0528, dy:
 export function readHand(shot: Bitmap, grid: BoardGrid): HandRead {
   const h = shot.height;
   const x = HAND.x * h;
-  const read: HandRead = { cards: [], unknown: [] };
-  for (const y of cardPlaces(shot)) {
+  const read: HandRead = { cards: [], rewards: [], unknown: [] };
+  for (const { y, seen } of cardPlaces(shot)) {
+    if (!seen) {
+      read.unknown.push({ x, y });
+      continue;
+    }
     const icon = findIcon(shot, x, y, ICON * h, 4, roomRefs());
     if (icon && icon.match >= MATCH && isRoom(icon.id)) read.cards.push({ card: { id: icon.id }, x, y });
+    else if (icon && icon.match >= MATCH && isRestricted(icon.id)) read.rewards.push({ id: icon.id, x, y });
     // Bare floor inside the frame is a Path; anything else is a card not known here.
     else if (patch(shot, x, y, 0.0065 * h).spread < 22) read.cards.push({ card: { id: 'path', sides: pathSides(shot, x, y, grid, CARD_EDGE) }, x, y });
     else read.unknown.push({ x, y });
@@ -270,14 +307,21 @@ export function readHand(shot: Bitmap, grid: BoardGrid): HandRead {
   return read;
 }
 
-/** The tallest centred stack with a card's frame at every place. */
-function cardPlaces(shot: Bitmap): number[] {
+/**
+ * The centred stack that takes in the most card frames, and no more places
+ * than it needs. One without a frame (`seen`) is a card under something: the
+ * tooltip of a room the pointer is on covers a few.
+ */
+function cardPlaces(shot: Bitmap): { y: number; seen: boolean }[] {
   const h = shot.height;
-  for (let n = HAND.most; n > 0; n--) {
-    const places = Array.from({ length: n }, (_, i) => (HAND.y + (i - (n - 1) / 2) * HAND.gap) * h);
-    if (places.every((y) => framed(shot, HAND.x * h, y))) return places;
+  let best: { y: number; seen: boolean }[] = [];
+  let most = 0;
+  for (let n = 1; n <= HAND.most; n++) {
+    const places = Array.from({ length: n }, (_, i) => (HAND.y + (i - (n - 1) / 2) * HAND.gap) * h).map((y) => ({ y, seen: framed(shot, HAND.x * h, y) }));
+    const seen = places.filter((p) => p.seen).length;
+    if (seen > most && seen >= n / 2) [best, most] = [places, seen];
   }
-  return [];
+  return best;
 }
 
 /** Whether a card's frame runs round this point: bronze, or glowing gold on the card picked up. */
@@ -301,7 +345,7 @@ function framed(shot: Bitmap, x: number, y: number): boolean {
 function isGold(shot: Bitmap, x: number, y: number): boolean {
   const n = (Math.round(y) * shot.width + Math.round(x)) * 4;
   const [b, g, r] = [shot.data[n] ?? 0, shot.data[n + 1] ?? 0, shot.data[n + 2] ?? 0];
-  return r > 85 && r >= g && r - b > 30 && g > r * 0.65;
+  return r > 70 && r >= g && r - b > 22 && g > r * 0.62;
 }
 
 /** A medallion the player holds, and where the middle of its picture is on the screenshot. */

@@ -2,11 +2,11 @@
  * The rooms of Atziri's Temple and how they join up, as of 1.0.
  *
  * Sources: the rooms, tiers and upgrades are poe2db's room table
- * (https://poe2db.tw/us/Atziris_Temple); which rooms open into each other, and
- * the limits on attaching a second upgrader, are what players have measured,
- * checked against a real temple console (test/temple.test.ts: every doorway
- * and every tier on it comes out as these rules say). Check them again after a
- * patch that touches the temple.
+ * (https://poe2db.tw/us/Atziris_Temple); which rooms open into each other is
+ * what players have measured, checked against a real temple console
+ * (test/temple.test.ts: every doorway and every tier on it comes out as these
+ * rules say). Where a card may be put down is a stricter matter: placing.ts.
+ * Check both again after a patch that touches the temple.
  */
 
 /** Rooms the player is dealt as cards, or gets when two of them meet. */
@@ -49,6 +49,8 @@ export const SPECIAL_IDS = [
   'biome-desert',
 ] as const;
 export type SpecialId = (typeof SPECIAL_IDS)[number];
+/** The Restricted Rooms among them. */
+export type RestrictedId = Exclude<SpecialId, 'architect' | 'atziri'>;
 
 export type TileId = RoomId | SpecialId | 'path';
 
@@ -153,7 +155,7 @@ export function isSpecial(id: TileId): id is SpecialId {
 }
 
 /** A Restricted Room from the Architect's console: it goes once it could be reached. */
-export function isRestricted(id: TileId): boolean {
+export function isRestricted(id: TileId): id is RestrictedId {
   return isSpecial(id) && id !== 'architect' && id !== 'atziri';
 }
 
@@ -203,17 +205,3 @@ export function linked(a: TileId, b: TileId): boolean {
   if (a === 'path' || b === 'path' || isSpecial(a) || isSpecial(b)) return true;
   return LINKS[a]?.has(b) ?? false;
 }
-
-/**
- * How many rooms of one kind a room takes before the game stops lighting up
- * the squares beside it for another: a Smithy with a Golem Works won't take a
- * second one, though one already attached elsewhere may end up beside it.
- */
-export const ATTACH_LIMIT: Partial<Record<RoomId, Partial<Record<RoomId, number>>>> = {
-  smithy: { golem: 1 },
-  corruption: { thaumaturge: 1 },
-  alchemy: { thaumaturge: 2 },
-  garrison: { commander: 1 },
-  legion: { spymaster: 1 },
-  transcendent: { synthflesh: 1 },
-};

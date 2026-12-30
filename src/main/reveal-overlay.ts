@@ -117,7 +117,7 @@ interface CheckRecord {
   /** What was shown: reward prices, Well of Souls badges, Island Rumours, a map's biomes, the temple planner, or a message. */
   shown?: 'rewards' | 'well of souls' | 'rumours' | 'map' | 'temple' | 'message';
   /** The Temple Console: what was read on each square of the board and how well it matched, and the cards. */
-  temple?: { grid: object; squares: Record<string, string>; unsure: string[]; hand: string[]; unknownCards: number; medallions: string[] };
+  temple?: { grid: object; squares: Record<string, string>; unsure: string[]; lit: string[]; hand: string[]; rewards: string[]; unknownCards: number; medallions: string[] };
   /** A map's tooltip on the Atlas: its name, and its biome line as read and as matched. */
   map?: { name: string; biomeText: string; biomes: string[] };
   /** Island Rumours: each row as read, and the rumour it was matched to. */
@@ -880,7 +880,9 @@ function templeRecord({ temple, hand, medallions }: TempleSight): NonNullable<Ch
     grid: temple.grid,
     squares,
     unsure: temple.unsure.map(name),
+    lit: temple.lit.map(name),
     hand: hand.cards.map(({ card, x, y }) => `${card.id}${card.sides ? ` ${card.sides.map(Number).join('')}` : ''} at ${Math.round(x)}, ${Math.round(y)}`),
+    rewards: hand.rewards.map((r) => r.id),
     unknownCards: hand.unknown.length,
     medallions: medallions.map((m) => m.room ?? m.id),
   };

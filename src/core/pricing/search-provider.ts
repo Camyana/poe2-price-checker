@@ -5,7 +5,7 @@ import { summarize } from './summarize';
 import { normalizeListings, summarizeNormalized } from './normalize';
 import { estimateValue } from './estimate';
 import { defaultStatCount } from './stat-count';
-import { statBounds } from './bounds';
+import { filterBounds } from './bounds';
 import { anyElementDamage } from './any-element';
 import type { MarketRates } from './currency-market';
 import { computePseudoTotals } from './pseudo';
@@ -18,6 +18,7 @@ import { isLocalLine } from './local-stats';
 import { affixCounts, MID_SCORE, modValues, type ModValue } from './mod-value';
 import { startingRarity } from './rarity';
 import { isWaystone, modifierCount, WAYSTONE_CATEGORY, WAYSTONE_MOD_WHY, waystoneDrafts, waystoneTier } from './waystone';
+import { isSeedStat, searchSeed } from './timeless';
 import { usefulItemLevel } from './item-level';
 import { isTrialItem, trialAreaLevels } from './trials';
 import { socketFilter } from './sockets';
@@ -335,6 +336,7 @@ export class SearchProvider implements PriceProvider<SearchDraft> {
       tradeUrl: ctx.api.searchPageUrl(draft.league, search.id),
       found: { id: search.id, listings: search.result, fetched: Math.min(count, search.result.length) },
       icon,
+      ...(closest?.floor ? { floor: closest.floor } : {}),
       warnings,
     };
   }
@@ -641,13 +643,16 @@ export function statDrafts(item: ParsedItem, index: StatIndex, options: StatDraf
       draft.enabled = false;
       draft.why = 'What the extra quality gives is already in the mods it raises. Starts off.';
     }
+    // A Timeless jewel's number says which jewel it is: not a roll to judge.
+    const ownName = isSeedStat(draft.id) ? searchSeed(draft, index) : undefined;
     if (heartMod) judgeHeartMod(draft, heartMod, heartPriced);
-    else if (options.uniqueRolls) judgeUniqueRoll(draft, options.uniqueRolls[i], match.value, coveredMods.has(i));
+    else if (options.uniqueRolls && !draft.seed) judgeUniqueRoll(draft, options.uniqueRolls[i], match.value, coveredMods.has(i));
     const affix = options.affixes?.[i] ?? value;
     if (affix?.side) draft.affix = affix.side;
     if (affix?.affix !== undefined) draft.affixGroup = affix.affix;
     if (affix?.affixName) draft.affixName = affix.affixName;
     drafts.push(withBounds(draft, match.value, minPercent));
+    if (ownName) drafts.push(ownName);
   });
   startAffixesTogether(drafts, judgedWhy);
   return drafts;
@@ -900,10 +905,10 @@ function totalWorth(feeding: (ModValue | undefined)[]): { on: boolean; why: stri
   return { on: false, why: 'Only low rolls feed this total. Starts off.' };
 }
 
-/** Sets min (or max, for negative values) to minPercent of the item's value. */
+/** Sets min (or max, for negative values) to minPercent of the item's value; both to a Timeless jewel's number. */
 function withBounds(draft: StatFilterDraft, value: number | undefined, minPercent: number): StatFilterDraft {
   if (value === undefined) return draft;
-  return Object.assign(draft, statBounds(value, minPercent));
+  return Object.assign(draft, filterBounds({ itemValue: value, seed: draft.seed }, minPercent));
 }
 
 /**

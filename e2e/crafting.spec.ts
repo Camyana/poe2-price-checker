@@ -251,6 +251,56 @@ test('sets an item up by hand', async () => {
   await expect(affixes(page)).toHaveCount(3);
 });
 
+test('compares every way to get one modifier', async () => {
+  // A rare bow with one prefix, high enough for the best physical damage.
+  const lines = fixture('rare-bow-desecrated-advanced').replace('Item Level: 80', 'Item Level: 82').split(/\r?\n/);
+  const drop = (from: string, count: number) => lines.splice(lines.findIndex((l) => l.includes(from)), count);
+  drop('"Cruel"', 2);
+  drop('"Conqueror\'s"', 3);
+  drop('"of Amanamu"', 3);
+  const page = await craft(lines.join('\n'));
+  await expect(affixes(page)).toHaveCount(3);
+
+  // A bone shows how often it offers each modifier, its own ones too.
+  await page.locator('.rail-tab', { hasText: 'Abyss' }).click();
+  await orb(page, 'Ancient Jawbone').hover();
+  await expect(page.locator('.roll-for')).toContainText('offered by Ancient Jawbone');
+  await expect(page.locator('.special.tone-desecrated .chance').first()).toHaveText(/%/);
+  await shot(page, 'bone-odds');
+
+  await page.getByRole('button', { name: /^Best odds: \(170-179\)% increased Physical Damage$/ }).first().click();
+  await expect(page.locator('.compare-target')).toContainText('T1');
+  const way = (id: string) => page.locator(`[data-way="${id}"]`);
+  await expect(way('Ancient Jawbone')).toContainText(/–.*%about 1 in \d/);
+  await expect(way('Perfect Exalted Orb')).toContainText(/%1 in \d/);
+  await expect(page.locator('.way').first()).toHaveAttribute('data-way', 'Ancient Jawbone');
+  await expect(page.locator('.answer-best')).toContainText('Best chance: Ancient Jawbone with Omen of Sinistral Necromancy and Omen of Abyssal Echoes');
+  await shot(page, 'compare');
+
+  // Its other ways, without omens at all, and by what a hit costs.
+  await way('Ancient Jawbone').click();
+  await expect(page.locator('.way-other')).toHaveCount(3);
+  await shot(page, 'compare-open');
+  await page.getByRole('button', { name: 'With omens' }).click();
+  await expect(page.locator('.way-omen')).toHaveCount(0);
+  await expect(page.locator('.answer-best')).toContainText('Best chance: Ancient Jawbone,');
+  await page.getByRole('button', { name: 'Cost' }).click();
+  await expect(page.locator('.answer-best')).toContainText('Cheapest:');
+  await shot(page, 'compare-cost');
+  await page.getByRole('button', { name: 'Chance', exact: true }).click();
+  await page.getByRole('button', { name: 'With omens' }).click();
+
+  // A tier worse will do; then the item changes, and the odds with it.
+  await page.getByRole('button', { name: 'One tier worse will do' }).click();
+  await expect(page.locator('.compare-target')).toContainText('T2');
+  await expect(page.locator('.compare-target')).toContainText('or better');
+  await orb(page, 'Ancient Jawbone').click();
+  await expect(way('Well of Souls')).toBeVisible();
+  await expect(way('Ancient Jawbone')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.locator('.family-row').first()).toBeVisible();
+});
+
 /** The two screens, by the switch at the top. */
 const screen = (page: Page, name: 'Craft' | 'Find a path') => page.locator('.mode', { hasText: name }).click();
 const pathTab = (page: Page, name: 'Stats' | 'Path' | 'Follow') => page.locator('.path-tab', { hasText: name });

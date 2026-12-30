@@ -82,7 +82,7 @@ function scrollers(el: Element): HTMLElement[] {
  * bases keeps its own scroll, and nothing jumps to the top.
  */
 export function keepPlace(from: Element | null, run: () => void): void {
-  const card = from?.closest<HTMLElement>('.ch, .gt');
+  const card = from?.closest<HTMLElement>('.ch, .gt, .gm');
   if (!from || !card) {
     run();
     return;
@@ -95,7 +95,7 @@ export function keepPlace(from: Element | null, run: () => void): void {
   const outer = scrollers(card).map((el) => [el, el.scrollTop] as const);
   run();
   const restore = () => {
-    const next = [...document.querySelectorAll<HTMLElement>('.ch, .gt')].find((c) => !!c.closest('.s-wizard') === inWizard && c.id === card.id);
+    const next = [...document.querySelectorAll<HTMLElement>('.ch, .gt, .gm')].find((c) => !!c.closest('.s-wizard') === inWizard && c.id === card.id);
     if (!next) return;
     const results = next.querySelector<HTMLElement>('.ch-results');
     if (results) results.scrollTop = resultsTop;

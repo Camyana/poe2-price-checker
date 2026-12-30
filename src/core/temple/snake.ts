@@ -16,20 +16,25 @@
  *  - has no doorway into any other room it runs past,
  *  - and ends at the Architect or Atziri when it can get there,
  * with spare rooms on the leftover squares for the closing temple to take.
+ * The player can have it head for the Architect or Atziri first (chase.ts):
+ * the cards then go down along the shortest way there.
  *
  * It is a beam search: chains grow one room at a time, and at each length the
  * most promising few thousand are kept, judged by the rooms they have and by
  * how much open board they can still reach. The cards in the player's hand go
- * first; the rest of the chain shows what to keep an eye out for.
+ * first; the rest of the chain shows what to keep an eye out for. A dealt room
+ * that fits none of it goes where it does the least harm, as unused it's gone.
  */
 import { ATZIRI_DOOR, builtRooms, CELLS, ENTRANCE, expectedLosses, NEIGHBOURS, SIDES, viewBoard, type Board, type BoardView, type Tile, type TierCap } from './board';
-import { ATTACH_LIMIT, isRestricted, isRoom, isSpecial, linked, ROOM_IDS, ROOMS, type RoomId, type TileId } from './rooms';
+import { goalsOf, keptClear, roomsTo, stepsTo, type Chase } from './chase';
+import { becomes, BOSS, CLOSED, codeOf, encode, faces, hangsOn, idOf, LINK, near, openSquares, PATH, refused, RESTRICTED, type Codes } from './placing';
+import { isRestricted, isRoom, isSpecial, ROOM_IDS, ROOMS, type RoomId, type TileId } from './rooms';
 
 /** A card in the player's hand: a room, or a Path with the sides it opens on (SIDES order). */
 export interface Card {
   id: RoomId | 'path';
   sides?: readonly [boolean, boolean, boolean, boolean];
-  /** A Uromoti's Medallion: it keeps for another temple, so it only goes where it makes the snake longer. */
+  /** A Uromoti's Medallion: it keeps for another temple, so it only goes where it makes the snake longer, or the way to what is chased shorter. */
   medallion?: boolean;
 }
 
@@ -67,6 +72,8 @@ export interface SnakeOptions {
   width?: number;
   /** Cells the player has said the game won't take. */
   blocked?: readonly number[];
+  /** Head for the Architect or Atziri before anything else. */
+  chase?: Chase;
 }
 
 /** What a room adds to a chain besides its length, and how much each tier adds: loot rooms over support. */
@@ -95,35 +102,26 @@ const VARIETY = 0.4;
 const LOOSE_SHARE = 0.45;
 /** Opening a stored Restricted Room: it is gone after the next close, so only when it helps the chain. */
 const RESTRICTED_COST = 6;
-/** Placing a card in hand rather than leaving it. */
+/** Placing a card in hand rather than leaving it. A dealt room is gone if it isn't used: having it, even as a spare, beats a longer snake of rooms that may never be dealt. */
 const HAND_POINTS = 8;
+const ROOM_CARD_POINTS = 40;
 /** Each room a close takes that there is no spare for: it comes out of the chain, and leaves a Path open to everything beside it. */
 const SHORT_COST = 20;
 const ANCHOR_POINTS = 45;
+/**
+ * Each room still missing on the way to what is chased, with only the hand's
+ * cards down and in the finished plan. The player asked to get there first, so
+ * a step nearer with these cards is worth more than any long way round.
+ */
+const CHASE_NOW = 300;
+const CHASE_LATER = 40;
 
-// Rooms as small numbers, for speed: 0 empty, 1 to 16 rooms, 17 Path, 18 boss rooms, 19 Restricted Rooms, 20 closed.
-const PATH = 17;
-const BOSS = 18;
-const RESTRICTED = 19;
-const CLOSED = 20;
-const codeOf = Object.fromEntries(ROOM_IDS.map((id, n) => [id, n + 1])) as Record<RoomId, number>;
-const idOf = (code: number) => ROOM_IDS[code - 1]!;
-const { garrison: GARRISON, legion: LEGION, transcendent: TRANSCENDENT, spymaster: SPYMASTER, synthflesh: SYNTHFLESH, sacrificial: SACRIFICIAL, vault: VAULT } = codeOf;
+const { garrison: GARRISON, legion: LEGION, transcendent: TRANSCENDENT, spymaster: SPYMASTER, synthflesh: SYNTHFLESH, sacrificial: SACRIFICIAL, vault: VAULT, generator: GENERATOR } = codeOf;
 
-/** LINK[a] has bit b set when a opens into b. */
-const LINK = new Int32Array(CLOSED + 1);
-for (const a of ROOM_IDS) {
-  for (const b of ROOM_IDS) if (linked(a, b)) LINK[codeOf[a]]! |= 1 << codeOf[b];
-  LINK[codeOf[a]]! |= (1 << PATH) | (1 << BOSS) | (1 << RESTRICTED);
-}
-for (const c of [PATH, BOSS, RESTRICTED]) for (let b = 1; b <= RESTRICTED; b++) LINK[c]! |= 1 << b;
-
-/** GIVES[a * 32 + b]: how many a's raise b. LIMIT: how many a's b takes before no more can be attached to it. */
+/** GIVES[a * 32 + b]: how many a's raise b. */
 const GIVES = new Uint8Array(32 * 32);
-const LIMIT = new Uint8Array(32 * 32).fill(9);
 for (const b of ROOM_IDS) {
   for (const [a, n] of Object.entries(ROOMS[b].upgradedBy) as [RoomId, number][]) GIVES[codeOf[a] * 32 + codeOf[b]] = n;
-  for (const [a, n] of Object.entries(ATTACH_LIMIT[b] ?? {}) as [RoomId, number][]) LIMIT[codeOf[a] * 32 + codeOf[b]] = n;
 }
 const POINTS = new Float64Array(CLOSED + 1);
 for (const id of ROOM_IDS) POINTS[codeOf[id]] = ROOM_POINTS + WORTH[id];
@@ -139,26 +137,6 @@ interface Link {
   open: number;
   before: Link | null;
 }
-
-/** The sides of the encoded board's Paths, where they are known: a room only goes on an open one. */
-let pathSides: (readonly boolean[] | undefined)[] = [];
-
-function encode(board: Board, view: BoardView, blocked: readonly number[]): Uint8Array {
-  pathSides = board.map((t) => (t?.id === 'path' ? t.sides : undefined));
-  const at = new Uint8Array(CELLS);
-  for (let i = 0; i < CELLS; i++) {
-    const id = view.ids[i];
-    if (id) at[i] = id === 'path' ? PATH : isRoom(id) ? codeOf[id] : isRestricted(id) ? RESTRICTED : BOSS;
-    else if (blocked.includes(i)) at[i] = CLOSED;
-  }
-  return at;
-}
-
-const near = (at: Uint8Array, cell: number, code: number) => {
-  let n = 0;
-  for (const j of NEIGHBOURS[cell]!) if (at[j] === code) n++;
-  return n;
-};
 
 /** Points a new room's upgrades bring, both ways: only the first few of a kind count. */
 function upgradePoints(at: Uint8Array, cell: number, code: number): number {
@@ -224,6 +202,8 @@ interface Child {
   anchors: number;
   rank: number;
   geometry: number;
+  missing: readonly number[];
+  missingNow: readonly number[];
 }
 interface State {
   at: Uint8Array;
@@ -246,6 +226,9 @@ interface State {
   start: number;
   /** Rooms of each kind in the temple. */
   kinds: Uint8Array;
+  /** Rooms missing on the way to each part of what is chased, and with the hand's cards alone. */
+  missing: readonly number[];
+  missingNow: readonly number[];
 }
 
 /** A number for a set of cells that is all but certain to be its own. */
@@ -258,58 +241,46 @@ const CELL_HASH = Float64Array.from({ length: CELLS * 2 }, (_, i) => {
 });
 
 /**
- * Whether `card` can go on `cell`, reached only through the doorway from
- * `from`. Fills `fit` and returns true when it can.
+ * Whether `card` can go on `cell` and open into nothing but `from`, or into
+ * more with `loops`. Fills `fit` and returns true when it can.
  */
 const fit = { code: 0, changes: -1, changesTo: 0, touches: 0 };
-function fits(at: Uint8Array, cell: number, card: number, from: number, groups: Groups, touched: number): boolean {
-  let code = card;
-  if (card === GARRISON) {
-    if (near(at, cell, SYNTHFLESH)) code = TRANSCENDENT;
-    else if (near(at, cell, SPYMASTER)) code = LEGION;
-  }
-  const other = at[from]!;
-  // A room the game won't attach another of these to.
-  if (other <= 16 && near(at, from, card) >= LIMIT[card * 32 + other]!) return false;
-  if (other === PATH && !opensOn(from, cell)) return false;
+function fits(codes: Codes, cell: number, card: number, from: number, groups: Groups, touched: number, loops: boolean): boolean {
+  if (!hangsOn(codes, from, cell, card) || refused(codes, cell, card)) return false;
+  const { at } = codes;
+  const code = becomes(at, cell, card);
   fit.changes = -1;
   fit.touches = 0;
-  let link = LINK[code]!;
+  const link = LINK[code]!;
   for (const j of NEIGHBOURS[cell]!) {
     let there = at[j]!;
     if (!there || there === CLOSED) continue;
     if ((there === GARRISON && (card === SPYMASTER || card === SYNTHFLESH)) || (there === LEGION && card === SYNTHFLESH)) {
       // The neighbour becomes another room: its other doorways must stay as they are.
       if (fit.changes >= 0) return false;
-      const becomes = card === SPYMASTER ? LEGION : TRANSCENDENT;
-      if (card === SPYMASTER && near(at, j, codeOf.commander)) return false;
+      const other = card === SPYMASTER ? LEGION : TRANSCENDENT;
       for (const k of NEIGHBOURS[j]!) {
         const beyond = at[k]!;
         if (k === cell || !beyond || beyond === CLOSED) continue;
-        if (((LINK[there]! >> beyond) & 1) !== ((LINK[becomes]! >> beyond) & 1)) return false;
+        if (((LINK[there]! >> beyond) & 1) !== ((LINK[other]! >> beyond) & 1)) return false;
       }
       fit.changes = j;
-      fit.changesTo = becomes;
-      there = becomes;
+      fit.changesTo = other;
+      there = other;
     }
-    const opens = (link >> there) & 1;
+    const opens = (link >> there) & 1 && (card !== GENERATOR || there !== PATH || faces(codes, j, cell));
     if (j === from) {
       if (!opens) return false;
     } else if (there === BOSS || there === RESTRICTED) {
       const bit = groups.bit[j]!;
-      if ((touched | fit.touches) & bit) return false;
+      if ((touched | fit.touches) & bit && !loops) return false;
       fit.touches |= bit;
-    } else if (opens) {
+    } else if (opens && !loops) {
       return false;
     }
   }
   fit.code = code;
   return true;
-}
-
-/** Whether a Path on the board opens on the side a cell is on. */
-function opensOn(path: number, cell: number): boolean {
-  return pathSides[path]?.[SIDES[path]!.indexOf(cell)] !== false;
 }
 
 /** A Path's open sides as bits, SIDES order. */
@@ -363,13 +334,46 @@ function look(at: Uint8Array, cell: number, groups: Groups, touched: number, atz
   room.usable = Math.max(0, most - 0.8 * Math.max(0, dead - 1));
 }
 
-function grade(s: { points: number; held: number; anchors: number }): number {
-  return s.held + LOOSE_SHARE * (s.points - s.held) + ANCHOR_POINTS * s.anchors;
+function grade(s: State): number {
+  return s.held + LOOSE_SHARE * (s.points - s.held) + ANCHOR_POINTS * s.anchors - chaseCost(s.missing, s.missingNow);
+}
+
+const chaseCost = (missing: readonly number[], now: readonly number[]) => CHASE_LATER * total(missing) + CHASE_NOW * total(now);
+const total = (list: readonly number[]) => list.reduce((a, b) => a + b, 0);
+
+interface SearchOptions {
+  /** Chains kept at each length, and answers wanted. */
+  width: number;
+  keep: number;
+  hand: Uint8Array | null;
+  /** How many of the hand's cards the chain may have, and whether it may have nothing else. */
+  mostFromHand: number;
+  onlyHand?: boolean;
+  blocked: readonly number[];
+  chase?: Chase;
+  /** The temple with the cards that have a place so far, without the rooms still to come: what the rest of the hand is put down on. */
+  now: Board;
+}
+
+/** What is chased on one board: the squares to get to, the steps there from every other, and how many rooms are missing. */
+function chaseOn(view: BoardView, chase: Chase | undefined, blocked: readonly number[]) {
+  const goals = chase ? goalsOf(view, chase) : [];
+  const clear = new Set(keptClear(view));
+  // The Royal Access Chamber's own squares come after the door.
+  const ways = goals.map((goal) => stepsTo((cell) => !view.ids[cell] && !blocked.includes(cell) && (goal.includes(cell) || !clear.has(cell)), goal));
+  return { goals, clear, ways, missing: goals.map((goal) => roomsTo(view, goal, blocked)) };
 }
 
 /** The best chain a beam search of `width` finds; the first few answers, best first. */
-function search(board: Board, view: BoardView, at: Uint8Array, groups: Groups, hand: Uint8Array | null, width: number, keep: number, mostFromHand = 99): State[] {
+function search(board: Board, cap: TierCap, options: SearchOptions): State[] {
+  const { width, keep, hand, mostFromHand, onlyHand, blocked, chase } = options;
   let beam: State[] = [];
+  const view = viewBoard(board, cap);
+  const codes = encode(board, view, blocked);
+  const { at } = codes;
+  const groups = groupsOf(at, view);
+  const later = chaseOn(view, chase, blocked);
+  const sooner = options.now === board ? later : chaseOn(viewBoard(options.now, cap), chase, blocked);
   const handSize = hand ? hand.subarray(0, SHAPES).reduce((a, b) => a + b, 0) : 0;
   const holds = heldThrough(view);
   const kinds = new Uint8Array(CLOSED + 1);
@@ -387,12 +391,15 @@ function search(board: Board, view: BoardView, at: Uint8Array, groups: Groups, h
       heldAt: 0,
       anchors: 0,
       touched: groups.reached,
-      hand: handSize && mostFromHand > 0 ? hand : null,
+      // Cards go down before the rooms still to come, so not on one of those.
+      hand: handSize && mostFromHand > 0 && options.now[i] ? hand : null,
       fromHand: 0,
       sacrificial: at.includes(SACRIFICIAL),
       geometry: CELL_HASH[CELLS + i]!,
       start: i,
       kinds,
+      missing: later.missing,
+      missingNow: sooner.missing,
     });
   }
   const best: State[] = [];
@@ -414,8 +421,14 @@ function search(board: Board, view: BoardView, at: Uint8Array, groups: Groups, h
   while (beam.length) {
     const children: Child[] = [];
     for (const s of beam) {
+      const here: Codes = { ...codes, at: s.at };
       for (const cell of NEIGHBOURS[s.tip]!) {
-        if (s.at[cell] !== 0 || !opensAt(s.open, s.tip, cell)) continue;
+        if (s.at[cell] !== 0 || (later.clear.has(cell) && !s.at[ATZIRI_DOOR])) continue;
+        // For a card the door has to be there by then: on the board, or put there by this chain's cards.
+        const tooSoon = sooner.clear.has(cell) && !(s.at[ATZIRI_DOOR] && !at[ATZIRI_DOOR]);
+        // The last room of the way to what is chased may open into others too.
+        const loops = later.goals.some((goal) => goal.includes(cell)) || sooner.goals.some((goal) => goal.includes(cell));
+        const facing = opensAt(s.open, s.tip, cell);
         const door = cell === ATZIRI_DOOR && !groups.atziriReached;
         // What's left to grow into doesn't depend on which room goes here.
         s.at[cell] = CLOSED;
@@ -424,9 +437,13 @@ function search(board: Board, view: BoardView, at: Uint8Array, groups: Groups, h
         const usable = room.usable;
         const anchorAhead = room.anchor;
         const geometry = s.geometry - CELL_HASH[CELLS + s.tip]! + CELL_HASH[CELLS + cell]! + CELL_HASH[cell]! * 4096;
+        const ahead = usable * (ROOM_POINTS + 2.5);
+        const nearer = (missing: readonly number[], ways: readonly Uint8Array[]) => missing.map((rooms, n) => Math.min(rooms, ways[n]![cell]!));
+        const missing = nearer(s.missing, later.ways);
+        const withCard = nearer(s.missingNow, sooner.ways);
         const tryCard = (card: number, fromHand: boolean, open = ANY_SIDE) => {
-          if (card === SACRIFICIAL && s.sacrificial) return;
-          if (!fits(s.at, cell, card, s.tip, groups, s.touched)) return;
+          if ((card === SACRIFICIAL && s.sacrificial) || (!facing && (card === PATH || card === GENERATOR))) return;
+          if (!fits(here, cell, card, s.tip, groups, s.touched, loops)) return;
           const { code, changes, changesTo, touches } = fit;
           const restricted = touches & ~groups.bosses;
           let points = s.points;
@@ -436,17 +453,18 @@ function search(board: Board, view: BoardView, at: Uint8Array, groups: Groups, h
           const boss = (touches & groups.bosses ? 1 : 0) + (door ? 1 : 0);
           const held = boss ? points : s.held;
           const anchors = s.anchors + boss;
-          const ahead = usable * (ROOM_POINTS + 2.5);
+          const missingNow = fromHand ? withCard : s.missingNow;
           // Rooms with no boss room ahead of them count for less, now and later.
-          const rank = held + (points - held) * (anchorAhead ? 1 : LOOSE_SHARE) + ahead * (anchorAhead ? 1 : LOOSE_SHARE) + anchors * ANCHOR_POINTS + (s.fromHand + (fromHand ? 1 : 0)) * HAND_POINTS;
-          children.push({ parent: s, cell, card, code, fromHand, open, changes, changesTo, touches, points, held, anchors, rank, geometry });
+          const rank = held + (points - held) * (anchorAhead ? 1 : LOOSE_SHARE) + ahead * (anchorAhead ? 1 : LOOSE_SHARE) + anchors * ANCHOR_POINTS + (s.fromHand + (fromHand ? 1 : 0)) * HAND_POINTS - chaseCost(missing, missingNow);
+          children.push({ parent: s, cell, card, code, fromHand, open, changes, changesTo, touches, points, held, anchors, rank, geometry, missing, missingNow });
         };
-        if (s.hand) {
+        if (s.hand && !tooSoon) {
           for (let card = 1; card < PATH; card++) if (s.hand[card]) tryCard(card, true);
           if (s.hand[PATH] && s.at[s.tip] === PATH) {
             for (let open = 1; open <= ANY_SIDE; open++) if (s.hand[SHAPES + open] && opensAt(open, cell, s.tip)) tryCard(PATH, true, open);
           }
         }
+        if (onlyHand) continue;
         for (const card of DEALT) if (!(s.hand && s.hand[card])) tryCard(card, false);
         if (s.at[s.tip] === PATH && !(s.hand && s.hand[PATH])) tryCard(PATH, false);
       }
@@ -456,10 +474,11 @@ function search(board: Board, view: BoardView, at: Uint8Array, groups: Groups, h
     const perShape = new Map<number, number>();
     for (const c of children) {
       if (next.length >= width) break;
-      // A few ways to fill the same squares, so one shape can't crowd out the rest.
-      const shape = perShape.get(c.geometry) ?? 0;
+      // A few ways to fill the same squares, so one shape can't crowd out the rest. A Path at the tip is the only one more Paths can follow.
+      const key = c.geometry * 2 + (c.card === PATH ? 1 : 0);
+      const shape = perShape.get(key) ?? 0;
       if (shape >= 4) continue;
-      perShape.set(c.geometry, shape + 1);
+      perShape.set(key, shape + 1);
       const s = c.parent;
       const grown = s.at.slice();
       grown[c.cell] = c.code;
@@ -494,6 +513,8 @@ function search(board: Board, view: BoardView, at: Uint8Array, groups: Groups, h
         geometry: c.geometry,
         start: s.start,
         kinds,
+        missing: c.missing,
+        missingNow: c.missingNow,
       };
       note(state);
       next.push(state);
@@ -543,41 +564,97 @@ function reachWithout(view: BoardView, gone: number): boolean[] {
  * fresh board, so call it away from the main process.
  */
 export function planSnake(board: Board, options: SnakeOptions = {}): SnakePlan {
-  const { hand = [], cap = 3, width = 1200, blocked = [] } = options;
-  const view = viewBoard(board, cap);
-  const at = encode(board, view, blocked);
+  const { hand = [], cap = 3, width = 1200, blocked = [], chase } = options;
+  const start: Draft = { board: board.map((t) => t ?? null), steps: [], hand: hand.map((_, n) => n), cards: hand, blocked, main: undefined };
   let best: { draft: Draft; score: number } | undefined;
   const consider = (draft: Draft) => {
     const filled = addSpares(draft, cap);
-    const score = templeWorth(filled.board, cap) + handWorth(board, filled, cap);
+    const score = templeWorth(filled.board, cap) + handWorth(board, filled, cap) - (chase ? wayThere(board, filled, chase) : 0);
     if (!best || score > best.score) best = { draft: filled, score };
   };
-  const start: Draft = { board: board.map((t) => t ?? null), steps: [], hand: hand.map((_, n) => n), cards: hand, blocked, main: undefined };
-  consider(start);
-  const groups = groupsOf(at, view);
-  // Some of the hand may have to go beside the chain, for the next close to take instead of its end.
-  for (let keepBack = 0; keepBack <= Math.min(3, hand.length); keepBack++) {
-    const found = search(board, view, at, groups, countCards(hand), Math.ceil(width / (keepBack ? 2 : 1)), keepBack ? 4 : 10, hand.length - keepBack || (hand.length ? 0 : 99));
-    for (const [n, state] of found.entries()) {
-      const whole = addChain(start, state);
-      consider(whole);
-      // Without the last few rooms past the boss room, whose squares may do more as spares.
-      for (let cut = 2; cut <= state.length - state.heldAt && cut <= 12; cut += 2) consider(addChain(start, state, cut));
-      if (n >= 3) continue;
-      // Room left for more chains, off the first one or the rooms already there.
-      let draft = whole;
-      for (let more = 0; more < 3; more++) {
-        const v = viewBoard(draft.board, cap);
-        const codes = encode(draft.board, v, blocked);
-        const next = search(draft.board, v, codes, groupsOf(codes, v), countCards(draft.hand.map((c) => hand[c]!).filter((c) => !c.medallion)), Math.ceil(width / 6), 1, hand.length ? hand.length - keepBack - (hand.length - draft.hand.length) : 99)[0];
-        if (!next || next.length < 3) break;
-        for (let cut = 2; cut <= next.length - next.heldAt - 3 && cut <= 12; cut += 3) consider(addChain(draft, next, cut));
-        draft = addChain(draft, next);
-        consider(draft);
-      }
+  /** Room left for more chains, off the first one or the rooms already there. `cards`: how many of the hand may go in the chains. */
+  const goOn = (draft: Draft, cards: number) => {
+    for (let more = 0; more < 3; more++) {
+      const next = search(draft.board, cap, {
+        width: Math.ceil(width / 6),
+        keep: 1,
+        hand: countCards(draft.hand.map((c) => hand[c]!).filter((c) => !c.medallion)),
+        mostFromHand: cards - (hand.length - draft.hand.length),
+        blocked,
+        chase,
+        now: handDown(board, draft),
+      })[0];
+      if (!next || next.length < 3) break;
+      for (let cut = 2; cut <= next.length - next.heldAt - 3 && cut <= 12; cut += 3) consider(addChain(draft, next, cut));
+      draft = addChain(draft, next);
+      consider(draft);
     }
+  };
+  /** Every way on from some of the cards already down (or none), as thorough as `width`. */
+  const goFrom = (from: Draft, width: number) => {
+    consider(from);
+    const down = hand.length - from.hand.length;
+    const left = from.hand.map((c) => hand[c]!);
+    const dealt = left.filter((c) => !c.medallion);
+    const first = { blocked, chase, now: from.board };
+    const tryHand = (cards: readonly Card[]) => {
+      // Some of the hand may have to go beside the chain, for the next close to take instead of its end.
+      for (let keepBack = 0; keepBack <= Math.min(3, cards.length); keepBack++) {
+        const most = cards.length - keepBack;
+        const found = search(from.board, cap, { ...first, hand: countCards(cards), width: Math.ceil(width / (keepBack ? 2 : 1)), keep: keepBack ? 4 : 10, mostFromHand: most });
+        for (const [n, state] of found.entries()) {
+          const whole = addChain(from, state);
+          consider(whole);
+          // Without the last few rooms past the boss room, whose squares may do more as spares.
+          for (let cut = 2; cut <= state.length - state.heldAt && cut <= 12; cut += 2) consider(addChain(from, state, cut));
+          if (n < 3) goOn(whole, down + most);
+        }
+      }
+    };
+    tryHand(dealt);
+    // Medallions keep, so they are a second try: they must not push a dealt card out.
+    if (dealt.length < left.length) tryHand(left);
+    if (!dealt.length) return;
+    // As far as the hand gets by itself, whatever has to come after.
+    for (const state of search(from.board, cap, { ...first, hand: countCards(dealt), width: Math.ceil(width / 2), keep: 4, mostFromHand: dealt.length, onlyHand: true })) {
+      const whole = addChain(from, state);
+      consider(whole);
+      goOn(whole, down + dealt.length);
+    }
+  };
+  goFrom(start, width);
+  // Dealt rooms without a place that leaves the snake as it should be: any the game takes, if that beats losing the card.
+  for (let was = -Infinity; best!.score > was; ) {
+    was = best!.score;
+    for (const from of anyPlace(board, best!.draft, cap)) goFrom(from, Math.ceil(width / 8));
   }
   return { ...finish(best!.draft, cap), score: best!.score };
+}
+
+/** The hand's cards as they are down in this draft, with one more dealt room on each of the least bad squares the game takes it on. */
+function anyPlace(board: Board, draft: Draft, cap: TierCap): Draft[] {
+  const now = handDown(board, draft);
+  const view = viewBoard(now, cap);
+  const shut = new Set([...draft.blocked, ...keptClear(view)]);
+  const opened = (on: BoardView) => on.ids.filter((id, i) => id && isRestricted(id) && on.reached[i]).length;
+  const found: Draft[] = [];
+  const tried = new Set<string>();
+  for (const card of draft.hand) {
+    const { id, medallion } = draft.cards[card]!;
+    if (medallion || id === 'path' || tried.has(id)) continue;
+    tried.add(id);
+    const places = openSquares(now, { id })
+      .filter((cell) => !shut.has(cell))
+      .map((cell) => {
+        const next = now.map((t, i) => (i === cell ? { id } : t));
+        return { cell, next, worth: templeWorth(next, cap) - RESTRICTED_COST * opened(viewBoard(next, cap)) };
+      })
+      .sort((a, b) => b.worth - a.worth);
+    for (const { cell, next } of places.slice(0, 3)) {
+      found.push({ ...draft, board: next, steps: [...draft.steps.filter((s) => s.card !== undefined), { cell, id, role: 'spare', card }], hand: draft.hand.filter((c) => c !== card), main: undefined });
+    }
+  }
+  return found;
 }
 
 /**
@@ -671,8 +748,25 @@ function addChain(draft: Draft, state: State, cut = 0): Draft {
   return next;
 }
 
+/** What it costs that the way to what is chased isn't open yet: once the hand's cards are down, and in the finished plan. */
+function wayThere(board: Board, draft: Draft, chase: Chase): number {
+  const missing = (on: Board) => {
+    const view = viewBoard(on);
+    return goalsOf(view, chase).map((goal) => roomsTo(view, goal, draft.blocked));
+  };
+  return chaseCost(missing(draft.board), missing(handDown(board, draft)));
+}
+
+/** The temple with only the hand's cards put down. */
+function handDown(board: Board, draft: Draft): (Tile | null)[] {
+  const now = board.map((t) => t ?? null);
+  for (const s of draft.steps) if (s.card !== undefined) now[s.cell] = draft.board[s.cell]!;
+  return now;
+}
+
 /** Where a spare `id` can hang off one room and touch nothing else: the room it hangs off, or -1. */
-function spareSpot(at: Uint8Array, view: BoardView, cell: number, card: number): number {
+function spareSpot(codes: Codes, view: BoardView, cell: number, card: number): number {
+  const { at } = codes;
   if (at[cell] !== 0) return -1;
   let from = -1;
   for (const j of NEIGHBOURS[cell]!) {
@@ -682,16 +776,11 @@ function spareSpot(at: Uint8Array, view: BoardView, cell: number, card: number):
     if (there === BOSS || there === RESTRICTED) return -1;
     if (card === GARRISON && (there === SPYMASTER || there === SYNTHFLESH)) return -1;
     if ((there === GARRISON || there === LEGION) && (card === SPYMASTER || card === SYNTHFLESH)) return -1;
-    if (!((LINK[card]! >> there) & 1)) continue;
+    if (!((LINK[card]! >> there) & 1) || (card === GENERATOR && there === PATH && !faces(codes, j, cell))) continue;
     if (from >= 0) return -1;
     from = j;
   }
-  if (from < 0 || !view.reached[from]) return -1;
-  const other = at[from]!;
-  if (card === PATH) return other === PATH ? from : -1;
-  if (other <= 16 && near(at, from, card) >= LIMIT[card * 32 + other]!) return -1;
-  if (other === PATH && !opensOn(from, cell)) return -1;
-  return from;
+  return from >= 0 && view.reached[from] && hangsOn(codes, from, cell, card) && !refused(codes, cell, card) ? from : -1;
 }
 
 /** Hangs spare rooms on the squares the chains left: the hand's cards that weren't needed, then enough for the next closes. */
@@ -730,14 +819,14 @@ const opensTo = (card: Card, cell: number, from: number) => card.id !== 'path' |
 function bestSpare(draft: Draft, cap: TierCap, cards: readonly number[], hangsOn: (cell: number) => boolean): { cell: number; card: number; from: number } | undefined {
   if (!cards.length) return undefined;
   const view = viewBoard(draft.board, cap);
-  const at = encode(draft.board, view, draft.blocked);
+  const codes = encode(draft.board, view, draft.blocked);
+  const { at } = codes;
   const kinds = new Uint8Array(CLOSED + 1);
   for (const code of at) kinds[code]!++;
   let best: { cell: number; card: number; from: number; score: number } | undefined;
   for (const card of new Set(cards)) {
-    if (card === SACRIFICIAL && kinds[SACRIFICIAL]) continue;
     for (let cell = 0; cell < CELLS; cell++) {
-      const from = spareSpot(at, view, cell, card);
+      const from = spareSpot(codes, view, cell, card);
       if (from < 0 || !hangsOn(from) || draft.cards.some((c) => c.id === 'path' && codeOfCard(c) === card && !opensTo(c, cell, from))) continue;
       // Off a room that is already loose it adds nothing to lose: that one is held by it instead.
       const covers = view.loose.includes(from) && from !== draft.main ? 6 : 0;
@@ -790,15 +879,9 @@ export function templeWorth(board: Board, cap: TierCap): number {
 /** What the temple is worth with only the hand's cards down: every card placed, and enough spares for the close that comes next. */
 function handWorth(board: Board, draft: Draft, cap: TierCap): number {
   if (!draft.cards.length) return 0;
-  const now = board.map((t) => t ?? null);
-  let placed = 0;
-  for (const s of draft.steps) {
-    if (s.card === undefined) continue;
-    now[s.cell] = draft.board[s.cell]!;
-    placed++;
-  }
-  const view = viewBoard(now, cap);
-  return HAND_POINTS * placed - SHORT_COST * Math.max(0, expectedLosses(builtRooms(view)) - view.loose.length);
+  const placed = draft.steps.flatMap((s) => (s.card === undefined ? [] : [draft.cards[s.card]!]));
+  const view = viewBoard(handDown(board, draft), cap);
+  return total(placed.map((c) => (c.medallion || c.id === 'path' ? HAND_POINTS : ROOM_CARD_POINTS))) - SHORT_COST * Math.max(0, expectedLosses(builtRooms(view)) - view.loose.length);
 }
 
 function finish(draft: Draft, cap: TierCap): Omit<SnakePlan, 'score'> {

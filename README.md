@@ -133,6 +133,14 @@ leave that slot empty or pick another key.
   range it rolled. A copy with mods still unrevealed is compared with copies
   with as many unrevealed (**Unrevealed Modifiers**), since buyers pay for
   the gamble.
+- **Timeless jewels** (Heroic Tragedy, Undying Hate) are searched by their
+  exact number, because the number decides which notables the passives around
+  the jewel become: 4322 is a different jewel, not a better 4321. Every name
+  is searched (Vorana, Medved, Olroth), as the name only matters for a
+  Keystone in the radius; switch on **Only Vorana** (the line under the
+  number) to keep to yours. When nobody else has your number listed, you get
+  the cheapest copies with any number instead, headed **Floor Price** so it
+  isn't mistaken for the price of yours.
 - **Waystones** are priced by what running them gives, not by their mods.
   The search takes the waystone's **Item Rarity**, **Pack Size**, **Monster
   Rarity**, **Monster Effectiveness** and **Waystone Drop Chance**, each
@@ -160,7 +168,7 @@ leave that slot empty or pick another key.
   trade site's limits; searches repeated within a minute are answered from
   memory. It compares asks one line at a time, so two stats that only
   matter together show small each, and a rare's combination of mods is
-  worth more than any one of them.
+  worth more than any one of them. A Timeless jewel's number isn't weighed.
 - **Estimated Value** is read off the listings found: the cheapest, the
   expected sale price (the middle of the 3 cheapest, each seller counted
   once at their cheapest), a range, and a
@@ -230,9 +238,9 @@ npm run install-shortcut
 Adds **PoE2 Buddy** to the Start menu (for your user only). It starts
 the app without a console window and, like `npm start`, rebuilds first if the
 source changed since the last build. If the build fails you get an error box.
-If the app is already running, launching it again does nothing; it's in the
-tray. Run the command again after moving the folder, and
-`npm run uninstall-shortcut` removes it.
+If the app is already running, launching it again opens the dashboard. Run
+the command again after moving the folder, and `npm run uninstall-shortcut`
+removes it.
 
 ### Dashboard
 
@@ -313,12 +321,13 @@ pick a filter (or download NeverSink's into the game folder if there is none),
 pick your class, pick bases to chase, pick how much loot to show, then save
 and load it in game
 (Options, Game, Item Filter, plus a **Reload in game** button). After
-that a rail on the left has seven pages: **Home**, **Loot** (seven bars with
+that a rail on the left has ten pages: **Home**, **Loot** (seven bars with
 the part of the game each suits; hover one to see which tiers S to E it
 starts hiding and a pile of typical campaign or map drops run through the
 filter at that level, `src/core/filter/loot-preview.ts`), **Class** (class
 tiles with the game's class portraits, loaded from the PoE2 wiki; gear under
-"My gear"), **Chase** (chase bases, below), **Items** (search an item or a
+"My gear"), **Chase** (chase bases, below), **Gamble** (bases worth
+an Orb of Chance, below), **Items** (search an item or a
 unique, then click the look you want: S to E or Hide; uniques below),
 **Prices** (one button re-tiers currency by poe.ninja prices, and the price
 each tier S to D needs, in ex, chaos or div; E takes what is cheaper than D,
@@ -427,6 +436,22 @@ base of a Runemastered copy) is worth more. Neither ever moves a base down:
 a base already in the tier its priciest unique is worth stays there, so
 Mageblood's Utility Belt stays in Tier 1 although Ingenuity on it is cheap.
 Code: `src/core/filter/unlisted-uniques.ts`.
+
+**Update every x hours** (the **Prices** page, and Advanced's Currency tab)
+does it for you: while the app runs, the open filter's currency and uniques
+are re-tiered by price, its gamble bases follow their price limit, and the file is saved, at once when you switch it on
+and then every 1 to 168 hours (6 by default), with the designer open or
+closed. Each filter has its own switch; the hours count for all of them. It
+goes by your tier prices, and leaves locked items and your overrides alone. A
+tier you pick by hand while it is on is locked, so the next update keeps it
+(uniques have **Keep this tier when prices update** on their page). A filter
+open in the designer follows along as one undo step, and edits you haven't
+saved stay. The game reads a filter only when it starts or is told to, so
+while it runs a quiet notification offers to reload it with a click; the app
+never types into the game by itself. When prices don't load, the filter is
+left as it is and it tries again 15 minutes later. Settings:
+`filter-designer/price-updates.json` in the settings folder. Code:
+`src/core/filter/price-updates.ts`, `src/main/price-updates.ts`.
 
 **Spoken item names.** Clips in the same folder named after an item
 (`Divine Orb.mp3`, apostrophes written as `_`: `Chayula_s Catalyst.mp3`) are
@@ -591,6 +616,27 @@ rule. It holds at every strictness, the other tiers and the campaign don't
 change, and overrides, chase bases and exceptional bases still show. Code:
 `src/core/filter/gear-tiers.ts`, `src/renderer/filter-designer/gear-tier-view.ts`.
 
+**Gamble** (its own page in both modes): the plain bases worth an Orb of
+Chance, most valuable first. Each row names the base and the priciest unique
+the orb can make of it, what that sells for on poe.ninja, the chance per orb
+and the odds from which it pays: the unique's price over the orb's, for a base
+you picked up. Below it are the other uniques the orb can make instead, and
+those it never makes because only one boss or mechanic drops them. GGG doesn't
+publish the odds, so a chance is what players counted (Mageblood, Headhunter,
+The Vertex and Cat O' Nine Tails so far, collected by timesaver.gg) and
+"Unknown" for the rest; without a single hit it is the best the odds could
+still be. **Show gamble bases in the filter** writes one rule
+(`$type->chancing $tier->gamble`) with every base whose unique is worth at
+least your price, in ex, chaos or div, above NeverSink's own chancing rules
+and in their look; it shows at every strictness. A click on a row's **Shown**
+or **Not shown** puts one base in or out whatever its price, and a price from
+fewer than five sellers never counts. **Update** on the page, or **Update
+every x hours**, brings the bases in line with today's prices. The price and
+picks sit in the rule as `# @gamble` comments, so they travel with the filter.
+Which unique comes from which base is in `src/core/filter/gamble-data.json`;
+after a patch: `node scripts/build-gamble-data.mjs`. Code:
+`src/core/filter/gambles.ts`, `src/renderer/filter-designer/gamble-view.ts`.
+
 **Currency tab.** **Currency** in the sidebar lists every item sold on the
 Currency Exchange (currency, fragments, abyss bones, uncut and lineage gems,
 essences, soul cores, idols, runes, omens, expedition, delirium, breach,
@@ -609,7 +655,8 @@ filter's strictness hides stays hidden, and a tier that is off between tiers
 that are on is skipped (its items go to the next tier down that shows, so no
 item sits in a tier whose price it doesn't reach). Uncut gems
 (tiered by level), splinters and Verisium (by stack size) and supplies stay
-as they are. The lock keeps an item where it is.
+as they are. The lock keeps an item where it is. **Update every x hours** does
+all this by itself (above).
 
 **Your overrides.** A look picked for one item on Simple mode's Items page is
 kept as a rule of its own at the very top of the filter, so no tier or
@@ -689,9 +736,10 @@ these on top:
   you can change. **Open** runs it in the league on show; **Check** runs it in
   the background and says how many are listed, the cheapest, and how many are
   new since the last check.
-- **Your build**: load a Path of Building (PoE2) build from a poe.ninja
-  character link, a pobb.in link, a PoB code, or a build file in PoB's own
-  folder. Its gear shows on an equipment screen like the game's (with item
+- **Your build**: load a Path of Building (PoE2) build from poe.ninja, a
+  pobb.in link, a PoB code, or a build file in PoB's own folder. poe.ninja
+  opens over the app: press **Copy PoB code** on your character's page there
+  and the build loads. Its gear shows on an equipment screen like the game's (with item
   pictures when it came from poe.ninja). Click an item to search the trade
   site for one like it: close to it, as good or better, or an upgrade.
 - **Compare**: each listing gets a **Compare with build** button, and **Paste
@@ -712,8 +760,8 @@ these on top:
 Pick **Path of Building** on the dashboard (**WIP** too). It shows the build
 loaded in the Trade market laid out like PoB, as pictures: the totals down
 the side, then **Items**, **Create item**, **Skills**, **Passive tree**,
-**Compare an item** (paste an item to see what it would change) and **Import
-build**. On **Skills**, click any gem to swap it: every support that fits is
+**Compare an item** (paste an item to see what it would change), **Players like
+you** and **Import build**. On **Skills**, click any gem to swap it: every support that fits is
 listed with what it does to the skill's DPS, best first. You can add supports and whole
 skills, set a gem's level, quality and corruption, turn it off or take it
 out, and **What your changes do** shows your build before and after. On the
@@ -732,6 +780,20 @@ offered. The item card and what wearing it would do to your damage and defences
 follow each change. **Put it on** has your build wear it on every tab, **Keep
 in My items** saves it for later, and **Copy for Path of Building** takes it to
 PoB.
+
+**Players like you** compares your build with players of the same class and
+skill. It opens poe.ninja's builds page inside the app, set to players with at
+least your DPS and your kind of weapons, and reads the lists on the page you
+opened: nothing is read until you open it, and nothing else is asked of
+poe.ninja. **Get my character from poe.ninja** brings your build up to date
+first: it opens your page there, for you to press **Copy PoB code** on. **What they run** lists the uniques, jewels, support and lineage
+gems and anointments you don't have, with how many of them use each one, what
+it does to your DPS on bosses and in maps when Path of Building tries it on
+your build, and its price. **Change group** picks other DPS or weapons, or
+leaves out players with a unique that plays the skill another way. **Best stats
+by slot** has Path of Building try every stat each of your rares could roll and
+shows how far yours is from the best, with a button that searches for one on
+the trade site.
 
 The app comes with the parts of [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
 that do its calculations (MIT; its `LICENSE.md` is in `resources\pob`), so
@@ -1048,7 +1110,15 @@ hotkey, Esc, or after a minute.
   the board, numbered in the order to place them, with the same numbers beside
   the cards. They're picked to grow a snake: one long chain of rooms from the
   entrance to Atziri or the Architect, which a closing temple leaves alone
-  while there are spare rooms beside it to take instead. Your medallions are
+  while there are spare rooms beside it to take instead. With **Chase** you
+  choose what comes first: **Snake** for the longest chain, **Architect** for
+  the shortest way to the Architect, or **Atziri** for the way to her chamber,
+  then the Royal Access Chamber that the Architect has once killed. The panel
+  says how many rooms are left to go. Once you have killed the Architect, his
+  console offers Restricted Rooms for the squares it lights up: press Ctrl+Q
+  there too, and the ones to take are marked, each on the square where you'll
+  reach it soonest. The Royal Access Chamber comes first when you chase Atziri,
+  and never goes where it would open before her chamber does. Your medallions are
   planned in too, in purple: where to put the ones that add a room, which rooms
   to raise with a Quipolatl's Medallion and which to lock with a
   Juatalotli's. Clicks go through to the game. As you place a room or use a
@@ -1124,6 +1194,12 @@ roll, and the history.
   its tiers, with item level, weight and chance. Below them, on the same side,
   is what only the Well of Souls, essences and alloys, a rune, or Bloodvials give
   (the coloured buttons go there). **Corruption** has the Vaal Orb's enchantments.
+- **Best odds:** the bars beside a modifier or a tier compare every way to get
+  it onto the item as it is now: orbs, bones, essences, Forgemarks and
+  Bloodvials, each with the omens that help. Best chance first, or what a hit
+  costs on average (**Cost**), with or without omens; click a currency for its
+  other ways. **−** and **+** say how low a tier will do. The currencies that
+  can't give it now are listed below with why.
 - **Setting it by hand:** the **+** beside a modifier or a tier puts it on the
   item, for free. Click a modifier on the item to change its value, tier or
   whether it's fractured, or to replace it with the next one you pick; the ✕
@@ -1179,7 +1255,10 @@ estimates** (poe2db). Some are missing, and jewels, swords, axes, daggers,
 claws, flails, traps, flasks and charms have none at all: those get a
 stand-in from similar modifiers, marked `~`. The simulator also has to guess
 the odds of a Vaal Orb and how often desecrated modifiers turn up at the Well
-of Souls, which nobody has published. The runes' modifiers have no published
+of Souls, which nobody has published. **Best odds** gives a bone's chance as a
+range for that reason: from the simulator's own guess to the two others in use
+(one of the three choices is always the Well's own, and each other one is in
+one of six cases, or in half). The runes' modifiers have no published
 weights either: each gets that of the item's middle prefix or suffix. Quality,
 catalysts and the runes that turn elemental modifiers into others (Aldur's)
 aren't simulated. A path rests on the same numbers, and says so when a stat you

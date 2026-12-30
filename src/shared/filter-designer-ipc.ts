@@ -5,11 +5,15 @@
  */
 import type { CatalogItem } from '../core/filter/catalog';
 import type { CustomStyle } from '../core/filter/custom-styles';
+import type { TtsSettings } from '../core/filter/filter-voice';
+import type { PriceUpdateRun, TierPicks } from '../core/filter/price-updates';
 import type { SharedFilter } from '../core/filter/share-code';
 import type { UniqueBase, UniquePrice } from '../core/filter/unlisted-uniques';
 import type { VoicePackInfo, VoiceScale } from '../core/filter/voices';
 
-/** IPC channels of the loot filter designer window (invoke/handle, but for stylesChanged). */
+export type { TtsSettings };
+
+/** IPC channels of the loot filter designer window (invoke/handle, but for stylesChanged and priceUpdate). */
 export const FD_IPC = {
   listFilters: 'filter-designer:list',
   readFilter: 'filter-designer:read',
@@ -36,6 +40,11 @@ export const FD_IPC = {
   addSound: 'filter-designer:add-sound',
   // Currency tab
   market: 'filter-designer:market',
+  // Automatic price updates
+  priceUpdates: 'filter-designer:price-updates',
+  setPriceUpdates: 'filter-designer:set-price-updates',
+  /** Sent to the page when an update starts or ends. */
+  priceUpdate: 'filter-designer:price-update',
   // Simple mode: a first filter for players who have none
   starterFilter: 'filter-designer:starter-filter',
   // Share codes
@@ -101,39 +110,6 @@ export interface StyleListing {
   /** The folder their files are in. */
   folder: string;
   styles: CustomStyle[];
-}
-
-/** Spoken item names: remembered between sessions. */
-export interface TtsSettings {
-  /** Filters (by file name) with spoken names switched off. Every other filter gets them. */
-  offFor: string[];
-  /** Items that keep their tier's sound instead of saying their name. */
-  muted: string[];
-  /**
-   * Parent tiers ("s", "a"…) whose items keep their tier's sound, by filter
-   * file name. Missing in settings saved before tier overrides existed.
-   */
-  offTiers?: Record<string, string[]>;
-  /**
-   * The tiers of `offTiers` whose names went quiet for a sound picked to play
-   * instead, by filter file name: the tier's default sound brings them back.
-   */
-  namesReplaced?: Record<string, string[]>;
-  /** The voice every filter speaks in ("original" or a pack id), unless set for one below. Missing: the default. */
-  voice?: string;
-  /** Voices picked for one filter, by filter file name. */
-  voiceFor?: Record<string, string>;
-  /** How much of a pack every filter speaks ("sample" or "full"), unless set for one below. Missing: full. */
-  scale?: VoiceScale;
-  /** Scales picked for one filter, by filter file name. */
-  scaleFor?: Record<string, VoiceScale>;
-  /**
-   * In-game volume of every spoken clip (CustomAlertSound's 0 to 300), unless
-   * set for one filter below. Missing: each plays at its tier's alert volume.
-   */
-  voiceVolume?: number;
-  /** Voice volumes set for one filter, by filter file name. */
-  voiceVolumeFor?: Record<string, number>;
 }
 
 /** The voice packs the app ships (see core/filter/voices.ts). */
@@ -207,6 +183,34 @@ export interface MarketData {
   warning?: string;
 }
 
+// --- Automatic price updates -------------------------------------------------
+
+/** Which filters update their price tiers by themselves, how often, and how it went (main/price-updates.ts). */
+export interface PriceUpdateState {
+  hours: number;
+  /** Paths of the filters that do. */
+  filters: string[];
+  /** The last update of each, by path. */
+  last: Record<string, PriceUpdateRun>;
+  /** The filter being updated now. */
+  running?: string;
+}
+
+/** What the page can change; anything left out stays. */
+export interface PriceUpdateChange {
+  /** Switches the updates on (and runs the first at once) or off for one filter. */
+  filter?: { path: string; on: boolean };
+  hours?: number;
+  /** The tier prices and locks the updates go by. */
+  picks?: TierPicks;
+}
+
+/** An update started or ended. `saved` is set when it wrote a filter. */
+export interface PriceUpdateEvent {
+  state: PriceUpdateState;
+  saved?: LoadedFilter;
+}
+
 /** What the designer's preload exposes as `window.filterDesigner`. */
 export interface FilterDesignerBridge {
   listFilters(): Promise<FilterListing>;
@@ -245,6 +249,10 @@ export interface FilterDesignerBridge {
   addSound(name: string, bytes: Uint8Array): Promise<string>;
   /** Currency Exchange prices (cached for a few minutes unless `refresh`). */
   market(refresh?: boolean): Promise<MarketData>;
+  priceUpdates(): Promise<PriceUpdateState>;
+  setPriceUpdates(change: PriceUpdateChange): Promise<PriceUpdateState>;
+  /** Calls back when an automatic price update starts or ends. */
+  onPriceUpdate(update: (event: PriceUpdateEvent) => void): void;
   /** Downloads NeverSink's filter into the game's filter folder and returns it. */
   starterFilter(): Promise<LoadedFilter>;
   /** The code that holds a filter (core/filter/share-code.ts). */

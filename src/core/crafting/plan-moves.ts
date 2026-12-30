@@ -8,7 +8,7 @@
  * Lord, and runes the goal can do without.
  */
 import type { AbyssLord } from '../mods/types';
-import { boneActions, essenceActions, essenceFlags, forgeActions, omen, ORBS, runeActions, WELL_CHOICES, type CraftAction, type EssenceAction, type EssenceTier, type OmenId } from './actions';
+import { boneActions, essenceActions, essenceFlags, forgeActions, LORD_OMEN, omen, ORBS, runeActions, WELL_CHOICES, type CraftAction, type EssenceAction, type EssenceTier, type OmenId } from './actions';
 import { byNumber, CRAFTED, codeOf, DESECRATED, flagsOf, FRACTURED, kindOf, type KindOdds, type PlanModel, type StateKey } from './plan-model';
 import { magicOnly } from './item';
 import type { AddRule } from './roll';
@@ -502,7 +502,6 @@ export class PlanMap {
 }
 
 const FRACTURE_NEEDS = 4;
-const LORD_OMEN: Record<AbyssLord, OmenId> = { Ulaman: 'boneUlaman', Amanamu: 'boneAmanamu', Kurgal: 'boneKurgal' };
 
 /** Perfect essences, corrupted ones and alloys swap a modifier of a Rare item; the others make a Magic item Rare. */
 const onRare = (tier: EssenceTier) => tier === 'Perfect' || tier === 'Special';

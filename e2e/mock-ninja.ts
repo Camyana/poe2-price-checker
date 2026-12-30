@@ -24,8 +24,19 @@ export const UNIQUE_ARMOURS = [
   { name: "Cospri's Will", baseType: 'Assassin Garb', primaryValue: 3, listingCount: 12, corrupted: true },
 ];
 
-/** poe.ninja's Currency Exchange overview, one type per request, from a real snapshot; `more` is added to it. */
-export async function startNinja(more: Snapshot['types'] = {}): Promise<{ url: string; requests: string[]; close(): Promise<void> }> {
+export interface UniqueLine {
+  name: string;
+  baseType: string;
+  primaryValue: number;
+  listingCount: number;
+  corrupted?: boolean;
+}
+
+/**
+ * poe.ninja's Currency Exchange overview, one type per request, from a real
+ * snapshot; `more` is added to it. `uniques` are the unique lists by type.
+ */
+export async function startNinja(more: Snapshot['types'] = {}, uniques: Record<string, UniqueLine[]> = { UniqueArmours: UNIQUE_ARMOURS }): Promise<{ url: string; requests: string[]; close(): Promise<void> }> {
   const snapshot = JSON.parse(readFileSync(join(root, 'test/fixtures/ninja-exchange.json'), 'utf8')) as Snapshot;
   const requests: string[] = [];
   const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -33,7 +44,7 @@ export async function startNinja(more: Snapshot['types'] = {}): Promise<{ url: s
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (url.pathname === '/poe2/api/economy/stash/current/item/overview') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ lines: url.searchParams.get('type') === 'UniqueArmours' ? UNIQUE_ARMOURS : [] }));
+      res.end(JSON.stringify({ lines: uniques[url.searchParams.get('type') ?? ''] ?? [] }));
       return;
     }
     if (url.pathname !== '/poe2/api/economy/exchange/current/overview') {

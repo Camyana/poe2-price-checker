@@ -514,7 +514,7 @@ function renderDrawer(): void {
   }
   if (b.loading) {
     const loading = el('div', 'build-loading');
-    loading.append(el('span', 'spinner big'), el('span', undefined, 'Loading the build...'));
+    loading.append(el('span', 'spinner big'), el('span', undefined, b.waiting ?? 'Loading the build...'));
     body.append(loading);
     return;
   }

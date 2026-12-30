@@ -79,3 +79,6 @@ export const pencil = () => shape('pencil', 'M4 16.5 15.2 5.3l3.5 3.5L7.5 20H4ZM
 /** The cheapest way: a trail from one point to the next. */
 export const trail = () =>
   shape('trail', 'M5 21a3 3 0 1 1 2.8-4.1h6.7a2.3 2.3 0 0 0 0-4.6h-5a4.4 4.4 0 0 1 0-8.8h4.6V1.2L20 4.7l-5.9 3.5V5.9H9.5a2 2 0 0 0 0 4h5a4.7 4.7 0 0 1 0 9.4H7.8A3 3 0 0 1 5 21Z');
+
+/** Ways compared: bars, best first. */
+export const ranking = () => shape('ranking', 'M3 4h18v4H3ZM3 10h12v4H3ZM3 16h7v4H3Z');

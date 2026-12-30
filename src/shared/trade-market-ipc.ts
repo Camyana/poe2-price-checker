@@ -13,6 +13,7 @@ import type { EngineGroup, GemChange, GemEdit, GemFits, GemRank, GemTipLine, Gem
 import type { ItemCheck, ItemData } from '../core/pob/item-maker';
 import type { ItemSocket } from '../core/pob/item-sockets';
 import type { JewelData } from '../core/pob/jewel-maker';
+import type { modTone, PlayerKind, VerdictTone } from '../core/pob/players';
 import type { PobPassives, TreeLayout, TreePoints } from '../core/pob/tree';
 import type { SavedCheck, TradeKind } from '../core/trade-market/records';
 
@@ -121,6 +122,22 @@ export const TM_IPC = {
   gemRank: 'trade-market:gem-rank',
   /** invoke(GemTipInput): Path of Building's tooltip for a gem (its lines, none when it has none). */
   gemTip: 'trade-market:gem-tip',
+  /** invoke: the Players like you tab (PlayersView); starts working out what isn't yet. */
+  players: 'trade-market:players',
+  /** main -> renderer: more of it is known (PlayersView). */
+  playersUpdate: 'trade-market:players-update',
+  /** invoke(PlayersPick): measures the build by another skill or part of one (PlayersView). */
+  playersPick: 'trade-market:players-pick',
+  /** invoke(PlayersOpen): the address of the poe.ninja page to show, for the group asked for (UrlResult). */
+  playersOpen: 'trade-market:players-open',
+  /** invoke: reads the poe.ninja page on show again (PlayersView). */
+  playersRead: 'trade-market:players-read',
+  /** invoke: the poe.ninja page is put away. */
+  playersClosed: 'trade-market:players-closed',
+  /** invoke: works out the best stats for each slot (PlayersView). */
+  playersSlots: 'trade-market:players-slots',
+  /** invoke(slot, fight): the address of a trade search for a slot's best stats (UrlResult). */
+  playersTrade: 'trade-market:players-trade',
 } as const;
 
 /** What the trade site's listings send the page (ipcRenderer.sendToHost) when Compare is pressed: the listing's id. */
@@ -301,6 +318,8 @@ export interface BuildView {
 export interface BuildState {
   view?: BuildView;
   loading?: boolean;
+  /** What the load waits for, when it's the player ("Press Copy PoB code..."). */
+  waiting?: string;
   error?: string;
   /** Path of Building's own calculations: found, starting, ready. */
   engine: PobEngineView;
@@ -516,6 +535,131 @@ export interface TradeMarketBridge {
   gemFits(place: GemPlace): Promise<GemFitsResult>;
   gemRank(request: GemTry): Promise<GemRankResult>;
   gemTip(gem: GemTipInput): Promise<GemTipLine[]>;
+  players(): Promise<PlayersView>;
+  onPlayersUpdate(callback: (view: PlayersView) => void): void;
+  playersPick(pick: PlayersPick): Promise<PlayersView>;
+  playersOpen(open: PlayersOpen): Promise<UrlResult>;
+  playersRead(): Promise<PlayersView>;
+  playersClosed(): Promise<PlayersView>;
+  playersSlots(): Promise<PlayersView>;
+  playersTrade(slot: string, fight: 'boss' | 'map'): Promise<UrlResult>;
+}
+
+// ---------------------------------------------------------------- players like you
+
+/** The two groups read off poe.ninja: players of the build with your DPS or more, and all of them. */
+export type PlayersGroupKind = 'ahead' | 'everyone';
+
+export type PlayersPick = { skill: string } | { target: string };
+
+/** The page to open; the group's filters stay as they were unless they're here ('' or 0 takes one off). */
+export interface PlayersOpen {
+  kind: PlayersGroupKind;
+  minDps?: number;
+  weapons?: string;
+  leftOut?: string[];
+}
+
+/** One group as it was read. */
+export interface PlayersGroupView {
+  players: number;
+  at: number;
+  /** "41k", when the group starts at a DPS. */
+  minDps?: number;
+  weapons?: string;
+  leftOut: string[];
+  /** Other filters set on the page. */
+  other: string[];
+  /** Lists that couldn't be read to their end. */
+  missing: string[];
+}
+
+/** One thing the players ahead use and the build doesn't. */
+export interface PlayersRow {
+  name: string;
+  kind: PlayerKind;
+  label: string;
+  ahead: number;
+  everyone?: number;
+  icon?: string;
+  /** Not there yet: Path of Building hasn't got to it. */
+  waiting?: boolean;
+  /** Changes in percent; none when it wasn't scored. */
+  boss?: number;
+  map?: number;
+  note: string;
+  /** "25 div". */
+  price?: string;
+  verdict: { text: string; tone: VerdictTone };
+}
+
+export interface PlayersOwned {
+  name: string;
+  kind: PlayerKind;
+  ahead: number;
+}
+
+export interface PlayersStatLine {
+  text: string;
+  tone: ReturnType<typeof modTone>;
+  gain: number;
+  /** The worn item has it. */
+  have: boolean;
+  from?: string;
+}
+
+/** A slot's best stats, for each fight. */
+export interface PlayersSlotView {
+  slot: string;
+  label: string;
+  item?: string;
+  rarity?: string;
+  waiting?: boolean;
+  error?: string;
+  /** Percent over the bare base: what the item gives and the best would, and the best against yours. */
+  boss?: { yours: number; best: number; room: number };
+  map?: { yours: number; best: number; room: number };
+  /** The best stats together, in maps and on bosses. */
+  lines?: { boss: PlayersStatLine[]; map: PlayersStatLine[] };
+  foot?: { boss: string; map: string };
+}
+
+export interface PlayersView {
+  /** Counts up: a late update for an older one is dropped. */
+  seq: number;
+  /** no-build: nothing loaded; engine: Path of Building isn't there or is reading the build (message). */
+  state: 'no-build' | 'engine' | 'ready';
+  message?: string;
+  who?: { className: string; level: number; label: string; skill: string; /** The skill's DPS as poe.ninja lists it. */ listed?: number; /** When the build was loaded, when that's known. */ loadedAt?: number };
+  /** The player's own character on poe.ninja (its page, with its name), or the builds page to find it on. */
+  mine?: { url: string; name?: string };
+  /** The skills to measure by, and the parts of the one picked. */
+  skills: { id: string; name: string; via?: string }[];
+  skill?: string;
+  targets: { id: string; name: string }[];
+  target?: string;
+  /** What the numbers are of: "the Gas Arrow explosion". */
+  measured?: string;
+  /** Measured at full Rage. */
+  rage?: boolean;
+  /** Supports in the skill Path of Building sees no damage from. */
+  silent: string[];
+  ahead?: PlayersGroupView;
+  everyone?: PlayersGroupView;
+  /** For changing the group: the weapons its players use, and uniques to leave out. */
+  weapons: { name: string; percent: number }[];
+  uniques: { name: string; percent: number }[];
+  /** The poe.ninja page on show: what's being read off it, or that it's one character's page or a search for one name. */
+  page?: { kind: PlayersGroupKind; step: 'loading' | 'reading' | 'read' | 'failed' | 'character' | 'name'; message: string; character?: { url: string; name: string } };
+  rows: PlayersRow[];
+  owned: PlayersOwned[];
+  standard?: { have: number; of: number };
+  /** Things tried so far, while working. */
+  progress?: { done: number; total: number };
+  slots?: PlayersSlotView[];
+  slotProgress?: { done: number; total: number };
+  /** Unique slots, which aren't worked out. */
+  uniqueSlots?: { label: string; item: string }[];
 }
 
 // ---------------------------------------------------------------- the item maker
@@ -711,8 +855,8 @@ export type JewelCheckResult = { ok: true; card: ItemCard; check?: JewelCheck; m
 export type StashResult = { ok: true; state: TradeMarketState; id: string } | { ok: false; message: string };
 
 /** The Path of Building page's tabs. */
-export type PobTab = 'items' | 'make' | 'skills' | 'tree' | 'compare' | 'import';
-export const POB_TABS: readonly PobTab[] = ['items', 'make', 'skills', 'tree', 'compare', 'import'];
+export type PobTab = 'items' | 'make' | 'skills' | 'tree' | 'compare' | 'players' | 'import';
+export const POB_TABS: readonly PobTab[] = ['items', 'make', 'skills', 'tree', 'compare', 'players', 'import'];
 
 /** The passive tree laid out for drawing, and its icons in one picture (only with Path of Building on this PC). */
 export type TreeResult = { ok: true; layout: TreeLayout; atlas?: TreeAtlasView } | { ok: false; message: string };

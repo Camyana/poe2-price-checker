@@ -662,13 +662,14 @@ button.item-level:hover .pencil { opacity: 1; }
 .jump:hover { background: color-mix(in srgb, var(--kind) 28%, transparent); }
 .jump-count { margin-left: 5px; opacity: 0.7; font-variant-numeric: tabular-nums; }
 .list-hint { margin-left: auto; padding-right: 10px; color: var(--muted); }
+.list-hint .ranking { width: 11px; height: 11px; fill: currentColor; vertical-align: -1px; }
 .list-hint.picking { color: var(--accent-strong); }
 .roll-list { flex: 1 1 calc(278px * var(--text-scale)); min-height: 0; overflow-y: scroll; font-size: calc(12.5px * var(--text-scale)); }
 .roll-note { flex: none; padding-top: 5px; color: var(--muted); font-size: calc(11px * var(--text-scale)); line-height: 1.3; }
 
 .family, .tier {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) calc(58px * var(--text-scale)) calc(54px * var(--text-scale)) 20px;
+  grid-template-columns: 22px minmax(0, 1fr) calc(58px * var(--text-scale)) calc(54px * var(--text-scale)) 20px 20px;
   align-items: baseline;
   column-gap: 4px;
   padding: 3px 6px 3px 2px;
@@ -692,13 +693,56 @@ button.item-level:hover .pencil { opacity: 1; }
 .tier-name { justify-self: end; color: var(--label); }
 .tier-level { margin-left: 8px; color: var(--muted); font-size: calc(11px * var(--text-scale)); white-space: nowrap; }
 
-.special .set { flex: none; }
+.special .set, .special .odds { flex: none; }
 .special-head { padding: 9px 4px 3px 6px; border-bottom: 1px solid color-mix(in srgb, var(--kind) 35%, transparent); font-family: var(--serif); font-size: calc(15px * var(--text-scale)); }
 .special-note { margin-left: 8px; color: var(--muted); font-family: var(--sans); font-size: calc(12px * var(--text-scale)); }
 .special { display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 26px; border-bottom: 1px solid var(--line); }
 .special.tone-corrupted { color: var(--text); }
 .special .tt-tag { color: inherit; border-color: color-mix(in srgb, currentColor 45%, transparent); }
 .special .family-text { flex: 1; }
+
+/* ---------- Best odds: every way to get one modifier ---------- */
+
+.odds { padding: 0; width: 20px; height: calc(17px * var(--text-scale)); display: grid; place-items: center; background: none; border: 1px solid transparent; border-radius: 3px; cursor: pointer; }
+.odds .ranking { width: 13px; height: 13px; fill: var(--label); opacity: 0.75; }
+.odds:hover { border-color: var(--frame-hi); background: linear-gradient(180deg, var(--button-1), var(--button-2)); }
+.odds:hover .ranking { fill: var(--accent-strong); opacity: 1; }
+.family-row > .odds { position: absolute; top: 3px; right: 30px; }
+.compare-head { align-items: center; gap: 5px; padding: 0 0 5px; }
+.compare-back { padding: 1px 8px 1px 4px; font: inherit; font-size: calc(13px * var(--text-scale)); text-shadow: inherit; color: var(--soft-text); background: none; border: none; cursor: pointer; }
+.compare-back:hover { color: #fff; }
+.compare-title { flex: 1; font-family: var(--serif); font-size: calc(17px * var(--text-scale)); line-height: 1.1; color: var(--accent-strong); }
+.compare-gap { width: 6px; }
+.compare-target { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 4px 4px; font-size: calc(14px * var(--text-scale)); color: var(--text); }
+.compare-has { flex: none; padding: 0 4px 3px; color: var(--label); font-size: calc(12px * var(--text-scale)); }
+.answer { flex: none; display: grid; gap: 2px; margin: 0 0 5px; padding: 6px 9px; border: 1px solid var(--accent); border-radius: 3px; background: color-mix(in srgb, var(--accent) 13%, transparent); font-size: calc(13px * var(--text-scale)); line-height: 1.35; color: var(--soft-text); }
+.answer b { color: #fff; font-weight: 600; }
+.answer-sure { color: var(--label); font-size: calc(11.5px * var(--text-scale)); }
+/* Shorter than the list it stands in for, by what the answer above it takes. */
+.roll-list.ways { flex-basis: calc(200px * var(--text-scale)); }
+.way, .way-other { display: grid; grid-template-columns: 14px 30px minmax(0, 1fr) calc(84px * var(--text-scale)) calc(88px * var(--text-scale)); align-items: center; column-gap: 6px; padding: 4px 6px 5px 2px; border-bottom: 1px solid var(--line); }
+.way { position: relative; width: 100%; font: inherit; text-shadow: inherit; text-align: left; color: var(--text); background: none; border-width: 0 0 1px; cursor: default; }
+.way[aria-expanded] { cursor: pointer; }
+.way:hover { background: rgba(255, 255, 255, 0.05); }
+.way .icon { width: 30px; height: 30px; }
+.way-name { display: grid; gap: 1px; }
+.way-id { font-size: calc(13.5px * var(--text-scale)); }
+.way-omens { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 7px; color: var(--soft-text); font-size: calc(11.5px * var(--text-scale)); }
+.way-omen { display: inline-flex; align-items: center; gap: 2px; }
+.way .way-omen .icon, .way-omen .icon { width: 18px; height: 18px; }
+.way-small { color: var(--label); font-size: calc(11.5px * var(--text-scale)); font-weight: 400; }
+.way-chance, .way-cost { display: grid; text-align: right; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.way-percent { color: var(--accent-strong); font-weight: 600; white-space: nowrap; }
+.way-price { color: var(--gold-1); }
+/* How it compares with the best one; the paler end is what isn't certain. */
+.way-bar { position: absolute; left: 52px; right: 6px; bottom: 0; height: 2px; display: flex; }
+.way-bar-low { background: var(--accent); }
+.way-bar-high { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.way-open { background: var(--bg-sunken); }
+.way-other > .way-omens { grid-column: 3; }
+.way-other .way-percent { font-weight: 400; }
+.ways-not { display: grid; gap: 4px; padding: 10px 6px 6px 8px; }
+.way-not { display: grid; color: var(--soft-text); }
 
 /* ---------- What it used ---------- */
 

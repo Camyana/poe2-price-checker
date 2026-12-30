@@ -17,6 +17,8 @@ export interface LoadedBuild {
   label: string;
   /** Item art by the game's item id or by name and base (poe.ninja has it; PoB doesn't). */
   icons?: Map<string, string>;
+  /** The poe.ninja character page it was copied from, to load it again. */
+  page?: string;
 }
 
 export class BuildSourceError extends Error {
@@ -129,43 +131,69 @@ export function ninjaIcons(model: Record<string, unknown>): Map<string, string> 
   return icons;
 }
 
-/** Reads a poe.ninja character page the way a browser does and gives back what its build request answered. */
-export type NinjaReader = (pageUrl: string) => Promise<unknown>;
+/** What the player copied on a poe.ninja character page. */
+export interface NinjaCopy {
+  code: string;
+  /** The page it was copied on. */
+  page: string;
+  /** The character as the page got it, for its items' pictures. */
+  model?: Record<string, unknown>;
+}
 
-/** The character page to open for a poe.ninja link: the same kind of page, rebuilt from its parts. */
+/** Shows a poe.ninja page and waits for the player to press its "Copy PoB code" button. */
+export type NinjaReader = (pageUrl: string) => Promise<NinjaCopy>;
+
+/** The poe.ninja page to open for a link: a character's own page rebuilt from its parts, or the builds page to find one on. */
 export function ninjaPageUrl(url: URL): string | undefined {
   const who = ninjaCharacter(url);
-  if (!who) return undefined;
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (!who) return parts[0] === 'poe2' && parts[1] === 'builds' ? `https://poe.ninja${url.pathname}${url.search}` : undefined;
   const e = encodeURIComponent;
-  return url.pathname.split('/').filter(Boolean)[1] === 'builds'
+  return parts[1] === 'builds'
     ? `https://poe.ninja/poe2/builds/${e(who.league)}/character/${e(who.account)}/${e(who.name)}`
     : `https://poe.ninja/poe2/profile/${e(who.account)}/${e(who.league)}/character/${e(who.name)}`;
 }
 
-/** The character model in a poe.ninja answer: the profile's {charModel} or the builds page's model itself. */
-export function ninjaModel(json: unknown): Record<string, unknown> | undefined {
-  if (!json || typeof json !== 'object') return undefined;
-  const rec = json as Record<string, unknown>;
-  const inner = rec.charModel;
-  if (inner && typeof inner === 'object' && typeof (inner as Record<string, unknown>).pathOfBuildingExport === 'string') {
-    return inner as Record<string, unknown>;
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const isCode = (v: unknown): v is string => typeof v === 'string' && /^\s*[\w+/-]{40,}=*\s*$/.test(v);
+
+/**
+ * What one of poe.ninja's answers about a character has in it: its Path of
+ * Building code, the character itself, or both. The character's page gets the
+ * two apart (the code once its copy button is pressed, seen 2026-12-30); the
+ * code has also come inside the character and as plain text.
+ */
+export function ninjaAnswer(text: string): { code?: string; model?: Record<string, unknown> } {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = text;
   }
-  return typeof rec.pathOfBuildingExport === 'string' ? rec : undefined;
+  if (isCode(json)) return { code: json.trim() };
+  if (!isRecord(json)) return {};
+  const model = isRecord(json.charModel) ? json.charModel : json;
+  const code = [json.export, model.pathOfBuildingExport].find(isCode);
+  return { ...(code ? { code } : {}), ...(Array.isArray(model.items) ? { model } : {}) };
 }
 
 /**
- * A character's build from poe.ninja. Its character API refuses anything but
- * a browser (403 to the app's own requests, seen 2026-12-21), so the page is
- * opened as a browser would and the build is read from the page's own request.
+ * A character's build from poe.ninja, copied by the player on its page.
+ * poe.ninja's character API isn't for apps (poe.ninja/docs/api), so the app
+ * asks it for nothing: the page opens where the player sees it, and the build
+ * is what their press of its "Copy PoB code" button brought.
  */
 async function fromNinja(url: URL, readNinja: NinjaReader): Promise<LoadedBuild> {
-  const who = ninjaCharacter(url);
   const page = ninjaPageUrl(url);
-  if (!who || !page) throw new BuildSourceError("That poe.ninja page isn't a character. Open the character on poe.ninja and copy its address.");
-  const model = ninjaModel(await readNinja(page));
-  const code = model?.pathOfBuildingExport;
-  if (!model || typeof code !== 'string' || !code) throw new BuildSourceError("poe.ninja has no Path of Building export for that character yet.");
-  return { xml: decodeBuildCode(code), label: `poe.ninja: ${who.name}`, icons: ninjaIcons(model) };
+  if (!page) throw new BuildSourceError("That poe.ninja page isn't a PoE2 character. Open the character on poe.ninja and copy its address.");
+  const got = await readNinja(page);
+  const who = ninjaCharacter(new URL(got.page));
+  return {
+    xml: decodeBuildCode(got.code),
+    label: who ? `poe.ninja: ${who.name}` : 'poe.ninja',
+    ...(who ? { page: got.page } : {}),
+    ...(got.model ? { icons: ninjaIcons(got.model) } : {}),
+  };
 }
 
 /** What a pasted link is fetched with. */

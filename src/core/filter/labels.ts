@@ -98,6 +98,7 @@ const TIER_NAMES: Record<string, string> = {
   oversockt1s2: 'Best bases, 2+ sockets',
   oversockt2s3: 'Any base, 3+ sockets',
   oversockt2s2: 'Any base, 2+ sockets',
+  gamble: 'Your gamble bases',
   chancingoverqual: 'Chancing bases, 24%+ quality',
   chancingoversocket3: 'Chancing bases, 3+ sockets',
   chancingoversocket2: 'Chancing bases, 2+ sockets',

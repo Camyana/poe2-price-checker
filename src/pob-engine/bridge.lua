@@ -340,7 +340,7 @@ local function run(override)
 	local skill = env.player.mainSkill
 	local effect = skill and skill.activeEffect
 	local flags = effect and effect.statSet and effect.statSet.skillFlags or skill and skill.skillFlags or { }
-	return env.player.output, flags
+	return env.player.output, flags, env
 end
 
 --- The weapon set a slot belongs to ("Weapon 1 Swap" is set 2); nil outside the weapon sets.
@@ -744,14 +744,22 @@ function handlers.versus(args)
 end
 
 -- The Skills tab's gems have their own file.
-assert(loadfile(appDir .. "/gems.lua"))(handlers, {
+local shared = {
 	build = function() return build end,
 	iconOf = iconOf,
 	gemColour = gemColour,
 	skillName = skillName,
 	weaponSetsOf = weaponSetsOf,
 	runPick = runPick,
-})
+	run = run,
+	useSkill = useSkill,
+	parseItem = parseItem,
+	placeJewels = placeJewels,
+}
+assert(loadfile(appDir .. "/gems.lua"))(handlers, shared)
+
+-- So have the "Players like you" tab's numbers (it uses gems.lua's newGem too).
+dofile(appDir .. "/players.lua")(handlers, shared)
 
 ---------------------------------------------------------------------------
 -- Jewel maker: PoB's jewel bases, the mods each can roll, the unique jewels

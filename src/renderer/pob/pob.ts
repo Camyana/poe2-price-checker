@@ -6,8 +6,9 @@
  * item (make any gear or change one worn, see item-maker.ts), Skills
  * (each skill as the game's skill panel draws it, its gems swapped, added
  * and set, see gems.ts), Passive tree (the build's passives lit on PoB's tree, see
- * tree-view.ts), Compare an item (a step-by-step guide, then paste) and
- * Import build. Everything comes from src/main/trade-market.ts over
+ * tree-view.ts), Compare an item (a step-by-step guide, then paste),
+ * Players like you (what players of the same build run on poe.ninja, tried
+ * on this one, see players.ts) and Import build. Everything comes from src/main/trade-market.ts over
  * `window.tradeMarket`, the same as the Trade market page.
  */
 import { classArt, classArtCss } from '../../core/class-art';
@@ -43,6 +44,7 @@ import { GemsTab } from './gems';
 import { jewelPicture } from './jewel-art';
 import { ItemMakerPage } from './item-maker';
 import { jewelMakerOpen, openJewelMaker } from './jewel-maker';
+import { PlayersPage } from './players';
 import { TreeView, type SetFilter, type TreeIcons } from './tree-view';
 
 declare global {
@@ -94,6 +96,29 @@ const itemMaker = new ItemMakerPage({
     makeJewel();
   },
 });
+/** The Players like you tab, which keeps itself up to date. */
+const playersPage = new PlayersPage({
+  api,
+  importBuild: () => setTab('import'),
+  loadBuild: (url) => {
+    // As Refresh does: what was changed here goes on the second click.
+    if (state && changeCounts(state.build).all && !refreshAsked) {
+      refreshAsked = true;
+      renderSide();
+      toast('That drops the gems and items you changed here. Press it again to go on.');
+      return false;
+    }
+    refreshAsked = false;
+    loadBuild({ kind: 'text', text: url }, true);
+    return true;
+  },
+});
+
+/** What the Players like you tab is worked out from: when it changes, so do its answers. */
+function playersState(): string {
+  const b = state?.build;
+  return JSON.stringify([b?.view?.label, b?.edits?.rev, b?.edits?.working, b?.gems?.key, b?.engine.state, b?.engine.progress, b?.engine.message, b?.skills?.map((s) => s.id)]);
+}
 
 async function pin(input: PinInput): Promise<void> {
   const res = await api.pin(input);
@@ -134,8 +159,8 @@ function setTab(next: PobTab): void {
 }
 
 function renderTabs(): void {
-  // The passive tree and the item creator take the whole width: the numbers that matter there are beside them.
-  document.body.classList.toggle('tab-wide', tab === 'tree' || tab === 'make');
+  // The passive tree, the item creator and Players like you take the whole width: the numbers that matter there are beside them.
+  document.body.classList.toggle('tab-wide', tab === 'tree' || tab === 'make' || tab === 'players');
   for (const b of document.querySelectorAll<HTMLButtonElement>('.pob-tab')) {
     const on = b.dataset.tab === tab;
     b.classList.toggle('on', on);
@@ -149,8 +174,10 @@ function renderTabs(): void {
     chip.append(button('No Path of Building: try again', 'link', () => void api.retryPob().then(apply), engine?.message));
   } else {
     const label = { idle: '', downloading: `downloading ${engine.progress ?? 0}%`, starting: 'reading the build', ready: 'ready', failed: "didn't work" }[engine.state];
-    chip.append(el('span', 'engine-dot'), `PoB ${engine.version ?? ''} ${label}`.replace(/\s+/g, ' '));
-    if (engine.message) chip.title = engine.message;
+    const text = `PoB ${engine.version ?? ''} ${label}`.replace(/\s+/g, ' ');
+    chip.append(el('span', 'engine-dot'), text);
+    // The smallest windows show the dot alone.
+    chip.title = engine.message ?? text;
   }
 }
 
@@ -195,8 +222,8 @@ function renderSide(): void {
   const v = b?.view;
   if (!v) {
     const empty = el('div', 'side-empty');
-    empty.append(el('div', 'side-empty-mark'), el('b', undefined, b?.loading ? 'Loading the build...' : 'No build yet'));
-    empty.append(el('p', undefined, 'Bring your character from poe.ninja, a Path of Building code, or Path of Building on this PC.'));
+    empty.append(el('div', 'side-empty-mark'), el('b', undefined, b?.waiting ? 'Waiting for poe.ninja' : b?.loading ? 'Loading the build...' : 'No build yet'));
+    empty.append(el('p', undefined, b?.waiting ?? 'Bring your character from poe.ninja, a Path of Building code, or Path of Building on this PC.'));
     if (!b?.loading) empty.append(button('Import a build', 'btn gold', () => setTab('import')));
     side.append(empty);
     return;
@@ -226,7 +253,11 @@ function renderSide(): void {
         refreshAsked = false;
         loadBuild(v.source!);
       },
-      changed.all ? 'Loads the build again as it is there, without what you changed here' : 'Load it again from where it came from (a poe.ninja character changes as it is played)',
+      changed.all
+        ? 'Loads the build again as it is there, without what you changed here'
+        : v.source.kind === 'text' && v.source.text.includes('poe.ninja/')
+          ? 'Opens your character on poe.ninja: press \u201cCopy PoB code\u201d there and it loads as it is now'
+          : 'Load it again from where it came from',
     );
     tools.append(refresh);
   }
@@ -281,7 +312,7 @@ function mainSignature(): string {
   const b = state?.build;
   // The Skills tab redraws what changed by itself.
   if (tab === 'skills' && b?.view && b.gems && b.skills) return 'skills';
-  if (tab === 'make') return tab;
+  if (tab === 'make' || tab === 'players') return tab;
   return JSON.stringify([
     tab,
     openSlot,
@@ -312,6 +343,7 @@ function renderMain(force = false): void {
   hideTooltip();
   gemsTab.hideTip();
   itemMaker.hidden();
+  playersPage.hidden();
   const page = el('div', `pob-pane pane-${tab}`);
   if (tab === 'items') page.append(...itemsTab());
   else if (tab === 'make') {
@@ -320,8 +352,10 @@ function renderMain(force = false): void {
   } else if (tab === 'skills') page.append(...skillsTab());
   else if (tab === 'tree') page.append(...treeTab());
   else if (tab === 'compare') page.append(...compareTab());
+  else if (tab === 'players') page.append(playersPage.root);
   else page.append(...importTab());
   main.append(page);
+  if (tab === 'players') playersPage.shown();
 }
 
 function paneHead(title: string, sub: string): HTMLElement {
@@ -1704,7 +1738,7 @@ function importTab(): HTMLElement[] {
   if (pendingCompare) out.push(el('div', 'pending-note', 'Load your build and the item you pasted is compared with it straight away.'));
   if (b?.loading) {
     const loading = el('div', 'build-loading');
-    loading.append(el('span', 'spinner big'), el('span', undefined, 'Loading the build...'));
+    loading.append(el('span', 'spinner big'), el('span', undefined, b.waiting ?? 'Loading the build...'));
     out.push(loading);
     return out;
   }
@@ -1714,17 +1748,27 @@ function importTab(): HTMLElement[] {
       api,
       title: b?.view ? 'Load another build' : 'Bring your build',
       intro: 'Path of Building for your character, as pictures: your gear on an equipment screen, your skills with their supports, and what any item you paste would change.',
-      onLoad: loadBuild,
+      onLoad: (source) => loadBuild(source),
     }),
   );
   return out;
 }
 
-function loadBuild(source: BuildSource): void {
+/** `stay`: the tab on show stays, for one that works the new build out itself. */
+function loadBuild(source: BuildSource, stay = false): void {
   void api.loadBuild(source).then((s) => {
     apply(s);
-    if (!s.build.view || s.build.error) return;
+    if (s.build.error) {
+      // The Import build tab shows it itself.
+      if (tab !== 'import') toast(s.build.error);
+      return;
+    }
+    if (!s.build.view) return;
     openSlot = undefined;
+    if (stay) {
+      toast(`Loaded ${s.build.view.summary}.`);
+      return;
+    }
     if (pendingCompare) {
       const input = pendingCompare;
       pendingCompare = undefined;
@@ -1754,6 +1798,7 @@ function apply(next: TradeMarketState): void {
   renderSide();
   renderMain();
   if (tab === 'make') itemMaker.stateChanged();
+  if (tab === 'players') playersPage.stateChanged(playersState());
   // The jewel stash and the skills picked show beside the tree.
   if (tab === 'tree' && treeShown) refreshTree();
   if (tab === 'skills') gemsTab.refresh();

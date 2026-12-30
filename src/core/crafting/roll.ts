@@ -22,6 +22,8 @@ export interface Scenario {
   chance: number;
   item: CraftItem;
   add?: AddRule;
+  /** For the odds of what doesn't go by `add` (essences, marks): the list each new modifier comes from. */
+  draws?: PoolMod[][];
 }
 
 /**
@@ -71,16 +73,4 @@ export function runScenario(pool: ItemPool, scenarios: Scenario[], random: Rando
   const scenario = pickWeighted(scenarios, (s) => s.chance, random);
   if (!scenario) return undefined;
   return scenario.add ? addMods(pool, scenario.item, scenario.add, random) : scenario.item;
-}
-
-/** Each mod's chance to be the (first) one added, over every way the currency can go. */
-export function odds(pool: ItemPool, scenarios: Scenario[]): Map<CraftMod, number> {
-  const out = new Map<CraftMod, number>();
-  for (const { chance, item, add } of scenarios) {
-    if (!add) continue;
-    const list = candidates(pool, item, add);
-    const total = list.reduce((sum, c) => sum + c.weight, 0);
-    for (const c of list) out.set(c.mod, (out.get(c.mod) ?? 0) + (chance * c.weight) / total);
-  }
-  return out;
 }

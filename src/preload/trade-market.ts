@@ -5,7 +5,7 @@
  * It runs sandboxed with context isolation and only forwards calls over IPC, so keep logic out.
  */
 import { contextBridge, ipcRenderer } from 'electron';
-import { TM_IPC, type CompareView, type InboxNews, type PobTab, type TradeMarketBridge, type TradeMarketState, type TreeEditView } from '../shared/trade-market-ipc';
+import { TM_IPC, type CompareView, type InboxNews, type PlayersView, type PobTab, type TradeMarketBridge, type TradeMarketState, type TreeEditView } from '../shared/trade-market-ipc';
 
 const bridge: TradeMarketBridge = {
   load: () => ipcRenderer.invoke(TM_IPC.load),
@@ -72,6 +72,16 @@ const bridge: TradeMarketBridge = {
   gemFits: (place) => ipcRenderer.invoke(TM_IPC.gemFits, place),
   gemRank: (request) => ipcRenderer.invoke(TM_IPC.gemRank, request),
   gemTip: (gem) => ipcRenderer.invoke(TM_IPC.gemTip, gem),
+  players: () => ipcRenderer.invoke(TM_IPC.players),
+  onPlayersUpdate: (callback) => {
+    ipcRenderer.on(TM_IPC.playersUpdate, (_e, view: PlayersView) => callback(view));
+  },
+  playersPick: (pick) => ipcRenderer.invoke(TM_IPC.playersPick, pick),
+  playersOpen: (open) => ipcRenderer.invoke(TM_IPC.playersOpen, open),
+  playersRead: () => ipcRenderer.invoke(TM_IPC.playersRead),
+  playersClosed: () => ipcRenderer.invoke(TM_IPC.playersClosed),
+  playersSlots: () => ipcRenderer.invoke(TM_IPC.playersSlots),
+  playersTrade: (slot, fight) => ipcRenderer.invoke(TM_IPC.playersTrade, slot, fight),
 };
 
 contextBridge.exposeInMainWorld('tradeMarket', bridge);

@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { builtRooms, cellAt, colOf, emptyBoard, ENTRANCE, expectedLosses, NEIGHBOURS, rowOf, SIDES, viewBoard, type Board, type Tile } from '../src/core/temple/board';
+import { toGo } from '../src/core/temple/chase';
 import { placeMedallions } from '../src/core/temple/medallions';
-import { isRoom, linked, type TileId } from '../src/core/temple/rooms';
+import { openSquares } from '../src/core/temple/placing';
+import { planRewards } from '../src/core/temple/rewards';
+import { isRoom, linked, type RestrictedId, type TileId } from '../src/core/temple/rooms';
 import { boardArea, looksLikeTemple, readHand, readMedallions, readTemple, rereadBoard, type Bitmap } from '../src/core/temple/screen';
 import { followPlan, planSnake, type Card, type SnakePlan } from '../src/core/temple/snake';
-import { BOARD_PNG, built, dealt, HAND_PNG, readPng } from './temple-shot';
+import { CONSOLES } from './temple-consoles';
+import { BOARD_PNG, built, covered, dealt, HAND_PNG, MEDALLIONS, readPng, REWARDS_PNG } from './temple-shot';
 
 /** "E9": columns A to I run down to the right, rows 1 to 9 down to the left; the entrance is E9. */
 const at = (name: string) => cellAt(name.charCodeAt(0) - 65, Number(name[1]) - 1);
@@ -23,7 +27,9 @@ const shot = readPng(BOARD_PNG);
 const read = readTemple(shot);
 const handShot = readPng(HAND_PNG);
 const handRead = readTemple(handShot);
-/** The cards on it, and the room medallions as the planner takes them. */
+const rewardShot = readPng(REWARDS_PNG);
+const rewardRead = readTemple(rewardShot);
+/** The cards on the hand fixture, and the room medallions as the planner takes them. */
 const cardsOf = (from: Bitmap): Card[] => [
   ...readHand(from, handRead.grid).cards.map((c) => c.card),
   ...readMedallions(from).flatMap(({ room }) => (room ? [{ id: room, medallion: true }] : [])),
@@ -35,6 +41,9 @@ function board(rooms: Record<string, TileId>): (Tile | null)[] {
   for (const [name, id] of Object.entries(rooms)) tiles[at(name)] = { id };
   return tiles;
 }
+
+/** The squares the game lights up for a card. */
+const open = (on: Board, card: Card) => openSquares(on, card).map(nameOf).sort().join(' ');
 
 describe('reading the Temple Console', () => {
   it('reads every square of a real temple', () => {
@@ -66,7 +75,7 @@ describe('reading the Temple Console', () => {
 
   it('reads the board again for what has changed', () => {
     const { grid, board: before } = handRead;
-    expect(rereadBoard(handShot, grid, before)).toEqual({ board: before, unsure: [] });
+    expect(rereadBoard(handShot, grid, before)).toEqual({ board: before, unsure: [], lit: handRead.lit });
     const after = rereadBoard(built(handShot, at('F7'), at('F6')), grid, before).board;
     expect(after.flatMap((t, i) => (t && !before[i] ? [`${t.id} ${nameOf(i)}`] : []))).toEqual(['synthflesh F7']);
     // Only the board's own part of the screen, the rest black, will do.
@@ -80,7 +89,7 @@ describe('reading the Temple Console', () => {
   });
 
   it('reads the dealt cards, the one picked up included', () => {
-    expect(readHand(shot, read.grid)).toEqual({ cards: [], unknown: [] });
+    expect(readHand(shot, read.grid)).toEqual({ cards: [], rewards: [], unknown: [] });
     const { cards, unknown } = readHand(handShot, handRead.grid);
     // The first Path opens only on its two upper sides.
     expect(names(cards.map((c) => c.card))).toEqual(['synthflesh', 'path 1001', 'armoury', 'path 1111', 'synthflesh']);
@@ -92,9 +101,38 @@ describe('reading the Temple Console', () => {
     }
   });
 
+  it('reads the cards round one that is covered', () => {
+    // A tooltip over the top card, then over the one in the middle.
+    for (const [card, top] of [[0, 0.2], [2, 0.44]] as const) {
+      const { cards, unknown } = readHand(covered(handShot, { left: 0.2, right: 0.6, top, bottom: top + 0.09 }), handRead.grid);
+      expect(names(cards.map((c) => c.card))).toEqual(['synthflesh', 'path 1001', 'armoury', 'path 1111', 'synthflesh'].filter((_, n) => n !== card));
+      expect(unknown).toHaveLength(1);
+    }
+  });
+
+  it("reads the Restricted Rooms the Architect's console offers", () => {
+    const { cards, rewards, unknown } = readHand(rewardShot, rewardRead.grid);
+    expect(rewards.map((r) => r.id)).toEqual(['access', 'reward-currency', 'biome-swamp', 'reward-gem', 'reward-unique', 'reward-currency']);
+    expect([cards, unknown]).toEqual([[], []]);
+    expect(readHand(dealt(rewardShot, [2, 5], 6), rewardRead.grid).rewards.map((r) => r.id)).toEqual(['biome-swamp', 'reward-currency']);
+  });
+
+  it('sees the squares lit up for the card picked up', () => {
+    const lit = (cells: number[]) => cells.map(nameOf).sort().join(' ');
+    expect(lit(read.lit)).toBe('');
+    expect(lit(handRead.lit)).toBe('C7 D8 D9 F7 F8 F9');
+    expect(lit(rewardRead.lit)).toBe('A3 G4 I4');
+    // One of them with a room on it.
+    expect(lit(rereadBoard(built(rewardShot, at('G4'), at('I6')), rewardRead.grid, rewardRead.board).lit)).toBe('A3 I4');
+  });
+
   it('reads the medallions', () => {
     expect(readMedallions(shot)).toEqual([]);
     expect(readMedallions(handShot).map((m) => m.room ?? m.id)).toEqual(['tier', 'generator', 'tier', 'armoury']);
+    // With none left, the cards read as before.
+    const none = covered(handShot, MEDALLIONS);
+    expect(readMedallions(none)).toEqual([]);
+    expect(readHand(none, readTemple(none).grid)).toEqual(readHand(handShot, handRead.grid));
   });
 });
 
@@ -118,11 +156,14 @@ describe('temple rules', () => {
     expect(viewBoard(board({ ...line, F8: 'synthflesh' })).tiers[at('F8')]).toBe(1);
   });
 
-  it('keeps out of the walls of a Path', () => {
-    const tiles = board({ E8: 'path', F8: 'garrison' });
-    expect(viewBoard(tiles).reached[at('F8')]).toBe(true);
-    tiles[at('E8')] = { id: 'path', sides: [true, false, true, false] };
-    expect(viewBoard(tiles).reached[at('F8')]).toBe(false);
+  it('takes a room through the wall of a Path, but not a Generator', () => {
+    const wall: Tile = { id: 'path', sides: [true, false, true, false] };
+    for (const [id, reached] of [['garrison', true], ['generator', false]] as const) {
+      const tiles = board({ E8: 'path', F8: id });
+      expect(viewBoard(tiles).reached[at('F8')]).toBe(true);
+      tiles[at('E8')] = wall;
+      expect(viewBoard(tiles).reached[at('F8')], id).toBe(reached);
+    }
   });
 
   it('opens rooms only into what they work with', () => {
@@ -130,6 +171,38 @@ describe('temple rules', () => {
     expect(linked('garrison', 'smithy')).toBe(false);
     expect(linked('garrison', 'path')).toBe(true);
     expect(linked('smithy', 'architect')).toBe(true);
+  });
+
+  it('lights up the squares the game does', () => {
+    for (const { card, rooms, lit } of CONSOLES) {
+      const tiles = emptyBoard();
+      for (const entry of rooms.split(/,\s*/)) {
+        const [cell, id, more] = entry.split(' ') as [string, TileId, string | undefined];
+        const sides = id === 'path' && more ? { sides: [...more].map((c) => c === '1') as [boolean, boolean, boolean, boolean] } : {};
+        tiles[at(cell)] = { id, ...(id !== 'path' && more ? { tier: Number(more) } : {}), ...sides };
+      }
+      expect(open(tiles, { id: card })).toBe(lit);
+    }
+    // The Synthflesh Lab picked up in fixtures/temple/hand.png.
+    expect(open(handRead.board, { id: 'synthflesh' })).toBe('C7 D8 D9 F7 F8 F9');
+  });
+
+  it('puts a Generator only on an open side of a Path', () => {
+    const tiles = board({ E8: 'path', E7: 'thaumaturge', E6: 'sacrificial' });
+    expect(open(tiles, { id: 'generator' })).toBe('D8 D9 F8 F9');
+    tiles[at('E8')] = { id: 'path', sides: [true, false, true, false] };
+    expect(open(tiles, { id: 'generator' })).toBe('D9 F9');
+    // A Thaumaturge goes beside one that stands there, all the same.
+    expect(open(board({ E8: 'generator' }), { id: 'thaumaturge' })).toBe('D8 D9 E7 F8 F9');
+  });
+
+  it('gives a room only as many of a kind as it can use', () => {
+    const chain = board({ E8: 'garrison', E7: 'armoury' });
+    // The Garrison has its Armoury; the Armoury takes more Garrisons.
+    expect(open(chain, { id: 'armoury' })).toBe('D9 F9');
+    expect(open(chain, { id: 'garrison' })).toBe('D7 D9 E6 F7 F9');
+    // Nothing hangs off the Architect.
+    expect(open(board({ E8: 'architect' }), { id: 'smithy' })).toBe('D9 F9');
   });
 
   it('turns a Garrison into Legion or Transcendent Barracks', () => {
@@ -156,7 +229,7 @@ describe('temple rules', () => {
 });
 
 describe('planSnake', () => {
-  /** Every room goes on a free square, through a doorway of one already walked to. */
+  /** Every room goes on a square the game lights up for it by then, through a doorway of one already walked to. */
   function checkOrder(start: Board, plan: SnakePlan, hand: readonly Card[] = []): void {
     const now: (Tile | null)[] = start.map((t) => t ?? null);
     const used = new Set<number>();
@@ -169,7 +242,9 @@ describe('planSnake', () => {
       }
       const { reached } = viewBoard(now);
       const sides = card === undefined ? undefined : hand[card]!.sides;
-      now[cell] = { id, ...(sides ? { sides } : {}) };
+      const tile: Tile = { id, ...(sides ? { sides } : {}) };
+      expect(openSquares(now, tile as Card), `${id} on ${nameOf(cell)}`).toContain(cell);
+      now[cell] = tile;
       const after = viewBoard(now);
       expect(NEIGHBOURS[cell]!.some((j) => reached[j] && after.doors[cell]!.includes(j)), `${id} on ${nameOf(cell)}`).toBe(true);
     }
@@ -184,7 +259,7 @@ describe('planSnake', () => {
     const plan = planSnake(start, { cap: 4 });
     checkOrder(start, plan);
     expect(plan.chain[0]).toBe(ENTRANCE);
-    expect(plan.chain.length).toBeGreaterThanOrEqual(45);
+    expect(plan.chain.length).toBeGreaterThanOrEqual(40);
     expect(plan.view.architect || plan.view.atziri).toBe(true);
     expect(plan.anchored.length).toBeGreaterThanOrEqual(38);
     // Enough spares beside it for a close to take.
@@ -207,7 +282,9 @@ describe('planSnake', () => {
     const plan = planSnake(read.board, { cap: 4, hand });
     checkOrder(read.board, plan, hand);
     expect(plan.steps.slice(0, hand.length - plan.unused.length).every((s) => s.card !== undefined)).toBe(true);
-    expect(plan.unused.length).toBeLessThanOrEqual(1);
+    // All but the Path, which opens onto no other here.
+    expect(open(read.board, hand[2]!)).toBe('');
+    expect(plan.unused).toEqual([2]);
     // It reaches the Architect as well as Atziri, and grows by more than half.
     expect(plan.view.architect && plan.view.atziri).toBe(true);
     expect(builtRooms(plan.view)).toBeGreaterThan(30);
@@ -235,18 +312,81 @@ describe('planSnake', () => {
   });
 
   it('goes on from a dealt Path only where it opens', () => {
-    // Two rooms that don't open into each other, and three squares: they need the Path between them.
+    // Three squares, of which a Generator can only have those a Path opens onto.
     const free = ['E8', 'E7', 'D8'];
     const blocked = [...emptyBoard().keys()].filter((i) => i !== ENTRANCE && !free.includes(nameOf(i)));
     const now = (sides: Card['sides']) => {
-      const hand: Card[] = [{ id: 'path', sides }, { id: 'vault' }, { id: 'golem' }];
+      const hand: Card[] = [{ id: 'path', sides }, { id: 'generator' }, { id: 'golem' }];
       const plan = planSnake(emptyBoard(), { hand, blocked });
       checkOrder(emptyBoard(), plan, hand);
       return cardsOn(plan).sort();
     };
-    expect(now([true, false, true, true])).toEqual([expect.stringMatching(/golem (E7|D8)/), 'path E8', expect.stringMatching(/vault (E7|D8)/)]);
-    // It opens onto neither square, or not onto the entrance.
-    for (const sides of [[false, true, true, false], [true, true, false, true]] as Card['sides'][]) expect(now(sides)).not.toContain('path E8');
+    expect(now([true, false, true, false])).toEqual(['generator E7', 'golem D8', 'path E8']);
+    expect(now([false, false, true, true])).toEqual(['generator D8', 'golem E7', 'path E8']);
+    // It opens onto neither square, which only leaves the Generator the entrance's; or not onto the entrance.
+    expect(now([false, true, true, false]).join()).not.toMatch(/generator (E7|D8)/);
+    expect(now([true, true, false, true])).not.toContain('path E8');
+  });
+
+  it('leaves no dealt room out that the game would take', () => {
+    // The good squares are taken: what's left opens into two rooms at once, or into a Restricted Room.
+    const start = handRead.board.slice();
+    for (const [name, id] of [['C7', 'armoury'], ['F7', 'synthflesh'], ['F8', 'synthflesh']] as const) start[at(name)] = { id };
+    const hand: Card[] = [{ id: 'synthflesh' }, { id: 'armoury' }];
+    expect(open(start, hand[0]!)).toBe('D9 F9');
+    for (const chase of [undefined, 'architect', 'atziri'] as const) {
+      const plan = planSnake(start, { hand, cap: 4, chase, width: 300 });
+      checkOrder(start, plan, hand);
+      expect(plan.unused).toEqual([]);
+    }
+  });
+
+  it('puts dealt cards before medallions, which keep', () => {
+    const hand = cardsOf(handShot);
+    const dealt = hand.filter((c) => !c.medallion);
+    const [all, without] = [hand, dealt].map((cards) => planSnake(handRead.board, { cap: 4, hand: cards }));
+    const placed = (p: SnakePlan, cards: readonly Card[]) => p.steps.filter((s) => s.card !== undefined && !cards[s.card]!.medallion).length;
+    expect(placed(all!, hand)).toBeGreaterThanOrEqual(placed(without!, dealt));
+    expect(all!.score).toBeGreaterThanOrEqual(without!.score);
+  });
+
+  /** The temple with only the hand's cards down. */
+  const handDown = (start: Board, plan: SnakePlan) => start.map((t, i) => t ?? (plan.steps.some((s) => s.cell === i && s.card !== undefined) ? plan.board[i]! : null));
+
+  it('takes the shortest way to what the player chases', () => {
+    const start = board({ H4: 'architect', E8: 'path', E7: 'path', E6: 'path' });
+    const hand: Card[] = [{ id: 'path' }, { id: 'path' }, { id: 'garrison' }, { id: 'commander' }, { id: 'smithy' }];
+    const left = (chase?: 'architect' | 'atziri') => {
+      const plan = planSnake(start, { hand, chase, width: 300 });
+      checkOrder(start, plan, hand);
+      return toGo(handDown(start, plan));
+    };
+    expect(toGo(start)).toEqual({ architect: 4, door: 5, access: undefined });
+    expect(left('architect').architect).toBe(0);
+    // Atziri takes both: her door, and the Architect for the Royal Access Chamber.
+    const { architect, door } = left('atziri');
+    expect(architect! + door!).toBeLessThan(left().architect! + left().door!);
+  });
+
+  it("leaves the Royal Access Chamber until Atziri's door is reached", () => {
+    const rooms = { D4: 'access', E8: 'path', E7: 'path', E6: 'path', E5: 'path' } as const;
+    const hand: Card[] = [{ id: 'garrison' }, { id: 'smithy' }, { id: 'commander' }];
+    const early = board(rooms);
+    const beside = NEIGHBOURS[at('D4')]!;
+    for (const chase of [undefined, 'atziri'] as const) {
+      const plan = planSnake(early, { hand, chase });
+      checkOrder(early, plan, hand);
+      const door = plan.steps.findIndex((s) => nameOf(s.cell) === 'E1');
+      plan.steps.forEach((s, n) => {
+        if (beside.includes(s.cell)) expect(n, `${s.id} on ${nameOf(s.cell)}`).toBeGreaterThan(door);
+      });
+    }
+    // With the door open, that's where the cards go.
+    const late = board({ ...rooms, E4: 'path', E3: 'path', E2: 'path', E1: 'path', D4: 'reward-gem', C5: 'access' });
+    expect(toGo(late)).toMatchObject({ door: 0, access: 1 });
+    const plan = planSnake(late, { hand, chase: 'atziri' });
+    checkOrder(late, plan, hand);
+    expect(toGo(handDown(late, plan)).access).toBe(0);
   });
 
   it('keeps every other card where it was as they are placed', () => {
@@ -298,5 +438,46 @@ describe('planSnake', () => {
     const cells = (p: SnakePlan) => p.steps.map((s) => `${s.id} ${nameOf(s.cell)}`);
     expect(cells(planSnake(read.board))).toEqual(cells(planSnake(read.board)));
     expect(planSnake(read.board).steps.every((s) => s.id === 'path' || isRoom(s.id))).toBe(true);
+  });
+});
+
+describe('planRewards', () => {
+  /** The Architect's own room is under the player's marker. */
+  const temple = rewardRead.board.map((t, i) => (i === at('B2') ? { id: 'architect' as const } : t));
+  const offered = readHand(rewardShot, rewardRead.grid).rewards.map((r) => r.id);
+  const told = (on: Board, ids: readonly RestrictedId[], lit: readonly string[], options?: Parameters<typeof planRewards>[3]) => {
+    const { steps, unused } = planRewards(on, ids, lit.map(at), options);
+    expect([...steps.map((s) => s.card), ...unused].sort()).toEqual(ids.map((_, n) => n));
+    steps.forEach((s) => expect(ids[s.card]).toBe(s.id));
+    return steps.map((s) => `${s.id} ${nameOf(s.cell)} ${s.rooms}`);
+  };
+
+  it('puts the best of a real offer where it is reached soonest', () => {
+    // G4 and I4 are a room away, one beside the Armoury above it and one by the vaults it opens into; A3 is two.
+    const best = ['reward-currency G4 1', 'reward-currency I4 1', 'reward-gem A3 2'];
+    expect(told(temple, offered, ['A3', 'G4', 'I4'])).toEqual(best);
+    expect(told(temple, offered, ['A3', 'G4', 'I4'], { chase: 'architect' })).toEqual(best);
+    // Atziri is behind the Royal Access Chamber, so that comes first.
+    expect(told(temple, offered, ['A3', 'G4', 'I4'], { chase: 'atziri' })).toEqual(['access G4 1', 'reward-currency I4 1', 'reward-currency A3 2']);
+  });
+
+  it("never opens the Royal Access Chamber before Atziri's door", () => {
+    const line = { E9: 'path', E8: 'path', D8: 'garrison' } as const;
+    // Beside a Path that is reached, it would be gone after this visit.
+    expect(told(board(line), ['access'], ['E7'], { chase: 'atziri' })).toEqual([]);
+    expect(told(board(line), ['access', 'reward-tablet'], ['E7', 'A1'], { chase: 'atziri' })).toEqual([expect.stringMatching(/^access A1 /), 'reward-tablet E7 0']);
+    // One that waits for the door stays shut too: D7 would open the way to it.
+    expect(told(board({ ...line, C7: 'access' }), ['reward-gem', 'reward-currency'], ['D7', 'A1'])).toEqual([expect.stringMatching(/^reward-currency A1 /)]);
+    // On the door itself both open at once, which is soonest. With the door reached it can open right away.
+    expect(told(board(line), ['access'], ['E1', 'A1'], { chase: 'atziri' })).toEqual([expect.stringMatching(/^access E1 /)]);
+    const open = board({ E9: 'path', E8: 'path', E7: 'path', E6: 'path', E5: 'path', E4: 'path', E3: 'path', E2: 'path', E1: 'garrison' });
+    expect(told(open, ['access'], ['F5', 'A1'], { chase: 'atziri' })).toEqual(['access F5 0']);
+  });
+
+  it('places no more than there are squares or cards for', () => {
+    expect(told(temple, offered, [])).toEqual([]);
+    expect(told(temple, ['reward-extract'], ['A3', 'G4', 'I4'])).toHaveLength(1);
+    // A square that has been filled since is no longer one.
+    expect(told(temple, offered, ['B2', 'G4'])).toHaveLength(1);
   });
 });

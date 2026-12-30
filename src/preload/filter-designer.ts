@@ -4,7 +4,7 @@
  * context isolation and only forwards calls over IPC, so keep logic out.
  */
 import { contextBridge, ipcRenderer } from 'electron';
-import { FD_IPC, type FilterDesignerBridge } from '../shared/filter-designer-ipc';
+import { FD_IPC, type FilterDesignerBridge, type PriceUpdateEvent } from '../shared/filter-designer-ipc';
 
 const bridge: FilterDesignerBridge = {
   listFilters: () => ipcRenderer.invoke(FD_IPC.listFilters),
@@ -29,6 +29,9 @@ const bridge: FilterDesignerBridge = {
   soundFile: (path) => ipcRenderer.invoke(FD_IPC.soundFile, path),
   addSound: (name, bytes) => ipcRenderer.invoke(FD_IPC.addSound, name, bytes),
   market: (refresh) => ipcRenderer.invoke(FD_IPC.market, refresh === true),
+  priceUpdates: () => ipcRenderer.invoke(FD_IPC.priceUpdates),
+  setPriceUpdates: (change) => ipcRenderer.invoke(FD_IPC.setPriceUpdates, change),
+  onPriceUpdate: (update) => void ipcRenderer.on(FD_IPC.priceUpdate, (_e, event: PriceUpdateEvent) => update(event)),
   starterFilter: () => ipcRenderer.invoke(FD_IPC.starterFilter),
   shareCode: (shared) => ipcRenderer.invoke(FD_IPC.shareCode, shared),
   readShareCode: (pasted) => ipcRenderer.invoke(FD_IPC.readShareCode, pasted),

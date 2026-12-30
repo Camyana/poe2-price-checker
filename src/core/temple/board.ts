@@ -39,6 +39,11 @@ export interface Tile {
 }
 export type Board = readonly (Tile | null | undefined)[];
 
+/** Whether a Path standing on `cell` opens on the side `to` is on; one whose sides aren't known opens on all. */
+export function opensOn(path: Tile, cell: number, to: number): boolean {
+  return path.sides?.[SIDES[cell]!.indexOf(to)] !== false;
+}
+
 export function emptyBoard(): (Tile | null)[] {
   const board: (Tile | null)[] = Array(CELLS).fill(null);
   board[ENTRANCE] = { id: 'path' };
@@ -86,9 +91,14 @@ export function viewBoard(board: Board, cap: TierCap = 3): BoardView {
     if (near(i, 'synthflesh')) ids[i] = CONVERTS.synthflesh;
     else if (ids[i] === 'garrison' && near(i, 'spymaster')) ids[i] = CONVERTS.spymaster;
   }
-  // A Path has a wall on the sides it doesn't open on.
-  const walled = (i: number, j: number) => ids[i] === 'path' && board[i]!.sides?.[SIDES[i]!.indexOf(j)] === false;
-  const doors = ids.map((a, i) => (a ? NEIGHBOURS[i]!.filter((j) => ids[j] !== undefined && linked(a, ids[j]!) && !walled(i, j) && !walled(j, i)) : []));
+  // A room put beside a Path gets a doorway even where the Path had a wall, all but a Generator.
+  const faces = (i: number, j: number) => ids[i] !== 'path' || opensOn(board[i]!, i, j);
+  const joined = (i: number, j: number) => {
+    const [a, b] = [ids[i]!, ids[j]!];
+    if (a === 'path' && b === 'path') return faces(i, j) || faces(j, i);
+    return linked(a, b) && ((a !== 'generator' && b !== 'generator') || (faces(i, j) && faces(j, i)));
+  };
+  const doors = ids.map((a, i) => (a ? NEIGHBOURS[i]!.filter((j) => ids[j] !== undefined && joined(i, j)) : []));
 
   const reached = walk(doors, ids[ENTRANCE] ? ENTRANCE : -1);
   const tiers: number[] = Array(CELLS).fill(0);

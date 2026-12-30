@@ -207,6 +207,8 @@ local function newGem(id)
 	}, gemData
 end
 
+api.newGem = newGem
+
 local function groupAt(index)
 	local group = build().skillsTab.socketGroupList[tonumber(index) or -1]
 	if not group then error("That skill isn't in the build any more.", 0) end

@@ -15,7 +15,7 @@ import type {
 } from '../core/pricing/types';
 import { reliabilityLevel, type ValueEstimate } from '../core/pricing/estimate';
 import { clampStatCount, defaultStatCount, matchUnits, selectionKey } from '../core/pricing/stat-count';
-import { minPercentFor, propertyMin, statBounds } from '../core/pricing/bounds';
+import { filterBounds, minPercentFor, propertyMin } from '../core/pricing/bounds';
 import { ownRarity } from '../core/pricing/rarity';
 import { isWaystoneDraft } from '../core/pricing/waystone';
 import type { ListedItem } from '../core/pricing/listed-item';
@@ -1269,13 +1269,14 @@ function rerender(draft: SearchDraft): void {
  */
 function profileRow(draft: SearchDraft): HTMLElement | null {
   const margin = 100 - (draft.minPercent ?? 100);
-  const hasValues = draft.stats.some((s) => s.itemValue !== undefined) || (draft.properties ?? []).some((p) => p.itemValue !== undefined);
+  // A Timeless jewel's number is searched exactly either way.
+  const hasValues = draft.stats.some((s) => s.itemValue !== undefined && !s.seed) || (draft.properties ?? []).some((p) => p.itemValue !== undefined);
   if (margin <= 0 || !hasValues) return null;
   const choose = (exact: boolean) => {
     if (!!draft.exactMins === exact) return;
     draft.exactMins = exact;
     const percent = minPercentFor(draft);
-    for (const s of draft.stats) if (s.itemValue !== undefined) Object.assign(s, { min: undefined, max: undefined }, statBounds(s.itemValue, percent));
+    for (const s of draft.stats) if (s.itemValue !== undefined) Object.assign(s, { min: undefined, max: undefined }, filterBounds(s, percent));
     for (const p of draft.properties ?? []) p.min = propertyMin(p.itemValue, percent, p.group === 'map');
     api.setExactMins(exact);
     rerender(draft);
@@ -1303,10 +1304,16 @@ function profileRow(draft: SearchDraft): HTMLElement | null {
  * 3 cheapest, none with fewer listed: see estimate.ts), with the range, the
  * reliability score and, when the player has one listed, their own ask.
  * The player's own listings (marked `own`) are left out of all but "Yours".
+ * With `floor` (nobody sells a Timeless jewel of this number) the listings
+ * are of any number, so the card says it is a floor price and rates nothing.
  */
 function renderEstimate(result: PriceResult): HTMLElement {
   const e: ValueEstimate | null | undefined = result.estimate;
-  const card = el('div', { class: 'card estimate' }, el('div', { class: 'est-head' }, 'Estimated Value'));
+  const { floor } = result;
+  const head = floor
+    ? el('div', { class: 'est-head' }, 'Floor Price', el('span', { class: 'est-floor' }, `any number, not ${floor.number}`))
+    : el('div', { class: 'est-head' }, 'Estimated Value');
+  const card = el('div', { class: `card estimate${floor ? ' floor' : ''}` }, head);
   if (!e) {
     card.append(el('div', { class: 'est-empty' }, result.total ? 'No priced listings to estimate from.' : 'Nothing listed to estimate from.'));
     return card;
@@ -1322,10 +1329,14 @@ function renderEstimate(result: PriceResult): HTMLElement {
     el(
       'div',
       { class: 'est-pair' },
-      figure('Cheapest', 'The cheapest other listing: the price to beat to sell first', priceEl(e.low, 'price est-big'), 'cheapest'),
+      figure('Cheapest', floor ? 'The cheapest copy with any number' : 'The cheapest other listing: the price to beat to sell first', priceEl(e.low, 'price est-big'), 'cheapest'),
       figure(
-        'Expected sale',
-        e.expected ? 'What it should sell for: the middle of the 3 cheapest, so one bargain doesn\'t set it' : 'Fewer than 3 others are listed: too few to say what it sells for',
+        floor ? 'Middle of 3 cheapest' : 'Expected sale',
+        floor && e.expected
+          ? 'What a copy with any number should sell for. Yours may be worth more.'
+          : e.expected
+            ? 'What it should sell for: the middle of the 3 cheapest, so one bargain doesn\'t set it'
+            : 'Fewer than 3 others are listed: too few to say what it sells for',
         expected,
         'expected',
       ),
@@ -1334,13 +1345,15 @@ function renderEstimate(result: PriceResult): HTMLElement {
       'div',
       { class: 'est-sub' },
       el('span', {}, 'Range: ', rangeEl(e.low, e.high)),
-      el(
-        'span',
-        { class: 'est-rel', title: `${e.why} Reliability ${e.score} out of 100.` },
-        'Reliability: ',
-        el('b', { class: `rel-${level.toLowerCase().replace(' ', '-')}` }, level),
-        el('span', { class: 'est-score' }, String(e.score)),
-      ),
+      floor
+        ? null
+        : el(
+            'span',
+            { class: 'est-rel', title: `${e.why} Reliability ${e.score} out of 100.` },
+            'Reliability: ',
+            el('b', { class: `rel-${level.toLowerCase().replace(' ', '-')}` }, level),
+            el('span', { class: 'est-score' }, String(e.score)),
+          ),
       yours ? el('span', { class: 'est-yours', title: 'Your own listing: not counted in the estimate' }, 'Yours: ', priceEl(yours, 'price')) : null,
     ),
   );

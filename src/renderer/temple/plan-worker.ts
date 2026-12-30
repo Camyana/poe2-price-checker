@@ -5,6 +5,7 @@
  * the temple or the cards change.
  */
 import type { Tile, TierCap } from '../../core/temple/board';
+import type { Chase } from '../../core/temple/chase';
 import { planSnake, type Card, type SnakePlan } from '../../core/temple/snake';
 
 export interface PlanJob {
@@ -12,6 +13,7 @@ export interface PlanJob {
   hand: Card[];
   cap: TierCap;
   blocked: number[];
+  chase?: Chase;
   /** How many chains to keep at each length, one plan for each (snake.ts). */
   widths: number[];
 }
@@ -23,9 +25,9 @@ export interface PlanAnswer {
 }
 
 onmessage = (e: MessageEvent<PlanJob>) => {
-  const { board, hand, cap, blocked, widths } = e.data;
+  const { board, hand, cap, blocked, chase, widths } = e.data;
   widths.forEach((width, n) => {
-    const answer: PlanAnswer = { plan: planSnake(board, { hand, cap, blocked, width }), done: n === widths.length - 1 };
+    const answer: PlanAnswer = { plan: planSnake(board, { hand, cap, blocked, chase, width }), done: n === widths.length - 1 };
     postMessage(answer);
   });
 };

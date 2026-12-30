@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { manifestVersion } from '../../core/pob/pob-files';
+import type { PlayersPlan, PlayersTarget, PlayersTry, SlotAnswer } from '../../core/pob/players';
 import type { EngineGems, GemEdit, GemFits, GemRank, GemTipLine, GemTry, PobGemData } from '../../core/pob/gems';
 import type { EnginePassives, TreePoints } from '../../core/pob/tree';
 import type { JewelCheck } from '../../shared/trade-market-ipc';
@@ -520,6 +521,26 @@ export class PobEngine {
 
   async gemRank(xml: string, request: GemTry): Promise<GemRank> {
     return this.with<GemRank>(xml, 'gemRank', request);
+  }
+
+  /** What of poe.ninja's usage lists can be tried on the build, and what numbers can be measured on (players.lua). */
+  async playersPlan(xml: string, request: { uniques?: string[]; supports?: string[]; anoints?: string[]; group: number; skill?: number; target?: PlayersTarget }): Promise<PlayersPlan> {
+    return this.with<PlayersPlan>(xml, 'playersPlan', request);
+  }
+
+  /** One unique, support gem or anointment tried where it does best. */
+  async playersTry(xml: string, request: { target: PlayersTarget; kind: 'unique' | 'support' | 'anoint'; name: string; everywhere?: boolean }): Promise<PlayersTry> {
+    return this.with<PlayersTry>(xml, 'playersTry', request);
+  }
+
+  /** The gear slots there are best stats for. */
+  async playersSlots(xml: string, target: PlayersTarget): Promise<{ slots: { slot: string; name?: string; type?: string; base?: string; rarity?: string; unique?: boolean }[] }> {
+    return this.with(xml, 'playersSlots', { target });
+  }
+
+  /** What a slot's item gives, and the best modifiers it could have. */
+  async playersSlot(xml: string, target: PlayersTarget, slot: string): Promise<SlotAnswer> {
+    return this.with<SlotAnswer>(xml, 'playersSlot', { target, slot });
   }
 
   async gemTip(xml: string, gem: { id: string; level?: number } | { group: number; gem: number }): Promise<{ lines: GemTipLine[] }> {

@@ -1,4 +1,4 @@
-import { propertyMin, statBounds } from './bounds';
+import { filterBounds, propertyMin } from './bounds';
 import { buildSearchQuery } from './query-builder';
 import { matchUnits } from './stat-count';
 import type { SearchDraft } from './types';
@@ -16,6 +16,8 @@ import type { SearchDraft } from './types';
  *  1. Broad: with Quick Price (mins at the item's exact values), each min
  *     the usual margin under it, as the overlay's Broad option does.
  *  2. One filter fewer: "Match n-1 of m", with Broad's mins when 1 ran.
+ * A Timeless jewel's number has nothing close to it, so its one step is the
+ * cheapest copies with any number, as a floor price (timeless.ts).
  * The step that finds listings is the draft shown, so the overlay's
  * Quick Price / Broad choice and Match box say what was searched, and
  * searching again keeps it. Switching a filter on or off puts Match back to
@@ -27,9 +29,16 @@ export interface ClosestStep {
   broad: boolean;
   /** The "Match n of m" it searched, when it let one filter go, and the n it had. */
   match?: { n: number; of: number; was: number };
+  /** Any copy of a Timeless jewel, as nobody else is selling this number: a floor price. */
+  floor?: { number: number };
 }
 
 export function closestSteps(draft: SearchDraft): ClosestStep[] {
+  const seed = draft.stats.find((s) => s.seed && s.enabled && s.itemValue !== undefined);
+  if (seed) {
+    const stats = draft.stats.map((s) => (s === seed ? { ...s, enabled: false } : s));
+    return [{ draft: { ...draft, stats, statCount: undefined }, broad: false, floor: { number: seed.itemValue! } }];
+  }
   const steps: ClosestStep[] = [];
   let base = draft;
   let broad = false;
@@ -53,6 +62,9 @@ export function closestSteps(draft: SearchDraft): ClosestStep[] {
 
 /** The overlay's note on a result found by a closest step. */
 export function closestWarning(step: ClosestStep): string {
+  if (step.floor) {
+    return `Nobody else has number ${step.floor.number} listed, so these are the cheapest with any number: a floor price. Yours may be worth more.`;
+  }
   const within = `within ${margin(step.draft)}% of your rolls (Broad)`;
   const m = step.match;
   const what = m
@@ -67,7 +79,7 @@ const margin = (draft: SearchDraft) => 100 - (draft.minPercent ?? 100);
 function withBroadMins(draft: SearchDraft): SearchDraft {
   const percent = draft.minPercent ?? 100;
   const stats = draft.stats.map((s) =>
-    s.itemValue === undefined ? s : { ...s, min: undefined, max: undefined, ...statBounds(s.itemValue, percent) },
+    s.itemValue === undefined ? s : { ...s, min: undefined, max: undefined, ...filterBounds(s, percent) },
   );
   const properties = draft.properties?.map((p) => ({ ...p, min: propertyMin(p.itemValue, percent, p.group === 'map') }));
   return { ...draft, exactMins: false, stats, ...(properties ? { properties } : {}) };

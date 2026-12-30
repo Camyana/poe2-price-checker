@@ -642,6 +642,18 @@ input:disabled, select:disabled { opacity: 0.4; }
 .cx-keep { border: none; background: none; cursor: pointer; opacity: 0.25; font-size: 12px; padding: 0; }
 .cx-row:hover .cx-keep, .cx-keep.on { opacity: 1; }
 
+/* Automatic price updates (auto-update-view.ts): on the Currency tab and Simple mode's Prices page */
+.auto-update { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.auto-update-title { display: flex; align-items: center; gap: 6px; }
+.auto-update-title label { cursor: pointer; }
+.auto-update-title input { width: 52px; padding: 3px 5px; text-align: center; font-variant-numeric: tabular-nums; }
+.auto-update-status { color: var(--muted); font-size: 12px; margin-top: 3px; }
+.auto-update-status.warn { color: var(--danger); }
+.auto-update input:focus-visible + .slider { outline: 2px solid var(--gold); outline-offset: 2px; }
+.auto-update.big { gap: 18px; margin: 0; padding: 0; border: 0; }
+.auto-update.big .auto-update-title { font-size: 17px; font-weight: 600; color: #fff3dc; }
+.auto-update.big .auto-update-title input { width: 58px; padding: 5px 6px; border-radius: 8px; font-size: 15px; font-weight: 600; }
+
 /* Chase bases (chase-view.ts): on the Build page and Simple mode's Class page */
 .ch, .gt { display: flex; flex-direction: column; gap: 12px; }
 .ch-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
@@ -697,3 +709,42 @@ input:disabled, select:disabled { opacity: 0.4; }
 .gt-name { width: 52px; font-weight: 600; }
 .gt-row.off .gt-name { color: var(--muted); }
 .gt-samples { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+/* Gamble: bases worth an Orb of Chance (gamble-view.ts) ------------------- */
+.gm { display: flex; flex-direction: column; gap: 12px; container-type: inline-size; }
+.gm-filter { flex-direction: row; align-items: center; gap: 14px; flex-wrap: wrap; }
+.gm-filter .switch { display: inline-block; }
+.gm-filter input:focus-visible + .slider { outline: 2px solid var(--gold); outline-offset: 2px; }
+.gm-filter-text { flex: 1; min-width: 180px; }
+.gm-title { font-family: var(--serif); font-weight: 600; font-size: 17px; color: var(--gold); cursor: pointer; }
+.gm-min { display: flex; align-items: center; gap: 10px; }
+.gm-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.gm-head .s-sub { margin: 0; }
+.gm-search { width: 220px; }
+.gm-rows { display: flex; flex-direction: column; gap: 6px; }
+.gm-row {
+  display: grid; align-items: center; gap: 12px; padding: 7px 10px; border-radius: 10px;
+  grid-template-columns: 20px 40px minmax(0, 1fr) 96px 132px 112px 112px;
+  background: rgba(0, 0, 0, 0.25); border: 1px solid var(--line);
+}
+.gm-row.in-filter { border-color: var(--gold-line); }
+.gm-row > .item-icon { width: 40px; height: 40px; }
+.gm-cols { background: none; border-color: transparent; padding-block: 0; color: var(--muted); font-size: 12px; }
+.gm-rank { color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.gm-what { min-width: 0; }
+.gm-turns { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gm-turns .ico { color: var(--muted); flex: none; }
+.gm-turns .item-label, .gm-base { flex: none; white-space: nowrap; }
+.gm-turns .s-unique-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gm-also { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gm-cell { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+.gm-unknown { color: var(--muted); }
+.gm-thin { color: #ffb35c; }
+.gm-pick { justify-self: start; padding: 5px 10px; white-space: nowrap; }
+.gm [hidden] { display: none; }
+.gm-note { margin: 0; color: var(--muted); font-size: 12px; max-width: 78ch; }
+@container (max-width: 780px) {
+  .gm-row { grid-template-columns: 20px 34px minmax(0, 1fr) 84px 120px 108px; gap: 10px; }
+  .gm-row > :nth-child(6) { display: none; }
+  .gm-turns { flex-wrap: wrap; row-gap: 2px; }
+}

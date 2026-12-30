@@ -6,19 +6,20 @@
 // and edited with rcedit; every other file hard-linked, so it costs one exe of
 // disk space. Later runs reuse it until Electron, the name or the icon
 // changes. If anything fails it runs plain Electron. Installed builds are
-// named by electron-builder and don't use this.
+// named by electron-builder and don't use this. Started on its own, the copy
+// opens the app rather than Electron's welcome screen (scripts/bare-start.mjs).
 //
 //   node scripts/electron-dev.mjs [electron args]   start it, like `electron`
 //   node scripts/electron-dev.mjs --print-path      make it if needed, print the exe
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, link, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** Bump when the branding below changes, so old copies are remade. */
-const BRAND_VERSION = 1;
+/** Bump when the branding below or bare-start.mjs changes, so old copies are remade. */
+const BRAND_VERSION = 2;
 const STAMP = 'brand.json';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -61,6 +62,26 @@ async function mirror(from, to, skip) {
   }
 }
 
+/**
+ * Deletes a copy made for another Electron version or icon. One still running
+ * stays whole: its exe can't be deleted, so that goes first.
+ */
+async function removeCopy(dir) {
+  try {
+    for (const name of await readdir(dir)) if (name.endsWith('.exe')) await rm(join(dir, name));
+    await rm(dir, { recursive: true, force: true });
+  } catch {
+    // In use; the next new copy tries again.
+  }
+}
+
+/** Points the Start menu entry, if there is one, back at this folder: Electron may have aimed it at an older copy. */
+function refreshShortcut() {
+  const script = join(root, 'scripts', 'install-shortcut.ps1');
+  const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Refresh'];
+  spawnSync('powershell', args, { stdio: 'ignore', windowsHide: true, timeout: 30_000 });
+}
+
 /** Path of the renamed Electron, made first if needed. Null off Windows. */
 async function brandedElectron() {
   if (process.platform !== 'win32') return null;
@@ -91,14 +112,16 @@ async function brandedElectron() {
       OriginalFilename: `${productName}.exe`,
     },
   });
+  const bareApp = join(outDir, 'resources', 'app');
+  await mkdir(bareApp, { recursive: true });
+  await copyFile(join(root, 'scripts', 'bare-start.mjs'), join(bareApp, 'index.mjs'));
+  await writeFile(join(bareApp, 'package.json'), `${JSON.stringify({ name: pkg.name, main: 'index.mjs' }, null, 2)}\n`);
   await writeFile(join(outDir, STAMP), `${JSON.stringify({ electron: version, productName }, null, 2)}\n`);
 
-  // Older copies (another Electron version or icon). One still running stays.
   for (const entry of await readdir(copiesDir, { withFileTypes: true })) {
-    if (entry.isDirectory() && join(copiesDir, entry.name) !== outDir) {
-      await rm(join(copiesDir, entry.name), { recursive: true, force: true }).catch(() => {});
-    }
+    if (entry.isDirectory() && join(copiesDir, entry.name) !== outDir) await removeCopy(join(copiesDir, entry.name));
   }
+  refreshShortcut();
   return outExe;
 }
 

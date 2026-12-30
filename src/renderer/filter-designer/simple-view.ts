@@ -1,6 +1,6 @@
 /**
  * Simple mode of the loot filter designer: a setup wizard and plain pages
- * (Home, Loot, Class, Chase, Items, Prices, Sounds, Voice, Style) for players who don't
+ * (Home, Loot, Class, Chase, Gamble, Items, Prices, Sounds, Voice, Style) for players who don't
  * want to learn filter syntax. Big targets, pictures of the drop instead of
  * words, one choice per screen. Everything edits the same document as the
  * full editor (Advanced), through the designer's undo history.
@@ -31,6 +31,7 @@ import {
   filterShownBy,
   exaltedPer,
   GEAR_KINDS,
+  gambleRule,
   gemLooks,
   hasStrictness,
   hasUniqueTiers,
@@ -99,11 +100,15 @@ import {
 } from '../../core/filter';
 import type { VoiceScale } from '../../core/filter/voices';
 import type { FilterListing, LoadedFilter, MarketData, UniqueData } from '../../shared/filter-designer-ipc';
+import { autoUpdateRow } from './auto-update-view';
 import { RELOAD_COMMAND } from './build-view';
 import {
   divinesText,
   exaltedPerDivine,
   formatExalted,
+  keepUnique,
+  keptUniques,
+  marketData,
   priceSummary,
   pricesAge,
   resetTierPrices,
@@ -113,6 +118,7 @@ import {
 } from './currency-view';
 import { icon, type IconName } from './icons';
 import { chaseCard } from './chase-view';
+import { gambleCards } from './gamble-view';
 import { gearTierCard } from './gear-tier-view';
 import { styleName, styleSupported, type StyleFiles } from './style-common';
 import { styleGrid, stylePage } from './style-view';
@@ -120,7 +126,7 @@ import { LOOT_SCENES, previewDrops, tierVisibility, type DropResult, type TierVi
 import { defaultLabel, itemSoundField, itemSoundList, missingFile, pickRuleSound, soundName, stillSpeaking, tierSoundChanged, useDefaultSounds, type SoundHost, type SoundItem } from './sound-view';
 import { beam, h, itemLabel, minimapIcon, playAlert, previewVolumeControl, ruleLabel, styleBadges, voiceVolumeControl } from './preview';
 
-export type SimplePage = 'home' | 'loot' | 'class' | 'chase' | 'items' | 'prices' | 'sounds' | 'voice' | 'style';
+export type SimplePage = 'home' | 'loot' | 'class' | 'chase' | 'gamble' | 'items' | 'prices' | 'sounds' | 'voice' | 'style';
 
 /** A voice on the Voice page: the filter folder's own clips ("original") or a pack. */
 export interface SimpleVoice {
@@ -215,6 +221,7 @@ const PAGES: { id: SimplePage; label: string; icon: IconName }[] = [
   { id: 'loot', label: 'Loot', icon: 'loot' },
   { id: 'class', label: 'Class', icon: 'sword' },
   { id: 'chase', label: 'Chase', icon: 'target' },
+  { id: 'gamble', label: 'Gamble', icon: 'dice' },
   { id: 'items', label: 'Items', icon: 'search' },
   { id: 'prices', label: 'Prices', icon: 'coin' },
   { id: 'sounds', label: 'Sounds', icon: 'sound' },
@@ -342,6 +349,12 @@ function renderPage(page: HTMLElement, host: SimpleHost): void {
       page.append(pageHead('Chase bases', 'target'), h('div', { class: 's-stack s-chase' }, card(chaseCard(host)), tiers && card(tiers)));
       return;
     }
+    case 'gamble':
+      page.append(
+        pageHead('Gamble', 'dice'),
+        h('div', { class: 's-stack' }, ...gambleCards({ ...host, market: () => marketData(host.currency) }).map((c) => card(c))),
+      );
+      return;
     case 'items':
       page.append(pageHead('Items', 'search'), itemsPage(host, doc));
       return;
@@ -531,6 +544,7 @@ function homePage(host: SimpleHost, doc: FilterDocument): HTMLElement {
   const prices = priceSummary(host.currency);
   const tts = host.tts;
   const chased = readChase(doc).length;
+  const gambled = gambleRule(doc);
 
   const tile = (page: SimplePage, iconName: IconName, label: string, value: string, extra?: HTMLElement | null) =>
     h(
@@ -567,6 +581,7 @@ function homePage(host: SimpleHost, doc: FilterDocument): HTMLElement {
       level ? tile('loot', 'loot', 'Loot level', level, miniBars(currentStrictness(doc))) : null,
       build ? tile('class', 'sword', 'Class', className) : null,
       tile('chase', 'target', 'Chase bases', chased ? plural(chased, 'base') : 'None yet'),
+      tile('gamble', 'dice', 'Gamble', gambled ? plural(baseTypes(gambled).length, 'base') : 'Orb of Chance odds'),
       tile('items', 'search', 'Items', 'Find & restyle'),
       tile('prices', 'coin', 'Prices', priceValue),
       tile('sounds', 'sound', 'Sounds', soundValue),
@@ -1386,6 +1401,8 @@ function uniqueDetail(host: SimpleHost, doc: FilterDocument, u: UniqueItem): HTM
           title: visible ? label : 'Hidden at this loot level',
           onclick: () => {
             if (active) return;
+            // The next automatic update would undo a pick by hand, so it locks the base.
+            if (host.currency.autoUpdate.on()) keepUnique(u.base, true);
             host.edit((d) => moveUniqueBase(d, u.base, blocks(d).find((b) => b.id === tier.id)!));
             const who = siblings.length > 1 ? `Every unique ${u.base} (${siblings.join(', ')})` : `${u.name} (${u.base})`;
             host.status(`${who} now looks like ${label}.`);
@@ -1398,6 +1415,15 @@ function uniqueDetail(host: SimpleHost, doc: FilterDocument, u: UniqueItem): HTM
     );
   }
   parts.push(h('div', { class: 's-sub' }, siblings.length > 1 ? `Unique tier of ${u.base}` : 'Unique tier'), looks);
+  const kept = keptUniques().has(u.base);
+  if (kept || host.currency.autoUpdate.on()) {
+    const keep = h('input', { type: 'checkbox', id: 's-unique-keep', checked: kept });
+    keep.addEventListener('change', () => {
+      keepUnique(u.base, keep.checked);
+      host.rerender();
+    });
+    parts.push(h('label', { class: 's-switch-label' }, h('span', { class: 'switch' }, keep, h('span', { class: 'slider' })), 'Keep this tier when prices update'));
+  }
   return h('section', { class: 's-detail s-card', id: 's-detail', 'data-unique': uniqueKey(u) }, ...parts);
 }
 
@@ -1513,8 +1539,9 @@ function uniqueTiers(host: SimpleHost): HTMLElement {
 
 function pricesPage(host: SimpleHost, doc: FilterDocument): HTMLElement {
   const p = priceSummary(host.currency);
-  if (!p.data) return card(h('div', { class: 's-loading' }, icon('refresh', 22), 'Loading prices…'));
-  if (!p.data.items.length) return card(note(p.data.warning ?? 'No prices right now.'));
+  const auto = card(autoUpdateRow(host.currency.autoUpdate, true));
+  if (!p.data) return h('div', { class: 's-stack' }, card(h('div', { class: 's-loading' }, icon('refresh', 22), 'Loading prices…')), auto);
+  if (!p.data.items.length) return h('div', { class: 's-stack' }, card(note(p.data.warning ?? 'No prices right now.')), auto);
 
   const facts = [p.data.league, `${p.data.source} · ${pricesAge(p.data.pricedAt)}`].filter(Boolean).join(' · ');
   const n = p.moves.length;
@@ -1562,6 +1589,7 @@ function pricesPage(host: SimpleHost, doc: FilterDocument): HTMLElement {
     'div',
     { class: 's-stack' },
     status,
+    auto,
     uniquesCard(host, doc, p.data.exaltedPerDivine),
     tierPricesCard(host, p.data),
     card(h('div', { class: 's-sub' }, 'Most valuable'), list, h('button', { class: 'btn ghost s-link', id: 's-price-all', onclick: () => host.advanced('currency') }, 'All prices', icon('arrowRight', 16))),
@@ -1599,7 +1627,7 @@ function uniquesCard(host: SimpleHost, doc: FilterDocument, exPerDiv?: number): 
   if (!hasUniqueTiers(doc)) return card(head, note('This filter has no NeverSink unique tiers to update.'));
   if (!data.prices.length) return card(head, note("Couldn't get unique prices from poe.ninja, so unique tiers stay as they are."));
 
-  const moves = planUniqueTiers(doc, data.prices);
+  const moves = planUniqueTiers(doc, data.prices, keptUniques());
   const n = moves.length + unlistedUniques(doc, data.bases).length;
   const update = h(
     'button',
@@ -1612,7 +1640,7 @@ function uniquesCard(host: SimpleHost, doc: FilterDocument, exPerDiv?: number): 
         let moved: UniqueTierMove[] = [];
         host.edit((d) => {
           placed = placeUnlistedUniques(d, data.bases, data.prices).length;
-          moved = planUniqueTiers(d, data.prices);
+          moved = planUniqueTiers(d, data.prices, keptUniques());
           applyUniqueTiers(d, moved);
         });
         const up = moved.filter(isUniqueTierRise).length;

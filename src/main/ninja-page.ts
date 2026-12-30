@@ -1,175 +1,170 @@
-import { BrowserWindow, session as electronSession, type Session } from 'electron';
+import { BrowserWindow, WebContentsView, session as electronSession, shell, type Session, type WebContents } from 'electron';
 import { log } from './logger';
-import { BuildSourceError, ninjaModel } from './pob-sources';
+import { BuildSourceError, ninjaAnswer, type NinjaCopy } from './pob-sources';
 
 /**
- * Reads a poe.ninja character page in a hidden window, as a browser visit
- * would, and hands back the build the page itself asked poe.ninja for.
+ * poe.ninja in a window of its own, for bringing a character in: the player
+ * finds their character and presses the page's "Copy PoB code" button, and the
+ * build it copied goes to the app.
  *
- * poe.ninja's character API (/api/protected/...) answers 403 to requests that
- * don't come from a page of its own, so asking it directly doesn't work. The
- * window only ever shows poe.ninja: other hosts (ads, trackers) and pictures
- * aren't loaded, and it closes as soon as the build arrives.
+ * poe.ninja's rules for apps (poe.ninja/docs/api) let one read what's on a
+ * page the player opened, and ask it for nothing. So the page is always in
+ * sight, and the app only looks at the answers the page itself got, through
+ * the DevTools protocol: no request, click or refresh of the app's own.
  */
 
-const PARTITION = 'persist:poeninja';
-/** poe.ninja, its assets, and Cloudflare's check page that it may show first. */
-const HOSTS = new Set(['poe.ninja', 'assets.poe.ninja', 'challenges.cloudflare.com']);
-const API_PATH = '/api/protected/characters/poe2/';
-const TIMEOUT_MS = 25_000;
+const NINJA = 'https://poe.ninja';
+/** The app's own poe.ninja cookies: the Players like you tab's view has them too, so a choice made on one holds on the other. */
+export const NINJA_PARTITION = 'persist:poeninja-builds';
+const BAR = 48;
+const HOW = 'Press \u201cCopy PoB code\u201d on your character\u2019s page (under Export) and the build loads in the app.';
+const FIND = 'Search your character\u2019s name on the left and click it. Then press \u201cCopy PoB code\u201d on its page.';
 
-let ninjaSession: Session | undefined;
+let session: Session | undefined;
 
-function sessionFor(): Session {
-  if (ninjaSession) return ninjaSession;
-  const ses = electronSession.fromPartition(PARTITION);
-  ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  ses.setPermissionCheckHandler(() => false);
-  ses.webRequest.onBeforeRequest((details, callback) => {
-    let allowed = false;
-    try {
-      const u = new URL(details.url);
-      allowed = (u.protocol === 'https:' && HOSTS.has(u.hostname)) || u.protocol === 'data:' || u.protocol === 'blob:';
-    } catch {
-      allowed = false;
+/** The session poe.ninja's pages run in: they may put text on the clipboard when a copy button is pressed, and nothing else. */
+export function ninjaSession(): Session {
+  if (session) return session;
+  session = electronSession.fromPartition(NINJA_PARTITION);
+  session.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'clipboard-sanitized-write'));
+  session.setPermissionCheckHandler((_wc, permission) => permission === 'clipboard-sanitized-write');
+  return session;
+}
+
+const sameOrigin = (url: string, base: string) => {
+  try {
+    return new URL(url).origin === new URL(base).origin;
+  } catch {
+    return false;
+  }
+};
+
+/** Tells what poe.ninja's answers about characters hold, as the page gets them. */
+function watchAnswers(wc: WebContents, base: string, got: (answer: ReturnType<typeof ninjaAnswer>) => void): void {
+  /** Answers that came, waiting for their body. */
+  const waiting = new Set<string>();
+  wc.debugger.attach('1.3');
+  wc.debugger.on('message', (_event, method, params: Record<string, unknown>) => {
+    if (method === 'Network.responseReceived') {
+      const res = params.response as { url?: string; status?: number } | undefined;
+      if (res?.status === 200 && res.url && sameOrigin(res.url, base) && /^\/api\/.*character/i.test(new URL(res.url).pathname)) waiting.add(String(params.requestId));
+    } else if (method === 'Network.loadingFinished') {
+      const id = String(params.requestId);
+      if (!waiting.delete(id)) return;
+      void wc.debugger
+        .sendCommand('Network.getResponseBody', { requestId: id })
+        .then((body: { body: string; base64Encoded: boolean }) => got(ninjaAnswer(body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body)))
+        .catch((err: unknown) => log.warn('poe.ninja page: an answer could not be read', err));
     }
-    if (details.resourceType === 'image' || details.resourceType === 'media') allowed = false;
-    callback({ cancel: !allowed });
   });
-  ninjaSession = ses;
-  return ses;
+  // Answered once the page's renderer is up, which is before the page asks for anything.
+  wc.debugger
+    .sendCommand('Network.enable', { maxResourceBufferSize: 16 * 1024 * 1024, maxTotalBufferSize: 48 * 1024 * 1024 })
+    .catch((err: unknown) => log.warn('poe.ninja page: its answers cannot be read', err));
 }
 
-function isNinjaPage(url: string): boolean {
-  try {
-    const u = new URL(url);
-    return u.protocol === 'https:' && u.hostname === 'poe.ninja';
-  } catch {
-    return false;
-  }
-}
+/** The line over the page: what to press, and what happened. */
+const bar = (text: string) =>
+  `data:text/html;charset=utf-8,${encodeURIComponent(
+    `<!doctype html><title>poe.ninja</title><style>
+      html,body{margin:0;height:100%;background:#14110d;color:#e8dcc4;font:600 14px "Segoe UI",sans-serif;user-select:none}
+      p{margin:0;height:${BAR - 1}px;display:flex;align-items:center;padding:0 16px;border-bottom:1px solid #6b5430;box-sizing:border-box}
+      p::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:#d8a94b;margin-right:12px}
+    </style><p id="say" role="status">${text}</p>`,
+  )}`;
 
-function isBuildRequest(url: string): boolean {
-  try {
-    const u = new URL(url);
-    return u.hostname === 'poe.ninja' && u.pathname.startsWith(API_PATH);
-  } catch {
-    return false;
-  }
-}
+let open: { close(): void } | undefined;
 
-const notFound = () =>
-  new BuildSourceError("poe.ninja doesn't have that character. Check the link, or paste the build's Path of Building code instead.");
-
-/** The page's answer that has a Path of Building export in it, parsed. */
-export function readNinjaPage(pageUrl: string, timeoutMs = TIMEOUT_MS): Promise<unknown> {
-  if (!isNinjaPage(pageUrl)) return Promise.reject(new BuildSourceError("That isn't a poe.ninja page."));
+/** Shows a poe.ninja page over the app and resolves with the build the player copies on it. `base`: poe.ninja's address (tests have a page of their own). */
+export function readNinjaPage(pageUrl: string, parent?: BrowserWindow | null, base = NINJA): Promise<NinjaCopy> {
+  if (!sameOrigin(pageUrl, NINJA)) return Promise.reject(new BuildSourceError("That isn't a poe.ninja page."));
+  // One at a time: asked again (from the other page), the newer one counts.
+  open?.close();
+  const over = parent && !parent.isDestroyed() ? parent : undefined;
+  const area = over?.getContentBounds();
   const win = new BrowserWindow({
-    show: false,
-    width: 1280,
-    height: 900,
-    webPreferences: {
-      session: sessionFor(),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      webviewTag: false,
-      images: false,
-      spellcheck: false,
-      backgroundThrottling: false,
-    },
+    ...(over ? { parent: over } : {}),
+    width: Math.min(1360, Math.max(1000, (area?.width ?? 1400) - 80)),
+    height: Math.min(1000, Math.max(640, (area?.height ?? 900) - 40)),
+    minWidth: 720,
+    minHeight: 480,
+    title: 'poe.ninja',
+    backgroundColor: '#14110d',
+    autoHideMenuBar: true,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
-  const wc = win.webContents;
+  win.setMenuBarVisibility(false);
+  win.on('page-title-updated', (e) => e.preventDefault());
+  const isCharacter = (url: string) => /\/character\//.test(url);
+  void win.loadURL(bar(isCharacter(pageUrl) ? HOW : FIND)).catch(() => undefined);
+  const say = (text: string) => {
+    if (!win.isDestroyed()) void win.webContents.executeJavaScript(`document.getElementById('say').textContent = ${JSON.stringify(text)}`).catch(() => undefined);
+  };
+
+  const view = new WebContentsView({ webPreferences: { session: ninjaSession(), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false } });
+  win.contentView.addChildView(view);
+  const lay = () => {
+    const { width, height } = win.getContentBounds();
+    view.setBounds({ x: 0, y: BAR, width, height: Math.max(0, height - BAR) });
+  };
+  lay();
+  win.on('resize', lay);
+  const wc = view.webContents;
   wc.setAudioMuted(true);
-  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const elsewhere = (url: string) => {
+    if (/^https:\/\//.test(url)) void shell.openExternal(url);
+    else if (/^pob2?:/.test(url)) say('That button is for Path of Building itself. Press \u201cCopy PoB code\u201d next to it and the build loads here.');
+  };
+  wc.setWindowOpenHandler(({ url }) => {
+    elsewhere(url);
+    return { action: 'deny' };
+  });
   wc.on('will-navigate', (e, url) => {
-    if (!isNinjaPage(url)) e.preventDefault();
+    if (sameOrigin(url, base)) return;
+    e.preventDefault();
+    elsewhere(url);
+  });
+  const moved = () => say(isCharacter(wc.getURL()) ? HOW : FIND);
+  wc.on('did-navigate', moved);
+  wc.on('did-navigate-in-page', (_e, _url, isMainFrame) => {
+    if (isMainFrame) moved();
+  });
+  wc.on('did-fail-load', (_e, code, description, _url, isMainFrame) => {
+    // -3 is a load that another one took the place of, not a failure.
+    if (isMainFrame && code !== -3) say(`poe.ninja didn\u2019t open (${description || code}). Check your connection, then close this and try again.`);
   });
 
-  return new Promise<unknown>((resolve, reject) => {
-    let finished = false;
-    /** Build requests that answered 200, waiting for their body. */
-    const waiting = new Set<string>();
-    /** The last error status poe.ninja gave the page or its build request. */
-    let refused = 0;
-
-    const finish = (err: Error | undefined, value?: unknown) => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      try {
-        if (wc.debugger.isAttached()) wc.debugger.detach();
-      } catch {
-        // Already gone.
-      }
-      // Closed on the next turn: destroying a page inside one of its own events can crash Electron.
-      setImmediate(() => {
-        if (!win.isDestroyed()) win.destroy();
-      });
-      if (err) reject(err);
-      else resolve(value);
+  return new Promise<NinjaCopy>((resolve, reject) => {
+    let model: Record<string, unknown> | undefined;
+    const mine = {
+      close: () => {
+        if (!win.isDestroyed()) win.close();
+      },
     };
-
-    const timer = setTimeout(() => {
-      if (refused === 404) {
-        finish(notFound());
-        return;
-      }
-      finish(
-        new BuildSourceError(
-          refused
-            ? `poe.ninja wouldn't send the build (it answered ${refused}). Copy the Path of Building code from the character's page on poe.ninja and paste it here instead.`
-            : "poe.ninja didn't send the build in time. Try again, or copy the Path of Building code from the character's page on poe.ninja and paste it here.",
-        ),
-      );
-    }, timeoutMs);
-
-    wc.on('did-fail-load', (_e, code, description, _url, isMainFrame) => {
-      // -3 is a navigation that was replaced by another one, not a failure.
-      if (isMainFrame && code !== -3) finish(new BuildSourceError(`poe.ninja didn't open (${description || code}). Check your connection and try again.`));
+    open = mine;
+    win.on('closed', () => {
+      if (open === mine) open = undefined;
+      // A view outlives the window it was in.
+      if (!wc.isDestroyed()) wc.close();
+      reject(new BuildSourceError('poe.ninja was closed before \u201cCopy PoB code\u201d was pressed, so your build is as it was.'));
     });
-    wc.on('did-navigate', (_e, _url, status) => {
-      if (status === 404) finish(notFound());
-      // Cloudflare's check page comes back as 403 or 503 and then reloads itself, so this only notes it.
-      else if (status >= 400) refused = status;
-    });
-
-    const onMessage = (_event: unknown, method: string, params: Record<string, unknown>) => {
-      if (finished) return;
-      if (method === 'Network.responseReceived') {
-        const res = params.response as { url?: string; status?: number } | undefined;
-        if (!res?.url || !isBuildRequest(res.url)) return;
-        if (res.status === 200) waiting.add(String(params.requestId));
-        else if (res.status) refused = res.status;
-      } else if (method === 'Network.loadingFinished') {
-        const id = String(params.requestId);
-        if (!waiting.delete(id)) return;
-        void wc.debugger
-          .sendCommand('Network.getResponseBody', { requestId: id })
-          .then((body: { body: string; base64Encoded: boolean }) => {
-            const text = body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body;
-            const json: unknown = JSON.parse(text);
-            if (ninjaModel(json)) finish(undefined, json);
-          })
-          .catch((err: unknown) => log.warn('poe.ninja page: build answer unreadable', err));
-      }
-    };
-
     try {
-      wc.debugger.attach('1.3');
+      watchAnswers(wc, base, (answer) => {
+        if (answer.model) model = answer.model;
+        if (!answer.code || win.isDestroyed()) return;
+        const at = new URL(wc.getURL());
+        resolve({ code: answer.code, page: `${NINJA}${at.pathname}`, ...(model ? { model } : {}) });
+        // Closed on the next turn: destroying a page inside one of its own events can crash Electron.
+        setImmediate(mine.close);
+      });
     } catch (err) {
-      finish(new BuildSourceError(`poe.ninja couldn't be opened here (${err instanceof Error ? err.message : String(err)}).`));
+      reject(new BuildSourceError(`poe.ninja couldn't be opened here (${err instanceof Error ? err.message : String(err)}).`));
+      setImmediate(mine.close);
       return;
     }
-    wc.debugger.on('message', onMessage);
-    // Answered once the page's renderer is up, which is before the page asks for the build.
-    wc.debugger
-      .sendCommand('Network.enable', { maxResourceBufferSize: 32 * 1024 * 1024, maxTotalBufferSize: 64 * 1024 * 1024 })
-      .catch((err: unknown) => {
-        if (!finished) log.warn('poe.ninja page: network capture failed', err);
-      });
-    wc.loadURL(pageUrl).catch((err: unknown) => {
-      // loadURL rejects when the page's load is cut short; did-fail-load says why.
+    const at = new URL(pageUrl);
+    wc.loadURL(new URL(`${at.pathname}${at.search}`, base).href).catch((err: unknown) => {
+      // Cut short by another load, or did-fail-load says why.
       log.info('poe.ninja page: load ended early', err instanceof Error ? err.message : err);
     });
   });

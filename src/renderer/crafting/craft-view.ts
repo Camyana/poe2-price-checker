@@ -3,7 +3,8 @@
  * currencies on the left, the item with what it can roll in the middle, and
  * what was done to it on the right. Click a currency and it's used; point at
  * one and the list shows the chance of every mod it could add. The "+" beside
- * a mod in that list puts it on by hand.
+ * a mod in that list puts it on by hand, and the bars compare every way to get
+ * it (compare-view.ts).
  * The rules, the odds and the history are in src/core/crafting; crafting.ts
  * has the frame around this and the other screen.
  */
@@ -17,12 +18,14 @@ import {
   bundledCraftPools,
   cantSet,
   changeAffix,
+  compareWays,
   CraftSession,
   ESSENCE_TIERS,
   essenceActions,
   essenceText,
   familyRows,
   forgeActions,
+  hiddenOn,
   magicOnly,
   modText,
   nextOrb,
@@ -38,6 +41,7 @@ import {
   setMod,
   socketsOf,
   specialMods,
+  targetFrom,
   toggleOmen,
   wellChoices,
   type ActionTab,
@@ -51,12 +55,14 @@ import {
   type FamilyRow,
   type OmenId,
   type OrbTier,
+  type Scenario,
   type Side,
   type SpecialKind,
   type Step,
 } from '../../core/crafting';
+import { comparison } from './compare-view';
 import { button, el, pressed, type Child } from './dom';
-import { anvil, hiddenGlyphs, pencil, wellGlyph } from './glyphs';
+import { anvil, hiddenGlyphs, pencil, ranking, wellGlyph } from './glyphs';
 import { affixEditor, baseEditor } from './hand-view';
 import {
   affixRows,
@@ -116,6 +122,10 @@ let editingBase = false;
 const openFamilies = new Set<string>();
 /** The list on show, to start another at its top. */
 let shownList: ListId = list;
+/** The modifier whose every way is compared, in place of the list; the worst tier that will do. */
+let comparing: CraftMod | undefined;
+/** Where the list was before that. */
+let listScroll = 0;
 /** The step just taken: what it added lights up, and the info line tells what it removed. */
 let latest: Step | undefined;
 const HISTORY_KEY = 'crafting.history';
@@ -214,11 +224,13 @@ function setByHand(mod: CraftMod, flags?: AffixFlags): void {
 
 function pickPlace(next: Affix | Side): void {
   place = place === next ? undefined : next;
+  // What goes there is picked from the list.
+  if (place) comparing = undefined;
   if (place) list = typeof next === 'string' ? next : next.side;
   render();
 }
 
-const hidden = () => item().affixes.some((a) => a.pending?.kind === 'desecrated');
+const hidden = () => hiddenOn(item());
 
 // ---------------------------------------------------------------- currencies
 
@@ -251,7 +263,7 @@ function focus(action: CraftAction): void {
   focused = action;
   if (action.tier !== undefined) orbTier = action.tier;
   renderInfo();
-  renderRolls();
+  if (!comparing) renderRolls();
   fit();
 }
 
@@ -439,7 +451,7 @@ function renderInfo(): void {
   const action = marking ?? focused;
   if (!action) {
     info.replaceChildren(
-      changeLine() ?? el('div', 'info-text', 'Click a currency to use it on this copy of your item. Point at one to see what it does and the chance of every modifier. To set the item up by hand, press + beside a modifier in the list, or click a modifier on the item to change it.'),
+      changeLine() ?? el('div', 'info-text', 'Click a currency to use it on this copy of your item. Point at one to see what it does and the chance of every modifier. In the list, the bars beside a modifier compare every way to get it, and + sets it by hand. Click a modifier on the item to change it.'),
     );
     return;
   }
@@ -574,7 +586,8 @@ function renderItem(): void {
 /** The currency the chances are for: the one pointed at if it adds random mods, else the orb that would come next. */
 function rollingAction(): CraftAction | undefined {
   const ctx = session!.context(omens);
-  if (focused?.scenarios && !focused.check(ctx) && focused.scenarios(ctx).some((s) => s.add)) return focused;
+  // An essence says what it adds; the rest of the list is about chance.
+  if (focused?.scenarios && focused.tab !== 'essences' && !focused.check(ctx) && focused.scenarios(ctx).some((s) => s.add || s.draws || hiddenOn(s.item))) return focused;
   const next = nextOrb(item(), orbTier);
   return next && !next.check(ctx) ? next : undefined;
 }
@@ -604,6 +617,21 @@ function setButton(mod: CraftMod, flags?: AffixFlags): HTMLElement {
   return b;
 }
 
+/** Compares every way to get a modifier. */
+function compareButton(mod: CraftMod): HTMLElement {
+  const b = button('odds', () => compare(mod), ranking());
+  b.title = 'Best odds: compare every way to get it';
+  b.setAttribute('aria-label', `Best odds: ${modText(mod)}`);
+  return b;
+}
+
+function compare(mod: CraftMod | undefined): void {
+  if (mod && !comparing) listScroll = rolls.querySelector('.roll-list')?.scrollTop ?? 0;
+  comparing = mod;
+  place = undefined;
+  render();
+}
+
 function familyView(row: FamilyRow, rolling: boolean): HTMLElement {
   const expanded = openFamilies.has(row.key);
   const picked = row.tiers.find((t) => item().affixes.some((a) => a.mod === t.mod));
@@ -623,7 +651,7 @@ function familyView(row: FamilyRow, rolling: boolean): HTMLElement {
   );
   head.setAttribute('aria-expanded', String(expanded));
   const best = picked ?? row.tiers.find((t) => !t.tooHigh) ?? row.tiers[row.tiers.length - 1]!;
-  const line = el('div', 'family-row', head, setButton(best.mod));
+  const line = el('div', 'family-row', head, compareButton((row.tiers.find((t) => !t.tooHigh) ?? best).mod), setButton(best.mod));
   if (!expanded) return line;
   return el(
     'div',
@@ -637,6 +665,7 @@ function familyView(row: FamilyRow, rolling: boolean): HTMLElement {
         el('span', 'family-text', t.text, el('span', 'tier-level', `ilvl ${t.mod.level}`)),
         weightText(t.weight, t.guess),
         el('span', 'chance', rolling && t.chance ? percent(t.chance) : ''),
+        compareButton(t.mod),
         setButton(t.mod),
       ),
     ),
@@ -645,13 +674,15 @@ function familyView(row: FamilyRow, rolling: boolean): HTMLElement {
 
 const runeTag = (mod: CraftMod) => (mod.rune ? el('span', 'tt-tag rune-tag', RUNES.find((r) => r.id === mod.rune)!.label) : null);
 
-function specialRow(mod: CraftMod, tone: string, from?: string, flags?: AffixFlags): HTMLElement {
+function specialRow(mod: CraftMod, tone: string, from?: string, flags?: AffixFlags, chance?: number): HTMLElement {
   const tooHigh = mod.level > item().itemLevel;
   return el(
     'div',
     `special ${tone}${tooHigh ? ' off' : ''}`,
     el('span', 'family-text', modText(mod), tooHigh && el('span', 'tier-level', `ilvl ${mod.level}`)),
     from && el('span', 'tt-tag', from),
+    !!chance && el('span', 'chance', percent(chance)),
+    mod.side !== '-' && compareButton(mod),
     mod.side !== '-' && setButton(mod, flags),
   );
 }
@@ -659,12 +690,12 @@ function specialRow(mod: CraftMod, tone: string, from?: string, flags?: AffixFla
 const specials = (side: Side) => specialMods(pool(), side);
 
 /** What orbs don't add to a side, under the stats they do. */
-function specialRows(side: Side): HTMLElement[] {
+function specialRows(side: Side, chances: ReadonlyMap<CraftMod, number>): HTMLElement[] {
   return specials(side).flatMap(({ kind, mods }) => {
     const [title, note, tone] = SPECIALS[kind];
     const head = el('div', `special-head ${tone}`, title, el('span', 'special-note', note));
     head.dataset.kind = kind;
-    return [head, ...mods.map((m) => specialRow(m.mod, tone, m.from, m.flags))];
+    return [head, ...mods.map((m) => specialRow(m.mod, tone, m.from, m.flags, chances.get(m.mod)))];
   });
 }
 
@@ -685,23 +716,55 @@ function listBar(side: Side, scrollTo: (kind: SpecialKind) => void): HTMLElement
       ? el('span', 'list-hint picking', `+ replaces the picked ${name}`)
       : place === side
         ? el('span', 'list-hint picking', `+ fills the open ${name}`)
-        : el('span', 'list-hint', '+ sets it by hand'),
+        : el('span', 'list-hint', ranking(), ' best odds · + by hand'),
   );
 }
 
 /** Classes like jewels and swords have no published weights at all. */
 const allGuesses = () => pool().mods.every((m) => m.guess);
 
+const weightNote = () =>
+  allGuesses()
+    ? 'Nobody has published weights for this kind of item. These are stand-ins from other gear, so treat the chances as rough.'
+    : 'Weights are the community’s estimates; the game keeps the real ones to itself. ~ marks a stand-in.';
+
+/** What a chance in the list is the chance of. */
+function chanceLabel(action: CraftAction, scenarios: Scenario[]): string {
+  if (scenarios.some((s) => hiddenOn(s.item))) return `offered by ${action.id}`;
+  const count = Math.max(...scenarios.map((s) => s.add?.count ?? 1));
+  return `chance with ${action.id}${count > 2 ? ` (any of ${count})` : count > 1 ? ' (either one)' : ''}`;
+}
+
+function renderComparison(mod: CraftMod): void {
+  const scroll = rolls.querySelector('.ways')?.scrollTop ?? 0;
+  const [now, of] = [item(), pool()];
+  rolls.replaceChildren(
+    ...comparison({
+      pool: of,
+      mod,
+      tier: affixTier(of, { side: 'P', mod, values: [] }),
+      result: compareWays(pools, now, targetFrom(of, mod)),
+      note: weightNote(),
+      pick: compare,
+      close: () => compare(undefined),
+      redraw: () => (renderRolls(), fit()),
+    }),
+  );
+  rolls.querySelector('.ways')!.scrollTop = scroll;
+}
+
 function renderRolls(): void {
-  const scroll = shownList === list ? (rolls.querySelector('.roll-list')?.scrollTop ?? 0) : 0;
+  if (comparing) return renderComparison(comparing);
+  const from = rolls.querySelector('.roll-list:not(.ways)');
+  const scroll = shownList === list ? (from?.scrollTop ?? listScroll) : 0;
   shownList = list;
   const action = rollingAction();
   const ctx = session!.context(omens);
-  const chances = action ? odds(pool(), action.scenarios!(ctx)) : new Map<CraftMod, number>();
-  const several = action?.scenarios!(ctx).some((s) => (s.add?.count ?? 0) > 1);
+  const scenarios = action?.scenarios!(ctx) ?? [];
+  const chances = odds(pool(), scenarios);
   const side = list === 'corrupted' ? undefined : list;
   const body = side
-    ? [...familyRows(pool(), item(), side, chances).map((r) => familyView(r, !!action)), ...specialRows(side)]
+    ? [...familyRows(pool(), item(), side, chances).map((r) => familyView(r, !!action)), ...specialRows(side, chances)]
     : pool().corrupted.map((m) => specialRow(m, 'tone-corrupted'));
   const rows = el('div', 'roll-list', ...(body.length ? body : [el('div', 'empty', 'Nothing here for this item.')]));
   const jump = (kind: SpecialKind) => {
@@ -717,16 +780,14 @@ function renderRolls(): void {
         b.setAttribute('aria-selected', String(id === list));
         return b;
       }),
-      side && el('span', 'roll-for', action ? `Weight · chance with ${action.id}${several ? ' (first one)' : ''}` : 'Weight'),
+      side && el('span', 'roll-for', action ? `Weight · ${chanceLabel(action, scenarios)}` : 'Weight'),
     ),
     side ? listBar(side, jump) : el('div', 'list-bar', el('span', 'list-hint', 'Enchantments a Vaal Orb can add')),
     rows,
     el(
       'div',
       'roll-note',
-      allGuesses()
-        ? 'Nobody has published weights for this kind of item. These are stand-ins from other gear, so treat the chances as rough.'
-        : 'Weights are the community’s estimates; the game keeps the real ones to itself. ~ marks a stand-in.',
+      weightNote(),
     ),
   );
   rows.scrollTop = scroll;
@@ -821,7 +882,7 @@ export { render as renderCraft };
 export function craftOn(next: CraftItem): void {
   original = next;
   session = new CraftSession(pools, next);
-  latest = marking = choices = focused = place = undefined;
+  latest = marking = choices = focused = place = comparing = undefined;
   editingBase = false;
 }
 

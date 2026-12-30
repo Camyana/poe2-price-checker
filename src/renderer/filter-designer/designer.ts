@@ -28,13 +28,13 @@ import {
   EFFECT_COLORS,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
+  gambleRule,
   hexToRgba,
   listedItems,
   mergeCatalogs,
   MINIMAP_SHAPES,
   MINIMAP_SIZES,
   moveItem,
-  namedItems,
   otherConditions,
   parentTierOf,
   parentTiers,
@@ -56,16 +56,13 @@ import {
   clipFileName,
   clipVoice,
   isReactionClip,
-  isTtsClipFile,
   ORIGINAL_VOICE,
-  VOICES_FOLDER,
   scaledFiles,
   clampVolume,
   MAX_ALERT_VOLUME,
   MAX_SOUND_BYTES,
   voiceClipPath,
   voiceClips,
-  withVoiceReactions,
   type VoicePackInfo,
   type VoiceScale,
   tierLabel,
@@ -90,9 +87,6 @@ import {
   type SharedFilter,
   type SharedVoice,
   withoutGenerated,
-  withTts,
-  withItemSounds,
-  withRarityBorders,
   itemSounds,
   groupSounds,
   type SoundGroup,
@@ -127,6 +121,19 @@ import {
   uniquesByRule,
   uniquesOnBase,
   uniqueTierRules,
+  valueLists,
+  DEFAULT_UPDATE_HOURS,
+  retierByPrice,
+  retierText,
+  filterCatalog,
+  itemsWithOwnSound,
+  offTiersOf,
+  savedFilter,
+  scaleOf,
+  speakingVoices,
+  voiceOf,
+  voiceVolumeOf,
+  type SpeakingVoice,
   type UniqueItem,
   type UniquePlacement,
   type UniqueRuleGroup,
@@ -136,16 +143,21 @@ import type {
   FilterDesignerBridge,
   FilterListing,
   LoadedFilter,
+  PriceUpdateChange,
+  PriceUpdateEvent,
+  PriceUpdateState,
   ReloadInGameResult,
   StyleListing,
   TtsSettings,
   UniqueData,
 } from '../../shared/filter-designer-ipc';
+import type { AutoUpdateHost } from './auto-update-view';
 import * as preview from './preview';
 import { buildNavButton, renderBuildView, RELOAD_COMMAND } from './build-view';
 // Currency tab
-import { divinesText, exaltedPerDivine, formatExalted, marketCount, renderCurrencyView, type CurrencyHost } from './currency-view';
+import { divinesText, exaltedPerDivine, formatExalted, keepItem, keepUnique, marketCount, marketData, onTierPicksChanged, renderCurrencyView, tierPicks, type CurrencyHost } from './currency-view';
 import { chaseCard, type ChaseHost } from './chase-view';
+import { gambleCards } from './gamble-view';
 import { gearTierCard } from './gear-tier-view';
 // Simple mode: setup wizard and plain pages for new players
 import { icon as uiIcon } from './icons';
@@ -181,7 +193,7 @@ interface State {
    * What the middle column shows: one parent tier (S, A… across every tier
    * list), one detailed tier list, or the spoken names.
    */
-  view: 'parent' | 'tiers' | 'tts' | 'item' | 'currency' | 'build' | 'chase';
+  view: 'parent' | 'tiers' | 'tts' | 'item' | 'currency' | 'build' | 'chase' | 'gamble';
   /**
    * The item view's filters: rarity, where it drops, and the item's class;
    * `unique` names the unique it was opened for (it shows its base).
@@ -223,6 +235,8 @@ interface State {
   expanded: Set<number>;
   /** Rules whose list of uniques is unfolded on their tier card. */
   uniquesOpen: Set<number>;
+  /** Filters that update their price tiers by themselves. */
+  priceUpdates: PriceUpdateState;
   /** Where alert sound previews come from: the game, or why not. */
   soundNote: string;
   /** Simple mode (wizard and plain pages) or the full editor. Remembered. */
@@ -255,6 +269,7 @@ const state: State = {
   icons: new Map(),
   expanded: new Set(),
   uniquesOpen: new Set(),
+  priceUpdates: { hours: DEFAULT_UPDATE_HOURS, filters: [], last: {} },
   soundNote: 'Loading the game\'s alert sounds…',
   mode: initialMode(),
 };
@@ -292,7 +307,7 @@ function loadDocument(file: LoadedFilter): void {
   if (groups.length) {
     // Start on the top tier that has a rule switched on (S can be all commented out).
     if (!groups.some((g) => g.key === state.parentTier)) state.parentTier = (groups.find((g) => g.rules.some((r) => r.enabled)) ?? groups[0]!).key;
-    if (state.view !== 'tts' && state.view !== 'currency' && state.view !== 'build' && state.view !== 'chase') state.view = 'parent';
+    if (state.view !== 'tts' && state.view !== 'currency' && state.view !== 'build' && state.view !== 'chase' && state.view !== 'gamble') state.view = 'parent';
   } else if (state.view === 'parent') {
     state.view = 'tiers';
   }
@@ -344,6 +359,7 @@ function loadUniques(): Promise<void> {
       state.uniquesAt = Date.now();
       uniquesLoading = undefined;
       if (state.mode === 'simple') queueSimpleRender();
+      else if (state.view === 'gamble') renderAll();
       else renderSearch();
     });
   return uniquesLoading;
@@ -715,6 +731,72 @@ const shareHost: ShareHost = {
 };
 
 // ---------------------------------------------------------------------------
+// Automatic price updates (auto-update-view.ts): the main process re-tiers and
+// saves the file; the open copy follows it here.
+
+const autoUpdate: AutoUpdateHost = {
+  on: () => !!state.file && state.priceUpdates.filters.includes(state.file.path),
+  hours: () => state.priceUpdates.hours,
+  last: () => (state.file ? state.priceUpdates.last[state.file.path] : undefined),
+  running: () => !!state.file && state.priceUpdates.running === state.file.path,
+  setOn: async (on) => {
+    if (!state.file) return;
+    await changePriceUpdates({ filter: { path: state.file.path, on }, picks: tierPicks() });
+    if (!on) status('This filter keeps its tiers until you update them.');
+  },
+  setHours: (hours) => changePriceUpdates({ hours }),
+};
+
+async function changePriceUpdates(change: PriceUpdateChange): Promise<void> {
+  try {
+    state.priceUpdates = await api.setPriceUpdates(change);
+  } catch (err) {
+    status(`Could not change the price updates: ${reason(err)}`, true);
+  }
+  rerenderPrices();
+}
+
+/** Redraws where the updates show, if that is on screen. */
+function rerenderPrices(): void {
+  if (state.mode === 'simple') queueSimpleRender();
+  else currencyHost.rerender();
+}
+
+/** An update started or ended. When it saved the open filter, the open copy gets the same tiers. */
+async function onPriceUpdate({ state: updates, saved }: PriceUpdateEvent): Promise<void> {
+  state.priceUpdates = updates;
+  if (!saved || !state.doc || saved.path !== state.file?.path) return rerenderPrices();
+  const onDisk = serializeFilter(parseFilter(withoutGenerated(saved.text)));
+  if (isDirty()) {
+    // Edits not saved yet stay, and the same prices go into them.
+    const [market, uniques] = await Promise.all([api.market(), api.uniques()]);
+    if (saved.path !== state.file?.path) return;
+    edit((doc) => void retierByPrice(doc, { ...market, bases: uniques.bases, uniquePrices: uniques.prices }, tierPicks()), undefined, { inspector: false });
+  } else {
+    state.undo.push(currentText());
+    state.redo = [];
+    state.lastEditKey = undefined;
+    state.doc = parseFilter(onDisk);
+    state.version++;
+  }
+  state.savedText = onDisk;
+  state.diskText = saved.text;
+  const run = updates.last[saved.path];
+  const what = run && retierText(run);
+  renderAll();
+  if (what) status(`Prices updated: ${what}. ${isDirty() ? 'Your other changes are not saved yet.' : 'Reload in game to see it there.'}`);
+}
+
+/** With automatic updates on, a tier picked by hand is locked, or the next update would undo it. */
+function lockPick(name: string, target: FilterBlock): boolean {
+  if (!state.doc || !autoUpdate.on()) return false;
+  if (target.type === 'uniques') keepUnique(name, true);
+  else if (valueLists(state.doc).has(categoryKey(target))) keepItem(name, true);
+  else return false;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
 // The player's own filter styles (Style page)
 
 let styles: StyleListing = { folder: '', styles: [] };
@@ -760,11 +842,7 @@ const styleFiles: StyleFiles = {
 // Catalog: trade site items plus every item the filter names
 
 function rebuildCatalog(): void {
-  const fromFilter: CatalogItem[] = [];
-  if (state.doc) {
-    for (const [name, key] of namedItems(state.doc)) fromFilter.push({ name, category: categoryLabel(key) });
-  }
-  state.catalog = mergeCatalogs(state.tradeCatalog, fromFilter);
+  state.catalog = state.doc ? filterCatalog(state.doc, state.tradeCatalog) : mergeCatalogs(state.tradeCatalog);
   state.icons = new Map(state.catalog.filter((i) => i.icon).map((i) => [i.name, i.icon!]));
   matchTtsClips();
 }
@@ -836,14 +914,10 @@ function matchTtsClips(): void {
 // ships. Saving with a pack copies it into the game folder (installVoice).
 
 /** A voice the player can pick. Preview paths are clip paths (voiceClipPath). */
-interface VoiceChoice {
-  id: string;
+interface VoiceChoice extends SpeakingVoice {
   name: string;
   blurb: string;
-  files: string[];
   preview: { intro?: string; item?: string };
-  /** The pack's sample clips (none for the filter folder's own). */
-  sample?: string[];
 }
 
 let choicesCache: { files: string[]; packs: VoicePackInfo[]; choices: VoiceChoice[] } | undefined;
@@ -851,46 +925,37 @@ let choicesCache: { files: string[]; packs: VoicePackInfo[]; choices: VoiceChoic
 /** Voices that have item clips: the filter folder's own first, then the packs. */
 function voiceChoices(): VoiceChoice[] {
   if (choicesCache && choicesCache.files === state.tts.files && choicesCache.packs === state.tts.packs) return choicesCache.choices;
-  const choices: VoiceChoice[] = [];
-  const own = state.tts.files.filter(isTtsClipFile);
-  if (own.some((f) => !isReactionClip(f))) {
-    const named = (file: string) => (own.includes(file) ? file : undefined);
-    choices.push({
-      id: ORIGINAL_VOICE,
-      name: 'Original',
-      blurb: 'The clips in your filter folder.',
-      files: own,
-      preview: {
-        intro: named('_Woah Jackpot.mp3') ?? own.find(isReactionClip),
-        item: named('Divine Orb.mp3') ?? own.find((f) => !isReactionClip(f)),
-      },
-    });
-  }
-  for (const p of state.tts.packs) {
-    if (!p.files.some((f) => !isReactionClip(f))) continue;
-    choices.push({
-      id: p.id,
+  const choices = speakingVoices(state.tts.files, state.tts.packs).map((v): VoiceChoice => {
+    const p = state.tts.packs.find((pack) => pack.id === v.id);
+    if (!p) {
+      const named = (file: string) => (v.files.includes(file) ? file : undefined);
+      return {
+        ...v,
+        name: 'Original',
+        blurb: 'The clips in your filter folder.',
+        preview: {
+          intro: named('_Woah Jackpot.mp3') ?? v.files.find(isReactionClip),
+          item: named('Divine Orb.mp3') ?? v.files.find((f) => !isReactionClip(f)),
+        },
+      };
+    }
+    return {
+      ...v,
       name: p.name,
       blurb: p.blurb,
-      files: p.files,
-      sample: p.sample,
       preview: {
         intro: p.preview.intro ? voiceClipPath(p.id, p.preview.intro) : undefined,
         item: p.preview.item ? voiceClipPath(p.id, p.preview.item) : undefined,
       },
-    });
-  }
+    };
+  });
   choicesCache = { files: state.tts.files, packs: state.tts.packs, choices };
   return choices;
 }
 
 /** The voice this filter speaks in: its own pick, else the default, else the first one there is. */
 function currentVoice(): string {
-  const choices = voiceChoices();
-  const settings = state.tts.settings;
-  const wanted = (state.file && settings.voiceFor?.[state.file.name]) || settings.voice;
-  if (wanted && choices.some((v) => v.id === wanted)) return wanted;
-  return choices[0]?.id ?? ORIGINAL_VOICE;
+  return voiceOf(state.tts.settings, state.file?.name, voiceChoices());
 }
 
 /** The clips voice `id` speaks with in this filter: at the filter's scale, or at `scale`. */
@@ -901,8 +966,7 @@ function voiceFiles(id: string, scale: VoiceScale = currentScale()): string[] {
 
 /** Sample or Full for this filter: its own pick, else the default, else Full. */
 function currentScale(): VoiceScale {
-  const settings = state.tts.settings;
-  return (state.file && settings.scaleFor?.[state.file.name]) || settings.scale || 'full';
+  return scaleOf(state.tts.settings, state.file?.name);
 }
 
 /** Whether voice `id` has a sample to choose (the filter folder's own clips have none). */
@@ -980,7 +1044,7 @@ function voiceItemsAt(id: string, scale: VoiceScale): number {
   let n = voiceCountCache.counts.get(at);
   if (n === undefined) {
     const clips = voiceClips(id, voiceFiles(id, scale), state.catalog.map((i) => i.name)).clips;
-    n = planTts(state.doc, clips, new Set(state.tts.settings.muted), { offTiers: offTiers(), ownSounds: ownSounds(state.doc) }).filter((e) => e.status === 'spoken').length;
+    n = planTts(state.doc, clips, new Set(state.tts.settings.muted), { offTiers: offTiers(), ownSounds: itemsWithOwnSound(state.doc) }).filter((e) => e.status === 'spoken').length;
     voiceCountCache.counts.set(at, n);
   }
   return n;
@@ -992,9 +1056,7 @@ function voiceItemsAt(id: string, scale: VoiceScale): number {
  * alert volume, as before the setting existed.
  */
 function voiceVolume(): number | undefined {
-  const settings = state.tts.settings;
-  const own = state.file ? settings.voiceVolumeFor?.[state.file.name] : undefined;
-  return own ?? settings.voiceVolume;
+  return voiceVolumeOf(state.tts.settings, state.file?.name);
 }
 
 /** Sets the voice volume for the open filter, or (`everywhere`) the default for every filter. */
@@ -1058,8 +1120,7 @@ function ttsOn(): boolean {
 
 /** Parent tiers whose items keep their tier sound in this filter. */
 function offTiers(): Set<ParentTier> {
-  const list = state.file ? (state.tts.settings.offTiers?.[state.file.name] ?? []) : [];
-  return new Set(list.filter((t): t is ParentTier => t in PARENT_TIER_NAMES));
+  return offTiersOf(state.tts.settings, state.file?.name);
 }
 
 const ttsKey = () =>
@@ -1072,7 +1133,7 @@ function ttsPlan(): { plan: TtsPlanEntry[]; byItem: Map<string, TtsPlanEntry> } 
   if (!state.doc || !ttsAvailable()) return { plan: [], byItem: new Map() };
   const key = ttsKey();
   if (!planCache || planCache.version !== state.version || planCache.key !== key) {
-    const plan = planTts(state.doc, state.tts.clips, new Set(state.tts.settings.muted), { offTiers: offTiers(), ownSounds: ownSounds(state.doc) });
+    const plan = planTts(state.doc, state.tts.clips, new Set(state.tts.settings.muted), { offTiers: offTiers(), ownSounds: itemsWithOwnSound(state.doc) });
     planCache = { version: state.version, key, plan, byItem: new Map(plan.map((p) => [p.item, p])) };
   }
   return planCache;
@@ -1080,36 +1141,25 @@ function ttsPlan(): { plan: TtsPlanEntry[]; byItem: Map<string, TtsPlanEntry> } 
 
 let outputCache: { version: number; key: string; out: { text: string; rules: number; items: number } } | undefined;
 
-/** Items with a sound picked for them, which plays instead of their name. */
-const ownSounds = (doc: FilterDocument): Set<string> => new Set(itemSounds(doc).flatMap((s) => (s.unique ? [] : [s.item])));
-
-/**
- * The text Save writes: the rules, plus fresh rules for the sounds picked for
- * single items, and for spoken names while those are on, with reaction sounds
- * in the chosen voice. Off, reactions go back to the filter folder's own clips
- * where it has them.
- */
+/** The text Save writes, with how many items say their name in it (savedFilter in core/filter/filter-voice.ts). */
 function output(): { text: string; rules: number; items: number } {
-  // Borders first, so the [SAY] and [SOUND] copies are made of the [BORDER] rules too.
-  const text = withRarityBorders(currentText());
   const on = ttsOn();
   const key = `${on}#${on ? ttsKey() : ''}#${state.file?.name}`;
   if (!outputCache || outputCache.version !== state.version || outputCache.key !== key) {
-    let out: { text: string; rules: number; items: number };
-    if (!on) {
-      const plain = text.includes(`${VOICES_FOLDER}/`) ? withVoiceReactions(text, ORIGINAL_VOICE, state.tts.files) : text;
-      out = { text: withItemSounds(plain).text, rules: 0, items: 0 };
-    } else {
-      const voice = currentVoice();
-      const volume = voiceVolume();
-      // Item sounds go in after the reactions are in the voice: a picked file stays the one picked.
-      const sounds = withItemSounds(withVoiceReactions(text, voice, voiceFiles(voice), volume));
-      out = withTts(sounds.text, state.tts.clips, new Set(state.tts.settings.muted), {
-        offTiers: offTiers(),
-        volume,
-        ownSounds: state.doc ? ownSounds(state.doc) : undefined,
-      });
-    }
+    const voice = currentVoice();
+    const out = state.doc
+      ? savedFilter(state.doc, {
+          on,
+          voice,
+          scale: currentScale(),
+          files: voiceFiles(voice),
+          clips: state.tts.clips,
+          ownFiles: state.tts.files,
+          muted: state.tts.settings.muted,
+          offTiers: [...offTiers()],
+          volume: voiceVolume(),
+        })
+      : { text: '', rules: 0, items: 0 };
     outputCache = { version: state.version, key, out };
   }
   return outputCache.out;
@@ -1459,6 +1509,26 @@ function renderCategories(): void {
       h('span', { class: 'category-count' }, chased ? String(chased) : ''),
     ),
   );
+  // Gamble: bases worth an Orb of Chance.
+  const gambled = gambleRule(state.doc);
+  nav.append(
+    h(
+      'button',
+      {
+        class: `category gamble-entry${state.view === 'gamble' ? ' active' : ''}`,
+        id: 'gamble-view',
+        title: 'Bases worth an Orb of Chance, and the uniques they can become',
+        onclick: () => {
+          state.view = 'gamble';
+          state.blockId = undefined;
+          renderAll();
+        },
+      },
+      uiIcon('dice', 18),
+      h('span', { class: 'category-name' }, 'Gamble'),
+      h('span', { class: 'category-count' }, gambled ? String(baseTypes(gambled).length) : ''),
+    ),
+  );
   if (groups.length) {
     const off = offTiers();
     nav.append(h('div', { class: 'category-group' }, 'Tiers'));
@@ -1748,6 +1818,28 @@ function renderTiers(): void {
         h('div', { class: 'tiers-head' }, h('span', { class: 'head-icon' }, uiIcon('target', 22)), h('h1', {}, 'Chase bases')),
         h('section', { class: 'bx-card' }, chaseCard(host)),
         tiers && h('section', { class: 'bx-card' }, tiers),
+      ),
+    );
+    return;
+  }
+  if (state.view === 'gamble') {
+    const redraw = () => {
+      if (state.view === 'gamble') renderAll();
+    };
+    const cards = gambleCards({
+      doc: () => state.doc,
+      edit: (change) => edit(change),
+      status,
+      uniques: uniqueData,
+      market: () => marketData({ ...currencyHost, rerender: () => queueMicrotask(redraw) }),
+      rerender: redraw,
+    });
+    main.append(
+      h(
+        'div',
+        { class: 'bx bx-gamble' },
+        h('div', { class: 'tiers-head' }, h('span', { class: 'head-icon' }, uiIcon('dice', 22)), h('h1', {}, 'Gamble')),
+        ...cards.map((c) => h('section', { class: 'bx-card' }, c)),
       ),
     );
     return;
@@ -2776,6 +2868,7 @@ const currencyHost: CurrencyHost = {
     main.scrollTop = scroll;
     renderCategories();
   },
+  autoUpdate,
 };
 
 // ---------------------------------------------------------------------------
@@ -2952,6 +3045,7 @@ function move(name: string, target: FilterBlock): void {
     renderAll();
     const r = result!;
     let msg = `Moved ${name} to ${tierShort(target)}.`;
+    if (lockPick(name, target)) msg += ' Locked, so price updates leave it there.';
     if (r.disabled.length) msg += ` ${r.disabled.map(tierLabel).join(', ')} is now empty and switched off.`;
     if (r.shadowedBy) msg += ` Note: ${tierShort(r.shadowedBy)} comes earlier in the filter and still decides it.`;
     status(msg, !!r.shadowedBy);
@@ -2971,7 +3065,7 @@ function renderInspector(): void {
   const block = selectedBlock();
   if (block) panel.append(styleSection(block));
   else if (!state.item) {
-    panel.append(h('div', { class: 'empty' }, state.view === 'build' || state.view === 'chase' ? 'Every change here is one undo step (Ctrl+Z). Save writes the filter; Reload in game loads it there.' : state.view === 'parent' ? 'The Whole tier panel changes every rule at once. Pick one rule to fine-tune just that one.' : 'Select a tier to edit its style, or search for an item to see where it lands.'));
+    panel.append(h('div', { class: 'empty' }, state.view === 'build' || state.view === 'chase' || state.view === 'gamble' ? 'Every change here is one undo step (Ctrl+Z). Save writes the filter; Reload in game loads it there.' : state.view === 'parent' ? 'The Whole tier panel changes every rule at once. Pick one rule to fine-tune just that one.' : 'Select a tier to edit its style, or search for an item to see where it lands.'));
   }
 }
 
@@ -3501,6 +3595,9 @@ async function init(): Promise<void> {
     void refreshStyles();
   });
   api.onStylesChanged(() => void refreshStyles());
+  api.onPriceUpdate((event) => void onPriceUpdate(event).catch((err) => status(`Could not take over the new prices: ${reason(err)}`, true)));
+  // The updates go by the tier prices and locks kept here.
+  onTierPicksChanged(() => void api.setPriceUpdates({ picks: tierPicks() }).catch(() => undefined));
   $('category-filter').addEventListener('input', renderCategories);
   document.addEventListener('keydown', (e) => {
     // An open dialog closes itself, and what is under it stays.
@@ -3539,6 +3636,7 @@ async function init(): Promise<void> {
 
   renderAll();
   await loadTts();
+  state.priceUpdates = await api.setPriceUpdates({ picks: tierPicks() }).catch(() => state.priceUpdates);
   await refreshListing();
   const newest = state.listing?.files[0];
   if (newest) await openPath(newest.path);

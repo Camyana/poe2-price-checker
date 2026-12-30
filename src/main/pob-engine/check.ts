@@ -89,5 +89,13 @@ export async function checkPob(engine: PobEngine): Promise<{ before: number; aft
   need(items?.bases?.length && items.mods?.length && items.uniques?.length, 'no items to make');
   const bow = (await engine.itemCheck(BETTER_BOW)) as { text?: string; weapon?: { dps?: number } } | undefined;
   need(bow?.text && bow.weapon?.dps, "an item's numbers are missing");
+  // The Players like you tab: a support tried on the build, and the best stats for the bow.
+  const plan = await engine.playersPlan(CHECK_BUILD, { group: skill!.group, skill: skill!.skill, supports: ['Elemental Armament I'], uniques: ['Headhunter'] });
+  const measured = plan.targets.find((t) => t.dps > 0);
+  need(measured && plan.supports['Elemental Armament I'] && plan.uniques.Headhunter, 'nothing to try from what other players run');
+  const support = await engine.playersTry(CHECK_BUILD, { target: measured!, kind: 'support', name: 'Elemental Armament I' });
+  need(Number.isFinite(support.boss) && support.map > 0, "a popular support's numbers are missing");
+  const slot = await engine.playersSlot(CHECK_BUILD, measured!, 'Weapon 1');
+  need(slot.map && slot.map.best > slot.map.yours && slot.map.lines.length, "a slot's best stats are missing");
   return { before: dps!.before, after: dps!.after };
 }

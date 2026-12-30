@@ -1,17 +1,23 @@
 /**
  * The temple planner (Ctrl+Q over the Temple Console): marks where the dealt
  * cards and the player's medallions go on the game's own board to grow the
- * biggest snake, with a panel that lists them. The whole snake they are heading for is a tab away, so the
- * board stays clear while placing. src/main/temple-panel.ts
- * sends what it read off the screen over `window.temple`; plan-worker.ts works
- * the plan out (core/temple/snake.ts), a quick one first and better ones after.
+ * biggest snake, or the way to the Architect or Atziri when the player
+ * chases one of them, with a panel that lists them. The whole snake they are
+ * heading for is a tab away, so the board stays clear while placing. At the
+ * Architect's console it marks which Restricted Rooms go on the squares the
+ * game lights up (core/temple/rewards.ts).
+ * src/main/temple-panel.ts sends what it read off the screen over
+ * `window.temple`; plan-worker.ts works the plan out (core/temple/snake.ts), a
+ * quick one first and better ones after.
  *
  * The window covers the display. Clicks only land on the panel: main is told
  * when the pointer is over it, and lets the game have the rest.
  */
 import { ATZIRI_DOOR, builtRooms, emptyBoard, ENTRANCE, expectedLosses, viewBoard, type BoardView, type Tile, type TierCap } from '../../core/temple/board';
+import { FAR, toGo, type Chase } from '../../core/temple/chase';
 import { MEDALLIONS, medallionIcon, placeMedallions, withCards, type MedallionId } from '../../core/temple/medallions';
-import { isRoom, ROOM_IDS, tileIcon, tileName, type RoomId, type TileId } from '../../core/temple/rooms';
+import { planRewards, type RewardPlan } from '../../core/temple/rewards';
+import { isRestricted, isRoom, ROOM_IDS, SPECIAL_IDS, tileIcon, tileName, type RestrictedId, type RoomId, type TileId } from '../../core/temple/rooms';
 import { cellCentre, type MedallionSpot } from '../../core/temple/screen';
 import { followPlan, type Card, type PlanStep, type SnakePlan } from '../../core/temple/snake';
 import type { TempleBridge, TempleState } from '../../shared/temple-ipc';
@@ -45,6 +51,8 @@ interface Held {
 }
 /** What the player can place, as read or as they put it right: the cards, then the medallions that add a room. */
 let hand: Held[] = [];
+/** The Restricted Rooms on offer at the Architect's console. There are no other cards then. */
+let offers: { id: RestrictedId; at?: { x: number; y: number } }[] = [];
 /** The other medallions. */
 let tools: MedallionSpot[] = [];
 let handEdited = false;
@@ -59,6 +67,9 @@ const WIDTHS = { mine: [1200, 4000], fresh: [1200, 6000, 24000] };
 
 /** Cards the game deals: Legion and Transcendent Barracks come from Garrisons. */
 const DEALT: (RoomId | 'path')[] = [...ROOM_IDS.filter((id) => id !== 'legion' && id !== 'transcendent'), 'path'];
+const RESTRICTED: RestrictedId[] = SPECIAL_IDS.filter(isRestricted);
+/** Whether it's the Architect's console: Restricted Rooms to place. */
+const rewarding = () => offers.length > 0 || (!!state?.hand.rewards.length && !hand.length);
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -115,11 +126,18 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 // ---------------------------------------------------------------- settings kept on this PC
 
 const CAP_KEY = 'temple.tierFour';
+const CHASE_KEY = 'temple.chase';
 const PLACE_KEY = 'temple.panel';
 /** Tier IV rooms need an Atlas passive; one on the board says the player has it. */
 function tierCap(): TierCap {
   if (state?.board.some((t) => t?.tier === 4)) localStorage.setItem(CAP_KEY, '1');
   return localStorage.getItem(CAP_KEY) === '1' ? 4 : 3;
+}
+
+/** What the player heads for first; undefined for the longest snake. */
+function chased(): Chase | undefined {
+  const kept = localStorage.getItem(CHASE_KEY);
+  return kept === 'architect' || kept === 'atziri' ? kept : undefined;
 }
 
 // ---------------------------------------------------------------- the plan
@@ -136,12 +154,23 @@ function boardFor(v: View): (Tile | null)[] {
 
 function job(v = view): PlanJob {
   const mine = v !== 'fresh';
-  return { board: boardFor(v), hand: mine ? hand.map((h) => h.card) : [], cap: tierCap(), blocked: mine ? state!.unsure : [], widths: mine ? WIDTHS.mine : WIDTHS.fresh };
+  return {
+    board: boardFor(v),
+    hand: mine ? hand.map((h) => h.card) : [],
+    cap: tierCap(),
+    blocked: mine ? state!.unsure : [],
+    chase: chased(),
+    widths: mine ? WIDTHS.mine : WIDTHS.fresh,
+  };
 }
 
 /** Shows the plan for what's on screen, and has a better one looked for unless that's done. */
 function replan(): void {
   if (!state) return;
+  if (view === 'cards' && rewarding()) {
+    drawRewards();
+    return;
+  }
   if (view === 'cards' && !hand.length && !tools.length) {
     drawEmptyHand();
     return;
@@ -174,7 +203,7 @@ function render(name = shown): void {
     // The last plan stays up, dimmed, unless it's the other view's.
     if (document.body.dataset.view !== view) {
       plan.replaceChildren();
-      content.replaceChildren(tabs(), el('p', 'note', 'Working out the best snake...'));
+      content.replaceChildren(tabs(), chaseRow(), el('p', 'note', 'Working out the best snake...'));
     }
     return;
   }
@@ -286,7 +315,7 @@ function diamond(x: number, y: number, k: number): string {
   return `M${x} ${y - dy * k}L${x + dx * k} ${y}L${x} ${y + dy * k}L${x - dx * k} ${y}Z`;
 }
 
-function square(step: PlanStep, [x, y]: [number, number], number: number, medallion = false): SVGGElement {
+function square(step: { cell: number; id: TileId; role: PlanStep['role'] }, [x, y]: [number, number], number: number, medallion = false): SVGGElement {
   const { dx, dy } = state!.grid;
   const g = shape('g', { class: `square ${step.role} ${number ? 'now' : 'later'}${medallion ? ' medallion' : ''}`, 'data-cell': step.cell, 'data-room': step.id });
   g.append(shape('path', { d: diamond(x, y, 0.84), 'stroke-width': dy * (number ? 0.055 : 0.03) }));
@@ -355,15 +384,65 @@ function tabs(): HTMLElement {
   return el('div', 'tabs', tab('cards', 'My cards'), tab('plan', 'Full plan'), tab('fresh', 'Clean board'));
 }
 
+/** The choice of what to head for, with how far off it is once the cards are down. */
+function chaseRow(p?: SnakePlan, lines = view === 'fresh' ? [] : wayLines(p)): HTMLElement {
+  const choice = (chase: Chase | undefined, text: string, title: string) => {
+    const b = button(chased() === chase ? 'on' : '', () => {
+      if (chase) localStorage.setItem(CHASE_KEY, chase);
+      else localStorage.removeItem(CHASE_KEY);
+      replan();
+    }, text);
+    b.title = title;
+    b.setAttribute('aria-pressed', String(chased() === chase));
+    return b;
+  };
+  return el(
+    'div',
+    'chase',
+    el('span', 'chase-label', 'Chase'),
+    el(
+      'div',
+      'choices',
+      choice(undefined, 'Snake', 'The longest snake'),
+      choice('architect', 'Architect', 'The shortest way to the Architect'),
+      choice('atziri', 'Atziri', "The shortest way to Atziri's Chamber, then the Royal Access Chamber"),
+    ),
+    ...lines.map((line) => el('p', 'way', line)),
+  );
+}
+
+/** How far it is to what the player chases, before the cards go down and after. */
+function wayLines(p?: SnakePlan): string[] {
+  const chase = chased();
+  if (!chase) return [];
+  const before = toGo(state!.board);
+  const after = p ? toGo(withCards(state!.board, p)) : before;
+  const way = (name: string, part: 'architect' | 'door' | 'access') => {
+    const [was, left] = [before[part], after[part]];
+    if (was === undefined || left === undefined) return `${name}: not on the board.`;
+    if (was === 0) return `${name}: reached.`;
+    if (left === 0) return `${name}: these cards reach it.`;
+    if (left >= FAR) return `${name}: no way there over the free squares.`;
+    return `${name}: ${plural(left, 'more room')}${p && hand.length ? ' after these cards' : ''}.`;
+  };
+  if (chase === 'architect') return [way('The Architect', 'architect')];
+  const door = way("Atziri's Chamber", 'door');
+  // The chamber is gone after the visit that could reach it, so the door comes first.
+  if (after.access === undefined) return [door, `Royal Access Chamber: the Architect has it once killed. ${way('The Architect', 'architect')}`];
+  if (after.access === 0) return [door, way('Royal Access Chamber', 'access')];
+  return [door, `${way('Royal Access Chamber', 'access')}${after.door ? " Leave it until Atziri's Chamber is reached: it goes when the temple closes." : ''}`];
+}
+
 function drawPanel(p: SnakePlan, uses: ToolUse[], looking: boolean): void {
   const now = p.steps.filter((s) => s.card !== undefined);
   if (view === 'cards') {
-    content.replaceChildren(tabs(), handSection(p, now), ...toolSection(p, uses), cardsSummary(p, looking), footer());
+    content.replaceChildren(tabs(), chaseRow(p), handSection(p, now), ...toolSection(p, uses), cardsSummary(p, looking), footer());
     return;
   }
   const later = p.steps.filter((s) => s.card === undefined);
   content.replaceChildren(
     tabs(),
+    chaseRow(p),
     summary(p, looking),
     ...(view === 'plan' ? [handSection(p, now), ...toolSection(p, uses)] : []),
     wanted(later, view === 'plan' ? 'Still needed' : 'Rooms it takes'),
@@ -374,13 +453,66 @@ function drawPanel(p: SnakePlan, uses: ToolUse[], looking: boolean): void {
 
 /** Nothing to place: the board is left alone. */
 function drawEmptyHand(): void {
+  plan.replaceChildren();
+  drawAtOnce(chaseRow(), handSection(undefined, []));
+}
+
+/** A panel that needs no planner. */
+function drawAtOnce(...sections: Node[]): void {
   worker?.terminate();
   working = '';
-  plan.replaceChildren();
   panel.classList.remove('working');
-  content.replaceChildren(tabs(), handSection(undefined, []), footer());
+  content.replaceChildren(tabs(), ...sections, footer());
   document.body.dataset.view = view;
   document.body.dataset.ready = view;
+}
+
+// ---------------------------------------------------------------- the Architect's console
+
+/** Marks the Restricted Rooms to take, each on the lit square where it does the most. */
+function drawRewards(): void {
+  const { grid, board, lit, unsure } = state!;
+  const p = planRewards(board, offers.map((o) => o.id), lit, { chase: chased(), blocked: unsure });
+  plan.replaceChildren();
+  p.steps.forEach((step, n) => {
+    plan.append(square({ ...step, role: 'snake' }, cellCentre(grid, step.cell), n + 1));
+    const at = offers[step.card]!.at;
+    if (at) plan.append(badge(at.x + grid.dx * 1.56, at.y, n + 1));
+  });
+  drawAtOnce(chaseRow(undefined, rewardLines(p)), rewardSection(p));
+}
+
+/** What to know about the Royal Access Chamber, the one card here that isn't loot. */
+function rewardLines(p: RewardPlan): string[] {
+  const offered = offers.some((o) => o.id === 'access');
+  if (!offered) return chased() === 'atziri' ? wayLines() : [];
+  if (chased() !== 'atziri') return p.steps.some((s) => s.id === 'access') ? [] : ['The Royal Access Chamber is on offer: chase Atziri to have it placed.'];
+  const { door } = toGo(state!.board);
+  if (!p.steps.some((s) => s.id === 'access')) {
+    return state!.lit.length ? ["Every lit square would open the Royal Access Chamber before Atziri's Chamber is reached, and it would be lost."] : [];
+  }
+  return door ? [`Connect Atziri's Chamber (${plural(door, 'more room')}) before the Royal Access Chamber. That one is gone after the first visit that can reach it.`] : [];
+}
+
+function rewardSection(p: RewardPlan): HTMLElement {
+  const { lit, hand: read } = state!;
+  const section = el('div', 'section', sectionHead('Place now', 'Fix cards'));
+  if (offers.length && !lit.length) section.append(el('p', 'note', 'No square on the board is lit up. If you have a room left to place, pick up a card.'));
+  const row = (n: number, number: number | null, note: string) => cardRow(offers[n]!.id, number, note, () => changeOffers(offers.filter((_, i) => i !== n)));
+  p.steps.forEach((s, n) => section.append(row(s.card, n + 1, s.rooms === 0 ? 'opens now' : s.rooms >= FAR ? 'no way there yet' : `${plural(s.rooms, 'room')} off`)));
+  if (p.steps.length && p.unused.length) section.append(el('p', 'note', 'Leave these:'));
+  p.unused.forEach((n) => section.append(row(n, null, '')));
+  if (offers.some((o) => o.id === 'reward-unique')) section.append(el('p', 'note', "The Ancient Reliquary Vault's card names its unique. To take that room, remove others with Fix cards."));
+  const unknown = handEdited ? 0 : read.unknown.length;
+  if (unknown) section.append(el('p', 'note', `${plural(unknown, 'card')} covered or not recognised.`));
+  if (picking) section.append(picker(RESTRICTED, (id) => changeOffers([...offers, { id }])));
+  return section;
+}
+
+function changeOffers(next: typeof offers): void {
+  offers = next;
+  handEdited = true;
+  replan();
 }
 
 /** What the cards do for the temple once they're down. */
@@ -436,47 +568,55 @@ function summary(p: SnakePlan, looking: boolean): HTMLElement {
 }
 
 function handSection(p: SnakePlan | undefined, now: PlanStep[]): HTMLElement {
-  const section = el('div', 'section');
-  const edit = button('link-button', () => {
-    picking = !picking;
-    replan();
-  }, picking ? 'Done' : hand.length ? 'Fix cards' : 'Add cards');
-  section.append(el('div', 'section-head', el('span', '', 'Place now'), edit));
+  const section = el('div', 'section', sectionHead('Place now', hand.length ? 'Fix cards' : 'Add cards'));
   if (!hand.length && !picking) {
     section.append(el('p', 'note', view === 'cards' ? 'No room cards on screen. Once you have some, their best squares show on the board.' : 'No room cards on screen.'));
   }
   const row = (n: number, number: number | null, spare = false) => {
     const { card } = hand[n]!;
     const note = card.medallion ? (number ? 'medallion' : 'keep for later') : spare ? 'spare' : number ? '' : 'no good spot';
-    return el(
-      'div',
-      `card ${number ? '' : 'keep'}`.trim(),
-      number ? el('span', `number${card.medallion ? ' tool' : ''}`, String(number)) : null,
-      icon(card.id),
-      el('span', 'card-name', tileName(card.id)),
-      note && el('span', 'keep-note', note),
-      picking ? button('remove', () => changeHand(hand.filter((_, i) => i !== n)), '×') : null,
-    );
+    return cardRow(card.id, number, note, () => changeHand(hand.filter((_, i) => i !== n)), card.medallion);
   };
   now.forEach((s, n) => section.append(row(s.card!, n + 1, s.role === 'spare')));
   p?.unused.forEach((n) => section.append(row(n, null)));
   const unknown = handEdited ? 0 : state!.hand.unknown.length;
-  if (unknown) section.append(el('p', 'note', `${plural(unknown, 'card')} not recognised.`));
-  if (picking) {
-    section.append(
-      el(
-        'div',
-        'picker',
-        ...DEALT.map((id) => {
-          const b = button('pick', () => changeHand([...hand, { card: { id } }]), icon(id));
-          b.title = `Add ${tileName(id)}`;
-          b.setAttribute('aria-label', b.title);
-          return b;
-        }),
-      ),
-    );
-  }
+  if (unknown) section.append(el('p', 'note', `${plural(unknown, 'card')} covered or not recognised.`));
+  if (picking) section.append(picker(DEALT, (id) => changeHand([...hand, { card: { id } }])));
   return section;
+}
+
+/** A list of cards' title, with the button that puts them right. */
+function sectionHead(title: string, edit: string): HTMLElement {
+  const toggle = button('link-button', () => {
+    picking = !picking;
+    replan();
+  }, picking ? 'Done' : edit);
+  return el('div', 'section-head', el('span', '', title), toggle);
+}
+
+function cardRow(id: TileId, number: number | null, note: string, remove: () => void, medallion = false): HTMLElement {
+  return el(
+    'div',
+    `card ${number ? '' : 'keep'}`.trim(),
+    number ? el('span', `number${medallion ? ' tool' : ''}`, String(number)) : null,
+    icon(id),
+    el('span', 'card-name', tileName(id)),
+    note && el('span', 'keep-note', note),
+    picking ? button('remove', remove, '×') : null,
+  );
+}
+
+function picker<Id extends TileId>(ids: readonly Id[], add: (id: Id) => void): HTMLElement {
+  return el(
+    'div',
+    'picker',
+    ...ids.map((id) => {
+      const b = button('pick', () => add(id), icon(id));
+      b.title = `Add ${tileName(id)}`;
+      b.setAttribute('aria-label', b.title);
+      return b;
+    }),
+  );
 }
 
 function changeHand(held: Held[]): void {
@@ -613,6 +753,7 @@ api.onState((next) => {
     ...next.medallions.flatMap(({ room, x, y }) => (room ? [{ card: { id: room, medallion: true }, at: { x, y } }] : [])),
   ];
   tools = next.medallions.filter((m) => !m.room);
+  offers = next.hand.cards.length ? [] : next.hand.rewards.map(({ id, x, y }) => ({ id, at: { x, y } }));
   handEdited = false;
   picking = false;
   if (was?.plan) follow(was.plan, was);

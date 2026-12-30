@@ -19,6 +19,7 @@ import {
   type InstallVoiceResult,
   type LoadedFilter,
   type MarketData,
+  type PriceUpdateChange,
   type ReloadInGameResult,
   type SaveResult,
   type SoundFileListing,
@@ -29,6 +30,7 @@ import {
   type VoicePackListing,
 } from '../shared/filter-designer-ipc';
 import { FilterShare } from './filter-share';
+import { PriceUpdates } from './price-updates';
 import { findGameFolder, loadAlertSounds, rememberGameFolder } from './game-sounds';
 import { log } from './logger';
 import { StyleFolder } from './style-folder';
@@ -112,6 +114,33 @@ export class FilterDesigner {
     changed: () => void this.checkStyles().then(() => this.win && !this.win.isDestroyed() && this.win.webContents.send(FD_IPC.stylesChanged)),
   });
 
+  /** Filters that follow the prices by themselves, with or without the designer open. */
+  readonly priceUpdates = new PriceUpdates(join(app.getPath('userData'), 'filter-designer', 'price-updates.json'), {
+    prices: async () => {
+      const [market, uniques] = await Promise.all([this.loadMarket?.(true), this.uniqueData()]);
+      // A warning (logged by designerMarket) means these are old prices, kept because new ones didn't load.
+      if (!market?.items.length || market.warning) throw new Error("prices didn't load");
+      const { items, exaltedPerDivine, chaosPerDivine } = market;
+      return {
+        items: items.map(({ name, type, exalted }) => ({ name, type, exalted })),
+        exaltedPerDivine,
+        chaosPerDivine,
+        bases: uniques.bases,
+        uniquePrices: uniques.prices,
+      };
+    },
+    catalog: () => this.catalog(),
+    tts: async () => {
+      const [settings, clips, voices] = await Promise.all([this.ttsSettings(), this.ttsClips(), this.voicePacks()]);
+      return { settings, files: clips.files, packs: voices.packs };
+    },
+    installVoice: (id, scale) => this.installVoice(id, scale),
+    save: (path, text) => this.save(path, text),
+    changed: (event) => {
+      if (this.win && !this.win.isDestroyed()) this.win.webContents.send(FD_IPC.priceUpdate, event);
+    },
+  });
+
   constructor(
     private readonly loadStatic: () => Promise<TradeStaticGroup[]>,
     /** Currency Exchange prices for the Currency tab (designer-market.ts). */
@@ -146,6 +175,8 @@ export class FilterDesigner {
     ipcMain.handle(FD_IPC.market, (_e, refresh?: boolean) =>
       this.loadMarket ? this.loadMarket(refresh === true) : { items: [], source: 'none', warning: 'No price source is set up.' },
     );
+    ipcMain.handle(FD_IPC.priceUpdates, () => this.priceUpdates.state());
+    ipcMain.handle(FD_IPC.setPriceUpdates, (_e, change: PriceUpdateChange) => this.priceUpdates.change(change));
     ipcMain.handle(FD_IPC.starterFilter, () => this.starterFilter());
     ipcMain.handle(FD_IPC.shareCode, (_e, shared: SharedFilter) => {
       if (typeof shared?.name !== 'string' || typeof shared.text !== 'string') throw new Error('No filter to share.');
@@ -325,6 +356,7 @@ export class FilterDesigner {
       await rename(bak, `${target}.bak`).catch((err: Error) => log.warn(`Filter designer: kept ${bak}: ${err.message}`));
     }
     if (this.backedUp.delete(path)) this.backedUp.add(target);
+    await this.priceUpdates.renamed(path, target);
     log.info(`Renamed loot filter ${path} to ${target}`);
     return { name: checked.name, path: target };
   }
