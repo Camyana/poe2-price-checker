@@ -33,13 +33,14 @@
     </svg>
     <div id="app" class="app">
       <header id="topbar" class="panel glass titlebar topbar">
-        <span class="app-title">Crafting simulator</span>
+        <span class="app-title">Crafting</span>
         <nav id="modes" class="modes" role="tablist" aria-label="What to do"></nav>
         <span id="tools" class="tools"></span>
         <label class="size" title="The simulator's size">
           <input id="size" type="range" aria-label="Size" />
         </label>
         <button id="size-value" class="size-value" title="Back to 100%"></button>
+        <span id="views" class="segments views" role="group" aria-label="Simple or Advanced"></span>
         <button id="close" class="icon-button" title="Close (Esc). Your craft is kept." aria-label="Close">
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
             <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
@@ -47,6 +48,8 @@
         </button>
       </header>
       <div id="message" class="panel glass message"></div>
+      <!-- The simple view of either screen (simple-craft.ts, simple-plan.ts). -->
+      <div id="simple" class="sim simple"></div>
       <!-- Craft: currencies on a copy of the item (craft-view.ts). -->
       <div id="sim" class="sim">
         <aside id="menu" class="panel glass menu">

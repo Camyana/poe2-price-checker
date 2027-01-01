@@ -93,7 +93,7 @@ function fakeArt(): Record<string, string> {
   return art;
 }
 
-/** Stand-in class art sheet (2 x 2 cells), served for Path of Building's tree images. */
+/** Stand-in class art, served for poe2db's paintings. */
 const SHEET = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 300'><rect width='150' height='150' fill='#335'/><rect x='150' width='150' height='150' fill='#533'/><rect y='150' width='150' height='150' fill='#a63'/><rect x='150' y='150' width='150' height='150' fill='#353'/></svg>`;
 
 const setArt = (art: Record<string, string>) =>
@@ -108,7 +108,7 @@ const setRunning = (on: boolean) =>
 
 test('shows the play session from Client.txt and opens the features', async () => {
   const sheets: string[] = [];
-  await app.context().route('https://raw.githubusercontent.com/**', (route) => {
+  await app.context().route('https://cdn.poe2db.tw/image/Art/2DArt/BaseClassIllustrations/**', (route) => {
     sheets.push(route.request().url());
     return route.fulfill({ contentType: 'image/svg+xml', body: SHEET });
   });
@@ -117,8 +117,10 @@ test('shows the play session from Client.txt and opens the features', async () =
   await setArt(art);
 
   // The apps with their keys, then the settings pages. One line per tile.
-  await expect(page.locator('.tile-group h2')).toHaveText(['Apps', 'Settings']);
-  await expect(page.locator('[data-group="app"] .tile-name')).toHaveText(['Trade market', 'Path of Building', 'Currency exchange', 'Valuable bases', 'Loot filter designer', 'Money making guides', 'My sales', 'Map history']);
+  await expect(page.locator('.tile-group h2')).toHaveText(['Loot', 'Trade', 'Build', 'Settings']);
+  await expect(page.locator('[data-group="loot"] .tile-name')).toHaveText(['Loot filter designer', 'Money making guides', 'Map history']);
+  await expect(page.locator('[data-group="trade"] .tile-name')).toHaveText(['Currency exchange', 'Trade market', 'My sales', 'Valuable bases']);
+  await expect(page.locator('[data-group="build"] .tile-name')).toHaveText(['Path of Building']);
   await expect(page.locator('[data-group="settings"] .tile-name')).toHaveText(['Keybinds', 'Overlay appearance', 'General']);
   // The Trade market and the Path of Building page are works in progress, and the rail says so (only for them).
   await expect(page.locator('.wip-tag')).toHaveText(['WIP', 'WIP']);
@@ -133,9 +135,9 @@ test('shows the play session from Client.txt and opens the features', async () =
   await expect(page.locator('#clock')).toHaveText(/^1:1\d:\d\d$/);
   await expect(page.locator('#zone .zone-name')).toHaveText('Crimson Shores');
   await expect(page.locator('#zone .zone-meta')).toContainText('Map \u00b7 level 80');
-  await expect(page.locator('#stats .stat').nth(2).locator('.stat-value')).toHaveText('2');
-  await expect(page.locator('#stats .stat').nth(3).locator('.stat-value')).toHaveText('8m 00s');
-  await expect(page.locator('#stats .stat').nth(4).locator('.stat-value')).toHaveText('1');
+  await expect(page.locator('#stats .stat').nth(0).locator('.stat-value')).toHaveText('2');
+  await expect(page.locator('#stats .stat').nth(1).locator('.stat-value')).toHaveText('8m 00s');
+  await expect(page.locator('#stats .stat').nth(2).locator('.stat-value')).toHaveText('1');
   await expect(page.locator('.maps-table tbody tr')).toHaveCount(2);
   await expect(page.locator('.maps-table tr.current td').first()).toContainText('Crimson Shores');
 
@@ -147,6 +149,17 @@ test('shows the play session from Client.txt and opens the features', async () =
   await expect(page.locator('.char-stats .stat').last().locator('.stat-label')).toHaveText('Level 87 took');
   await expect(page.locator('.char-stats .stat').last().locator('.stat-value')).toHaveText('50m');
   await expect(page.locator('.progress-meta')).toContainText('to level 88');
+
+  // The in-game tools, as pictures; one opens its how-to.
+  await expect(page.locator('.tool .tool-name')).toHaveText(['Price check', 'Screen check', 'Crafting', 'Mod tiers', 'Campaign guide']);
+  await expect.poll(() => page.locator('.tool-art').evaluateAll((all) => all.every((n) => (n as HTMLImageElement).naturalWidth > 0))).toBe(true);
+  await expect(page.locator('.how')).toHaveCount(0);
+  await page.locator('[data-tool="tierCheck"]').click();
+  await expect(page.locator('.how-title')).toHaveText('Mod tiers');
+  await expect(page.locator('.how figcaption')).toHaveText(['Point at an item', 'Press', 'See how good each stat is']);
+  await expect(page.locator('.how-key')).toHaveText(['F6']);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.how')).toHaveCount(0);
 
   // Each tile has its own icon, and it loads.
   await expect(page.locator('.tile-icon')).toHaveCount(12);
@@ -160,8 +173,8 @@ test('shows the play session from Client.txt and opens the features', async () =
   await expect(page.locator('#zone .waystone')).toHaveCount(1);
   await expect(page.locator('.char-portrait')).toBeVisible();
   await expect(page.locator('#char-backdrop')).toHaveClass(/shown/);
-  expect(await page.locator('.char-portrait').evaluate((n) => (n as HTMLElement).style.backgroundPosition)).toBe('9.38% 90.63%');
-  expect(sheets.some((u) => u.endsWith('/TreeData/1_0/background-shadow.webp'))).toBe(true);
+  expect(await page.locator('.char-portrait').evaluate((n) => (n as HTMLElement).style.backgroundPosition)).toBe('50% 50%');
+  expect(sheets.some((u) => u.endsWith('/BaseClassIllustrations/ShadowInfiltratorAscendancy.webp'))).toBe(true);
   await page.screenshot({ path: join(root, 'e2e/screenshots', 'dashboard.png') });
 
   // A new level-up in the log shows up on its own.
@@ -272,7 +285,11 @@ test('changes hotkeys on the Keybinds page and shows the general settings', asyn
   await expect(page.locator('#settings-view')).toBeVisible();
   await expect(page.locator('#session-card')).toBeHidden();
   await expect.poll(title).toBe('Keybinds - PoE2 Buddy');
-  await expect(page.locator('.binds h2')).toHaveText(['In game', 'Windows']);
+  await expect(page.locator('.binds h2')).toHaveText(['In game', 'This window']);
+  // The keys few change wait in a folded card.
+  await expect(page.locator('.bind:visible')).toHaveCount(9);
+  await page.locator('.binds.fold > summary').click();
+  await expect(page.locator('.bind:visible')).toHaveCount(13);
   await expect(page.locator('.bind')).toHaveCount(13);
   const row = (id: string) => page.locator(`.bind[data-key="${id}"]`);
   await expect(row('priceCheck').locator('.keycap')).toHaveText('Ctrl+E');
@@ -328,8 +345,11 @@ test('changes hotkeys on the Keybinds page and shows the general settings', asyn
   // General: the game log, the account and the settings file.
   await page.locator('[data-feature="general"]').click();
   await expect.poll(title).toBe('General settings - PoE2 Buddy');
-  await expect(page.locator('.setting[data-setting="log"] .setting-value')).toHaveText(logPath);
+  await expect(page.locator('.setting[data-setting="log"] .setting-value')).toHaveText('Connected');
+  await expect(page.locator('.setting[data-setting="log"] .setting-value')).toHaveAttribute('title', logPath);
   await expect(page.locator('.setting[data-setting="account"] .setting-value')).toHaveText('Not signed in');
+  await expect(page.locator('.setting[data-setting="file"]')).toBeHidden();
+  await page.locator('.general.fold > summary').click();
   await expect(page.locator('.setting[data-setting="file"] .setting-value')).toHaveText(join(userData, 'config.json'));
   await page.screenshot({ path: join(root, 'e2e/screenshots', 'dashboard-general.png') });
 
@@ -393,4 +413,39 @@ test('shows a banner at the bottom while an update downloads and once it is read
   await expect.poll(pageBottom).toBeGreaterThan(top);
   await setUpdate({ kind: 'ready', version: '9.9.10' });
   await expect(banner.locator('.update-title')).toHaveText('Update ready: v9.9.10');
+});
+
+test('welcomes a new player once, in pictures', async () => {
+  await app.close();
+  const start = () =>
+    electron.launch({
+      args: [root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
+      env: { ...process.env, POE2PC_E2E: '1', POE2PC_USER_DATA: userData, POE2PC_CLIENT_LOG: logPath, POE2PC_WELCOME: '1' },
+    });
+  app = await start();
+  let page = await dashboardPage();
+  const card = page.locator('.how');
+  await expect(card).toHaveAttribute('data-page', 'hello');
+  // One page per in-game tool, then the apps.
+  for (const id of ['priceCheck', 'screenCheck', 'craftSim', 'tierCheck', 'guideToggle', 'apps']) {
+    await page.locator('.how .btn.primary').click();
+    await expect(card).toHaveAttribute('data-page', id);
+  }
+  await expect(page.locator('.how-app strong')).toHaveCount(8);
+  await page.screenshot({ path: join(root, 'e2e/screenshots', 'welcome.png') });
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('#tools-card')).toBeVisible();
+
+  // Seen once, it stays away; General brings it back.
+  await app.close();
+  app = await start();
+  page = await dashboardPage();
+  await expect(page.locator('#session-card')).toBeVisible();
+  await expect(page.locator('.how')).toHaveCount(0);
+  await page.locator('[data-feature="general"]').click();
+  await page.locator('.setting[data-setting="tour"] .btn').click();
+  await expect(page.locator('.how')).toHaveAttribute('data-page', 'hello');
+  await page.getByRole('button', { name: 'Skip' }).click();
+  await expect(page.locator('.how')).toHaveCount(0);
 });

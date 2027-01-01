@@ -15,5 +15,7 @@ export * from './pools';
 export * from './roll';
 export * from './runes';
 export * from './session';
+export * from './simple';
+export * from './stat-look';
 export * from './types';
 export * from './view';

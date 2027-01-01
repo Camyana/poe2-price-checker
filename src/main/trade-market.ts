@@ -9,13 +9,14 @@ import { buildSummary, GEAR_SLOTS, parseBuild, slotLabel, type PobBuild } from '
 import { applyEdits, hasEdits, isEditSlot, mergeItems, readEdits, type BuildEdits, type GemEdits } from '../core/pob/build-edits';
 import { buildEffect, diffItems, guessSlot, slotsFor } from '../core/pob/compare';
 import { supportGemArt, supportIcon } from '../core/pob/gem-art';
-import { gemChanges, matchPart, matchSkills, readGemEdit, type EngineGroup, type GemTipLine } from '../core/pob/gems';
+import { gemChanges, matchPart, matchSkills, readGemEdit, type EngineGroup, type GemTarget, type GemTipLine } from '../core/pob/gems';
 import { itemArt } from '../core/pob/item-art';
 import { untaggedText } from '../core/pob/item-maker';
 import { itemSockets, namedSockets, type ItemSocket } from '../core/pob/item-sockets';
 import { jewelArt } from '../core/pob/jewel-art';
 import { baseClass, isPobItemText, pobItemText } from '../core/pob/item';
 import { buildStats } from '../core/pob/stats';
+import { buildVitals, type Vitals } from '../core/pob/vitals';
 import { readJewelData, type JewelData } from '../core/pob/jewel-maker';
 import { fromEnginePassives, samePassives, toEnginePassives, type PobPassives, type TreePoints } from '../core/pob/tree';
 import type { PriceChecker } from '../core/pricing/price-checker';
@@ -53,6 +54,7 @@ import {
   type BuildEditsView,
   type BuildSource,
   type BuildState,
+  type BuildDamage,
   type BuildView,
   type CompareInput,
   type CompareResult,
@@ -208,7 +210,7 @@ interface LoadedState {
   /** The build as it is now, the changes made in the app in it (what Path of Building's engine loads). */
   xml: string;
   /** The build as imported, and its skills once Path of Building read it that way: "before", for what the changes do. */
-  own: { xml: string; skills?: SkillOption[]; groups?: EngineGroup[] };
+  own: { xml: string; skills?: SkillOption[]; groups?: EngineGroup[]; vitals?: Vitals };
   /** What was changed: gems and items. */
   edits: BuildEdits;
   /** Undo steps for each part, oldest first. */
@@ -233,6 +235,8 @@ interface LoadedState {
   skills?: SkillOption[];
   /** The skills Compare shows sheet DPS for. */
   picked: string[];
+  /** The build's damage, once Path of Building worked it out. */
+  damage?: BuildDamage;
   /** The passive tree as edited, once the Path of Building page asked for it. */
   tree?: TreeState;
 }
@@ -498,7 +502,7 @@ export class TradeMarketWindow {
     });
     win.webContents.on('did-attach-webview', (_e, guest) => this.attachGuest(guest));
     if (url) win.webContents.once('did-finish-load', () => this.navigate(url));
-    void win.loadFile(join(__dirname, '../renderer/trade-market/index.html'));
+    void win.loadFile(join(__dirname, '../renderer/trade-market/index.html'), modeQuery());
     this.win = win;
     return win;
   }
@@ -539,7 +543,7 @@ export class TradeMarketWindow {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (event) => event.preventDefault());
     win.webContents.once('did-finish-load', () => sendTab(win));
-    void win.loadFile(join(__dirname, '../renderer/pob/index.html'));
+    void win.loadFile(join(__dirname, '../renderer/pob/index.html'), modeQuery());
     this.pobWin = win;
     return win;
   }
@@ -791,6 +795,7 @@ export class TradeMarketWindow {
     if (this.loaded) state.view = this.loaded.view;
     if (this.loaded?.skills) state.skills = this.loaded.skills;
     if (this.loaded?.gems) state.gems = this.loaded.gems;
+    if (this.loaded?.damage) state.damage = this.loaded.damage;
     const edits = this.loaded && this.editsView(this.loaded);
     if (edits) state.edits = edits;
     if (this.buildLoading) state.loading = true;
@@ -1064,7 +1069,7 @@ export class TradeMarketWindow {
     const rev = loaded.rev;
     this.push();
     return pob.load(loaded.xml).then(
-      (info) => {
+      async (info) => {
         if (this.loaded !== loaded || loaded.rev !== rev) return;
         this.engineBusy = false;
         delete loaded.reading;
@@ -1075,11 +1080,14 @@ export class TradeMarketWindow {
         if (before) loaded.picked = movedPicks(loaded.picked, before, { skills: loaded.skills, groups: loaded.gems.groups });
         // The totals saved in the file are the build's from before the changes, and poe.ninja's files have none.
         if ((hasEdits(loaded.edits) || !Object.keys(loaded.build.stats).length) && info.totals && Object.keys(info.totals).length) useTotals(loaded, info.totals);
-        if (!hasEdits(loaded.edits)) loaded.own = { xml: loaded.own.xml, skills: loaded.skills, groups: loaded.gems.groups };
+        if (!hasEdits(loaded.edits)) loaded.own = { xml: loaded.own.xml, skills: loaded.skills, groups: loaded.gems.groups, ...(loaded.view.vitals ? { vitals: loaded.view.vitals } : {}) };
         const ids = new Set(loaded.skills.map((s) => s.id));
         loaded.picked = [...new Set(loaded.picked.map(skillIdOf))].filter((id) => ids.has(id)).slice(0, 6);
+        // The skill that does the damage: the main one in the file can be a gem that only sets off another (Projected Mirage).
+        loaded.damage = await this.buildDamage(loaded);
+        if (this.loaded !== loaded || loaded.rev !== rev) return;
         if (!loaded.picked.length) {
-          const main = loaded.skills.find((s) => s.main) ?? loaded.skills[0];
+          const main = loaded.skills.find((s) => s.id === loaded.damage?.id) ?? loaded.skills.find((s) => s.main) ?? loaded.skills[0];
           if (main) loaded.picked = [main.id];
         }
         this.push();
@@ -1097,6 +1105,23 @@ export class TradeMarketWindow {
         if (this.shown) this.sendSheet(this.shown, { state: 'failed', message: this.engineError });
       },
     );
+  }
+
+  /** The main skill group's damage a second, its hardest hitting part. Nothing when it does none, or PoB can't say. */
+  private async buildDamage(loaded: LoadedState): Promise<BuildDamage | undefined> {
+    const main = loaded.skills?.find((s) => s.main) ?? loaded.skills?.[0];
+    const group = main && parseSkillId(main.id)?.group;
+    if (!group) return undefined;
+    try {
+      const { targets } = await this.options.pob!.gemFits(loaded.xml, { kind: 'support', group });
+      const best = targets.reduce<GemTarget | undefined>((a, b) => (!a || b.dps > a.dps ? b : a), undefined);
+      if (!best || !(best.dps > 0)) return undefined;
+      const id = `${best.group}:${best.skill}`;
+      return { id, name: loaded.skills?.find((s) => s.id === id)?.name ?? best.name, dps: best.dps, ...(best.part ? { part: best.part } : {}) };
+    } catch (err) {
+      log.warn("Trade market: Path of Building couldn't say the build's damage", err);
+      return undefined;
+    }
   }
 
   /**
@@ -1203,6 +1228,7 @@ export class TradeMarketWindow {
       undo,
     };
     if (loaded.reading) view.working = true;
+    if (loaded.own.vitals) view.own = loaded.own.vitals;
     if (loaded.editSheet && hasEdits(loaded.edits)) view.sheet = loaded.editSheet;
     return view;
   }
@@ -1349,7 +1375,8 @@ export class TradeMarketWindow {
       if (!loaded.own.skills || !loaded.own.groups) {
         // Changes kept from last time: the imported build hasn't been read yet.
         const info = await pob.load(loaded.own.xml);
-        loaded.own = { xml: loaded.own.xml, skills: skillOptions(info), groups: this.gemsView(info, loaded.icons).groups };
+        const vitals = info.totals && buildVitals(info.totals);
+        loaded.own = { xml: loaded.own.xml, skills: skillOptions(info), groups: this.gemsView(info, loaded.icons).groups, ...(vitals ? { vitals } : {}) };
         if (stale()) return;
       }
       const skills = loaded.skills;
@@ -2545,6 +2572,12 @@ function withSockets<T extends { text: string; card: ItemCard }>(kept: T): T {
   }
 }
 
+/** Tests open the pages in a mode of their choosing; players' pages remember theirs (renderer/trade-market/mode.ts). */
+function modeQuery(): { query: { mode: string } } | undefined {
+  const mode = process.env.POE2PC_POB_MODE;
+  return mode ? { query: { mode } } : undefined;
+}
+
 /** Reads a build's XML and draws its slots. Throws PobBuildError when it isn't one. */
 function readBuild(xml: string, label: string, icons: Map<string, string>, source?: BuildSource): Pick<LoadedState, 'build' | 'parsed' | 'view'> {
   const build = parseBuild(xml);
@@ -2575,6 +2608,8 @@ function readBuild(xml: string, label: string, icons: Map<string, string>, sourc
   };
   if (build.ascendancy) view.ascendancy = build.ascendancy;
   if (build.passives) view.passives = build.passives;
+  const vitals = buildVitals(build.stats);
+  if (vitals) view.vitals = vitals;
   if (source) view.source = source;
   return { build, parsed, view };
 }
@@ -2582,7 +2617,8 @@ function readBuild(xml: string, label: string, icons: Map<string, string>, sourc
 /** The build's totals as Path of Building works them out now, in place of the ones saved with it. */
 function useTotals(loaded: LoadedState, totals: Record<string, number>): void {
   loaded.build.stats = { ...totals };
-  loaded.view = { ...loaded.view, stats: headlineStats(loaded.build), sheet: buildStats(loaded.build) };
+  const vitals = buildVitals(totals);
+  loaded.view = { ...loaded.view, stats: headlineStats(loaded.build), sheet: buildStats(loaded.build), ...(vitals ? { vitals } : {}) };
 }
 
 /** The skills picked for Compare, where they are after a change to the build. */

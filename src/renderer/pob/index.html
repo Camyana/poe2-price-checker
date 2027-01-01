@@ -10,6 +10,7 @@
     <!-- The Trade market's look (item cards, the equipment screen, Compare), then this page's layout. -->
     <link rel="stylesheet" href="../trade-market/market.css" />
     <link rel="stylesheet" href="pob.css" />
+    <link rel="stylesheet" href="simple.css" />
   </head>
   <body class="pob-page">
     <header class="topbar">
@@ -19,19 +20,12 @@
         <span class="wip-badge" title="Work in progress: this section is still being built. Things may change or break.">WIP</span>
       </div>
 
-      <nav id="pob-tabs" class="pob-tabs" role="tablist" aria-label="Path of Building">
-        <button class="pob-tab" role="tab" data-tab="items">Items</button>
-        <button class="pob-tab" role="tab" data-tab="make">Create item</button>
-        <button class="pob-tab" role="tab" data-tab="skills">Skills</button>
-        <button class="pob-tab" role="tab" data-tab="tree">Passive tree</button>
-        <button class="pob-tab" role="tab" data-tab="compare">Compare an item</button>
-        <button class="pob-tab" role="tab" data-tab="players">Players like you</button>
-        <button class="pob-tab" role="tab" data-tab="import">Import build</button>
-      </nav>
+      <nav id="pob-tabs" class="pob-tabs" role="tablist" aria-label="Path of Building"></nav>
 
       <div class="actions">
         <span id="engine-chip" class="engine-chip"></span>
         <button id="open-market" class="btn ghost" title="The trade site in the app">Trade market</button>
+        <span id="mode-slot"></span>
       </div>
     </header>
 

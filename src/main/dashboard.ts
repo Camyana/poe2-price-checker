@@ -7,6 +7,7 @@ import { updateBanner, type UpdateState } from '../core/update-status';
 import { DASHBOARD_IPC, type DashboardState, type PageArea } from '../shared/dashboard-ipc';
 import { HostedPage, type PageHost, type PageId, type PageShell } from './hosted-page';
 import { log } from './logger';
+import { pageQuery } from './page-query';
 import type { MapTracker } from './map-tracker';
 import type { SessionTracker } from './session-tracker';
 
@@ -423,7 +424,7 @@ export class DashboardWindow implements PageHost, PageShell {
       this.pages.clear();
     });
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    void win.loadFile(join(__dirname, '../renderer/dashboard/index.html'));
+    void win.loadFile(join(__dirname, '../renderer/dashboard/index.html'), pageQuery());
     this.timer = setInterval(() => void this.push(), REFRESH_MS);
     this.win = win;
     return win;

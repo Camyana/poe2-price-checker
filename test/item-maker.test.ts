@@ -276,3 +276,16 @@ describe('what PoB says about an item', () => {
     expect(alloys.every((a) => / Alloy$/.test(a.name) && a.bases.length)).toBe(true);
   });
 });
+
+describe('the simple item editor', () => {
+  it('shows the best of each rune, by what they do, and leaves out the ones limited to one', () => {
+    const gloves = maker.fresh(base('Furtive Wraps').id, 'Rare');
+    const names = maker.bestRunes(gloves, data.runes).map((r) => r.name);
+    expect(names).toEqual(['Body Rune', 'Desert Rune', 'Soul Core of Tacati', 'Greater Iron Rune']);
+  });
+
+  it('makes a plain item a rare with a name, and a flask magic', () => {
+    expect(maker.asRare(maker.fresh(base('Furtive Wraps').id, 'Normal'))).toMatchObject({ rarity: 'Rare', name: expect.stringMatching(/\w+ \w+/) });
+    expect(maker.asRare(maker.fresh(base('Ultimate Life Flask').id, 'Normal')).rarity).toBe('Magic');
+  });
+});

@@ -31,12 +31,14 @@ export function isViewId(value: unknown): value is ViewId {
   return VIEW_IDS.includes(value as ViewId);
 }
 
-/** 'app': opens in the main window. 'settings': keys and settings. */
-export type FeatureGroup = 'app' | 'settings';
+/** What a tile is for: drops and farming, buying and selling, the player's build, or the app itself. */
+export type FeatureGroup = 'loot' | 'trade' | 'build' | 'settings';
 
 /** The rail's sections, in order, with their headings. */
 export const FEATURE_GROUPS: { id: FeatureGroup; name: string }[] = [
-  { id: 'app', name: 'Apps' },
+  { id: 'loot', name: 'Loot' },
+  { id: 'trade', name: 'Trade' },
+  { id: 'build', name: 'Build' },
   { id: 'settings', name: 'Settings' },
 ];
 
@@ -44,7 +46,7 @@ export interface FeatureTile {
   id: FeatureId;
   group: FeatureGroup;
   name: string;
-  /** What it is for, in a few words: the tile's tooltip. */
+  /** What it is for, in a few plain words: the tile's tooltip, and its line in the welcome. */
   blurb: string;
   /** Hotkey as the player reads it ("Ctrl+D"); empty when it has none. */
   key: string;
@@ -83,84 +85,84 @@ export function tileIcon(id: FeatureId | 'home'): string {
 export function featureTiles(hotkeys: AppConfig['hotkeys'], opts: TileOptions): FeatureTile[] {
   const tiles: FeatureTile[] = [
     {
-      // 2026-12-21: work in progress (the player asked for it to say so).
-      id: 'tradeMarket',
-      group: 'app',
-      name: 'Trade market',
-      blurb: 'The trade site in the app, with search history, saved searches and Path of Building compare.',
-      key: '',
-      wip: true,
+      id: 'filterDesigner',
+      group: 'loot',
+      name: 'Loot filter designer',
+      blurb: 'Choose which drops you see, and how they look.',
+      key: keyLabel(hotkeys.filterDesigner),
     },
     {
-      // 2026-12-21: the player asked for a Path of Building section of its own (work in progress too).
-      id: 'pathOfBuilding',
-      group: 'app',
-      name: 'Path of Building',
-      blurb: 'Your build as an equipment screen, its skills and numbers; paste an item to see what it changes.',
+      id: 'moneyGuides',
+      group: 'loot',
+      name: 'Money making guides',
+      blurb: 'Farms that pay well, step by step.',
+      key: keyLabel(hotkeys.moneyGuides),
+    },
+    {
+      id: 'maps',
+      group: 'loot',
+      name: 'Map history',
+      blurb: 'Every map you ran and what dropped.',
       key: '',
-      wip: true,
     },
     {
       id: 'currencyExchange',
-      group: 'app',
+      group: 'trade',
       name: 'Currency exchange',
       blurb: 'What any currency is worth right now.',
       key: keyLabel(hotkeys.currencyExchange),
     },
     {
-      id: 'baseValues',
-      group: 'app',
-      name: 'Valuable bases',
-      blurb: 'What white bases sell for: exceptional ones and plain ones worth crafting on.',
+      // 2026-12-21: work in progress (the player asked for it to say so).
+      id: 'tradeMarket',
+      group: 'trade',
+      name: 'Trade market',
+      blurb: 'Search the trade site, and find past searches.',
       key: '',
-    },
-    {
-      id: 'filterDesigner',
-      group: 'app',
-      name: 'Loot filter designer',
-      blurb: 'Tiers, colours and sounds for drops.',
-      key: keyLabel(hotkeys.filterDesigner),
-    },
-    {
-      id: 'moneyGuides',
-      group: 'app',
-      name: 'Money making guides',
-      blurb: 'Farming strategies with live prices.',
-      key: keyLabel(hotkeys.moneyGuides),
+      wip: true,
     },
     {
       id: 'sales',
-      group: 'app',
+      group: 'trade',
       name: 'My sales',
-      blurb: 'Your trade listings, priced now.',
+      blurb: 'Your items for sale, and if the price is right.',
       key: '',
     },
     {
-      id: 'maps',
-      group: 'app',
-      name: 'Map history',
-      blurb: 'Every map, its valuable drops and clips of them.',
+      id: 'baseValues',
+      group: 'trade',
+      name: 'Valuable bases',
+      blurb: 'White items that sell for a lot.',
       key: '',
+    },
+    {
+      // 2026-12-21: the player asked for a Path of Building section of its own (work in progress too).
+      id: 'pathOfBuilding',
+      group: 'build',
+      name: 'Path of Building',
+      blurb: 'Your build in pictures, and what an item would change.',
+      key: '',
+      wip: true,
     },
     {
       id: 'keybinds',
       group: 'settings',
       name: 'Keybinds',
-      blurb: 'Every hotkey, and changing them.',
+      blurb: 'See and change your keys.',
       key: '',
     },
     {
       id: 'appearance',
       group: 'settings',
       name: 'Overlay appearance',
-      blurb: 'Theme, font and text size.',
+      blurb: 'Colours and text size.',
       key: '',
     },
     {
       id: 'general',
       group: 'settings',
       name: 'General',
-      blurb: 'Game log, account and settings file.',
+      blurb: 'Game link, account and tour.',
       key: '',
     },
   ];

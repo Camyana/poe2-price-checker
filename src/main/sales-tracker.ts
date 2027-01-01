@@ -34,6 +34,7 @@ import { TradeApiError, type TradeApi } from '../core/trade/trade-api';
 import { SALES_IPC, type QueueStatus, type SaleDetail, type SaleItemView, type SalesView, type ScanView } from '../shared/sales-ipc';
 import type { ConfigStore } from './config-store';
 import { log } from './logger';
+import { pageQuery } from './page-query';
 
 /** Share of each trade rate limit window the tracker leaves free for the player's own checks, and while they're away. */
 const DAY_RESERVE = 0.35;
@@ -175,7 +176,7 @@ export class SalesTracker {
     });
     win.on('closed', () => (this.win = null));
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    void win.loadFile(join(__dirname, '../renderer/sales/index.html'));
+    void win.loadFile(join(__dirname, '../renderer/sales/index.html'), pageQuery());
     this.win = win;
     // Opening the window looks for changes, unless that was done a moment ago or is only done by hand.
     const book = this.book();

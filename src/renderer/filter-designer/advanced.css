@@ -43,7 +43,8 @@
 .tts-scale .s-seg-btn { padding: 2px 8px; font-size: 11px; }
 /* With Sample/Full showing, a 1360px window (the default) runs out of room: Undo, Redo and Save as go to icons. */
 @media (max-width: 1480px) {
-  .mode-advanced .topbar:has(#tts-scale:not([hidden])) .edit-controls .btn-text { display: none; }
+  .mode-advanced .topbar:has(#tts-scale:not([hidden])) :is(.edit-controls .btn-text, .brand-name, .tts-count) { display: none; }
+  .mode-advanced .topbar:has(#tts-scale:not([hidden])) .brand { min-width: 0; }
 }
 /* With a voice menu the switch's words go (still read out by screen readers): the menu says what it is. */
 .tts-control.has-voices .tts-label {
@@ -53,6 +54,30 @@
 .mode-advanced .edit-controls .preview-volume { padding: 0 2px; gap: 5px; }
 .mode-advanced .edit-controls .preview-volume input[type='range'] { width: 58px; }
 .mode-advanced .edit-controls .preview-volume .pv-value { display: none; }
+/* A narrow page (the dashboard's list open beside it) keeps everything up to the Simple | Advanced switch in view:
+   words go before buttons do, and the tooltips still say them. */
+.brand, .edit-controls, .edit-controls > * { flex: none; }
+@media (max-width: 1240px) {
+  .brand { min-width: 0; }
+  .topbar { gap: 12px; }
+  .mode-advanced .edit-controls .btn-text { display: none; }
+  .mode-advanced .dirty { min-width: 0; white-space: nowrap; }
+}
+@media (max-width: 1120px) {
+  .edit-controls .preview-volume .pv-value { display: none; }
+  .mode-advanced .brand-name { display: none; }
+  .mode-advanced :is(.tts-count, .tts-scale) { display: none; }
+  .mode-advanced .topbar:has(.has-voices) .dirty { display: none; }
+  .file-pill { min-width: 0; max-width: 170px; }
+}
+@media (max-width: 960px) {
+  .topbar, .mode-simple .topbar { gap: 8px; padding-inline: 10px; }
+  .edit-controls { gap: 6px; }
+  .edit-controls .preview-volume input[type='range'] { width: 58px; }
+  .brand-name { display: none; }
+  .mode-advanced .edit-controls .preview-volume, .mode-advanced .dirty { display: none; }
+  .tts-voice { max-width: 96px; }
+}
 
 /* Layout ------------------------------------------------------------------ */
 .mode-advanced .layout { grid-template-columns: 272px minmax(0, 1fr) 356px; gap: 16px; padding: 16px; }

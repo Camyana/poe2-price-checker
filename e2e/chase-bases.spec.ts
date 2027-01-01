@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
 import { appPage } from './app-page';
+import { openRailPage } from './designer-pages';
 
 // "Chase bases": pick gear bases to stand out, on the Build page and on Simple mode's Class page.
 const root = join(__dirname, '..');
@@ -110,7 +111,7 @@ test('simple mode: chase bases on their own page', async () => {
   await expect(page.locator('#s-wizard')).toBeVisible();
   await page.locator('#s-wiz-close').click();
   await expect(page.locator('#s-wizard')).toHaveCount(0);
-  await page.locator('.s-rail-btn[data-page="chase"]').click();
+  await openRailPage(page, 'chase');
   await expect(page.locator('.s-head h1')).toHaveText('Chase bases');
   const card = page.locator('.ch');
   await expect(card).toBeVisible();
@@ -204,7 +205,7 @@ test('picking a base keeps the page where it is (advanced, simple, setup)', asyn
   await page.locator('#s-wiz-close').click();
   await expect(page.locator('#s-wizard')).toHaveCount(0);
 
-  await page.locator('.s-rail-btn[data-page="chase"]').click();
+  await openRailPage(page, 'chase');
   await expect(page.locator('.s-page .ch-row')).toHaveCount(9);
   for (let i = 0; i < 9; i++) await page.locator('.s-page .ch-row .ch-remove').first().click();
   await expect(page.locator('.s-page .ch-row')).toHaveCount(0);
@@ -216,7 +217,7 @@ test('chase whole groups: all rings and all amulets at item level 81+', async ()
   if (process.env.POE2PC_CHASE_FIXTURE) {
     await expect(page.locator('#s-wizard')).toBeVisible();
     await page.locator('#s-wiz-close').click();
-    await page.locator('.s-rail-btn[data-page="chase"]').click();
+    await openRailPage(page, 'chase');
   } else {
     await page.locator('#chase-view').click();
   }

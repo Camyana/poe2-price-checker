@@ -54,6 +54,8 @@ async function launch(withPob: boolean): Promise<Page> {
     env: {
       ...process.env,
       POE2PC_E2E: '1',
+      // The full page; Simple has a spec of its own (pob-simple.spec.ts).
+      POE2PC_POB_MODE: 'advanced',
       POE2PC_TRADE_BASE_URL: trade.url,
       POE2PC_NINJA_BUILDS: ninja.url,
       POE2PC_USER_DATA: userData,
@@ -86,7 +88,7 @@ test('asks for a build first, and says why nothing can be tried without Path of 
   await page.locator('.pob-tab', { hasText: 'Players like you' }).click();
   await expect(page.locator('.pl-blank h2')).toHaveText('Load your build first');
   await page.getByRole('button', { name: 'Import a build' }).click();
-  await expect(page.locator('.pob-tab.on')).toHaveText('Import build');
+  await expect(page.locator('.pob-tab.on')).toHaveText('Import');
   await page.getByText('Storm Ranger').first().click();
   await expect(page.locator('.side-name')).toHaveText('Deadeye');
   await page.locator('.pob-tab', { hasText: 'Players like you' }).click();
@@ -137,7 +139,8 @@ test('reads the poe.ninja page the player opens, tries what it lists on the buil
   const page = await launch(true);
   await page.getByText('Storm Ranger').first().click();
   await page.locator('.pob-tab', { hasText: 'Players like you' }).click();
-  await expect(page.locator('.pl-who')).toContainText('Deadeye');
+  // Path of Building takes a few seconds to start.
+  await expect(page.locator('.pl-who')).toContainText('Deadeye', { timeout: 30_000 });
   await expect(page.locator('.pl-who')).toContainText('Lightning Arrow');
   // Nothing is asked of poe.ninja until the player opens it.
   await expect(page.locator('.pl-start')).toBeVisible();

@@ -4,10 +4,14 @@
  * src/main/base-values.ts over `window.baseValues`, which sends the list
  * again after each base it prices; what is due when is
  * src/core/pricing/base-values.ts.
+ *
+ * Simple shows the ones worth a divine or more as picture cards; Advanced
+ * the table with filters, lower item levels and counts (view-mode.ts).
  */
 import { LOWER_FROM, SEARCH_GAP_MS, worthOf, type BaseKind, type BaseQuote } from '../../core/pricing/base-values';
 import { formatAmount, priceIn, UNIT_SHORT } from '../../core/pricing/exchange-lookup';
 import type { BaseRow, BaseValuesBridge, BaseValuesView } from '../../shared/base-values-ipc';
+import { viewSwitch } from '../view-mode';
 
 declare global {
   interface Window {
@@ -33,9 +37,11 @@ const stored = {
   get: (key: string) => localStorage.getItem(`bv:${key}`),
   set: (key: string, value: string) => localStorage.setItem(`bv:${key}`, value),
 };
+const mode = viewSwitch('bases', $('view-switch'), () => draw());
+const simple = () => mode.mode === 'simple';
 let view: BaseValuesView | undefined;
-let kind: KindFilter = KINDS.find((k) => k.id === stored.get('kind'))?.id ?? 'all';
-let min = MINS.find((m) => String(m) === stored.get('min')) ?? 1;
+let pickedKind: KindFilter = KINDS.find((k) => k.id === stored.get('kind'))?.id ?? 'all';
+let pickedMin = MINS.find((m) => String(m) === stored.get('min')) ?? 1;
 
 // ------------------------------------------------------------------ helpers
 
@@ -109,38 +115,79 @@ function lowerCell(row: BaseRow): HTMLElement {
   return cell;
 }
 
-function rowEl(row: BaseRow): HTMLElement {
-  const node = el('div', 'row');
-  node.dataset.key = row.key;
+/** Simple: the base's picture, its name as the filter shows it, what it needs and its price. */
+function cardEl(row: BaseRow): HTMLElement {
+  const top = row.levels[0]!;
+  const card = el('button', 'row base-card');
+  card.type = 'button';
+  card.dataset.key = row.key;
+  card.title = 'See these on the trade site, in your browser';
+  card.addEventListener('click', () => void api.openTrade(row.key, top.level));
+  const needs = el('div', 'needs');
+  if (row.kind === 'sockets') {
+    const pips = el('span', 'pips');
+    const sockets = row.min ?? 0;
+    pips.title = `${sockets} sockets`;
+    for (let i = 0; i < sockets; i++) pips.append(el('i'));
+    needs.append(pips);
+  } else if (row.kind === 'quality') needs.append(el('span', '', `${row.min}%+ quality`));
+  if (top.level) needs.append(el('span', '', `Item level ${top.level}+`));
+  card.append(artEl(row), plateEl(row), needs, top.quote ? priceEl(top.quote) : el('span', 'quiet', 'not priced yet'));
+  return card;
+}
+
+function artEl(row: BaseRow): HTMLElement {
   const art = el('div', 'art');
+  // A card without its picture shows the page's helmet, faintly, rather than a hole.
+  const stand = () => {
+    if (!simple()) return;
+    const img = el('img', 'art-none');
+    img.src = '../dashboard/icons/baseValues.png';
+    img.alt = '';
+    art.append(img);
+  };
   if (row.icon) {
     const img = el('img');
     img.src = row.icon;
     img.alt = '';
     img.loading = 'lazy';
-    img.addEventListener('error', () => img.remove());
+    img.addEventListener('error', () => {
+      img.remove();
+      stand();
+    });
     art.append(img);
-  }
-  const names = el('div', 'names');
-  const plate = el('span', 'plate', row.kind === 'plain' ? row.base : `Exceptional ${row.base}`);
-  plate.title = plate.textContent ?? '';
+  } else stand();
+  return art;
+}
+
+/** The base's name in its colours in the loot filter. */
+function plateEl(row: BaseRow): HTMLElement {
+  const plate = el('span', 'plate', row.kind === 'plain' || simple() ? row.base : `Exceptional ${row.base}`);
+  plate.title = row.kind === 'plain' ? row.base : `Exceptional ${row.base}`;
   plate.style.color = row.look?.text ?? 'var(--text)';
   plate.style.background = row.look?.background ?? 'rgba(0, 0, 0, 0.6)';
   plate.style.borderColor = row.look?.border ?? 'transparent';
+  return plate;
+}
+
+function rowEl(row: BaseRow): HTMLElement {
+  const node = el('div', 'row');
+  node.dataset.key = row.key;
+  const names = el('div', 'names');
   const what = el('span', 'what', whatText(row));
   if (row.unlisted) {
     const tag = el('span', 'unlisted', view?.filter ? 'Not on your filter’s list' : 'Not on NeverSink’s list');
     tag.title = 'The filter shows it like any other base with an extra socket, not as a valuable one';
     what.append(tag);
   }
-  names.append(plate, what);
+  names.append(plateEl(row), what);
 
   const top = row.levels[0]!;
   const trade = el('button', 'btn small', 'Trade');
   trade.title = 'Opens these listings on the trade site, in your browser';
   trade.addEventListener('click', () => void api.openTrade(row.key, top.level));
   node.append(
-    art,
+    artEl(row),
     names,
     priceCell('top', top.level, top.quote),
     lowerCell(row),
@@ -170,6 +217,9 @@ function segment(box: HTMLElement, options: { label: string; count?: number; act
 
 function draw(): void {
   if (!view) return;
+  // Simple has no filters: everything from a divine up.
+  const kind = simple() ? 'all' : pickedKind;
+  const min = simple() ? 1 : pickedMin;
   const { rows, scan, rates } = view;
 
   const top: Node[] = [];
@@ -196,8 +246,8 @@ function draw(): void {
     count: wanted.filter((r) => k.id === 'all' || r.kind === k.id).length,
     active: kind === k.id,
     pick: () => {
-      kind = k.id;
-      stored.set('kind', kind);
+      pickedKind = k.id;
+      stored.set('kind', k.id);
       draw();
     },
   })));
@@ -206,7 +256,7 @@ function draw(): void {
     label: m ? `${m}+ div` : 'Any price',
     active: min === m,
     pick: () => {
-      min = m;
+      pickedMin = m;
       stored.set('min', String(m));
       draw();
     },
@@ -217,10 +267,11 @@ function draw(): void {
   const few = shown.filter(tooFew);
   const list = $('list');
   const scroll = list.scrollTop;
-  const lines = shown.filter((r) => !tooFew(r)).map(rowEl);
-  if (few.length) lines.push(el('div', 'split', 'Fewer than 3 sellers, so only the cheapest ask'), ...few.map(rowEl));
+  const line = simple() ? cardEl : rowEl;
+  const lines = shown.filter((r) => !tooFew(r)).map(line);
+  if (few.length) lines.push(el('div', 'split', simple() ? 'Only one or two on sale' : 'Fewer than 3 sellers, so only the cheapest ask'), ...few.map(line));
   if (lines.length) list.replaceChildren(...lines);
-  else list.replaceChildren(el('div', 'empty', emptyText()));
+  else list.replaceChildren(el('div', 'empty', emptyText(min)));
   list.scrollTop = scroll;
 
   $('source').textContent = view.filter
@@ -228,7 +279,7 @@ function draw(): void {
     : 'The bases NeverSink’s filter marks as valuable: the filter picked in the game has no list of its own. Normal and uncorrupted only.';
 }
 
-function emptyText(): string {
+function emptyText(min: number): string {
   if (search.value.trim()) return 'No base here matches that.';
   if (view?.scan.running) return 'Nothing yet. Bases show up here as they are priced.';
   if (!min) return 'No bases.';

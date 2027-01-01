@@ -167,7 +167,8 @@ export function placeItem(doc: FilterDocument, name: string, skip?: (block: Filt
   return { block: decided, decorators, listedIn, conditions: decided ? otherConditions(decided) : [] };
 }
 
-function isLevelingOnly(block: FilterBlock): boolean {
+/** A rule that stops before endgame ("AreaLevel <= 64"). */
+export function isLevelingOnly(block: FilterBlock): boolean {
   const area = findLine(block, 'AreaLevel');
   return !!area && (area.operator === '<=' || area.operator === '<') && Number(area.values[0]) < 65;
 }
@@ -320,10 +321,16 @@ export function addBaseType(block: FilterBlock, name: string): void {
   line.raw = undefined;
 }
 
-/** Every distinct base type named anywhere in the filter, with its tier list. */
+/**
+ * Every distinct base type named anywhere in the filter, with its tier list.
+ * The player's overrides stand first in the file but are no list of their own,
+ * so an item keeps the list the filter has it in.
+ */
 export function namedItems(doc: FilterDocument): Map<string, string> {
   const out = new Map<string, string>();
-  for (const block of blocks(doc)) {
+  const isPick = (b: FilterBlock) => b.type === 'overrides' && isCustomRule(b);
+  const all = blocks(doc);
+  for (const block of [...all.filter((b) => !isPick(b)), ...all.filter(isPick)]) {
     for (const name of listedItems(block)) if (!out.has(name)) out.set(name, categoryKey(block));
   }
   return out;

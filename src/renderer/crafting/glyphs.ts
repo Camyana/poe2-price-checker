@@ -59,7 +59,7 @@ export const hiddenGlyphs = (side: 'P' | 'S', label: string) => draw(WORDS[side]
 /** One rune, for the Well of Souls itself. */
 export const wellGlyph = () => draw([['eye']], 'Well of Souls');
 
-function shape(cls: string, d: string): SVGSVGElement {
+export function shape(cls: string, d: string): SVGSVGElement {
   const svg = document.createElementNS(NS, 'svg');
   svg.classList.add(cls);
   svg.setAttribute('viewBox', '0 0 24 24');

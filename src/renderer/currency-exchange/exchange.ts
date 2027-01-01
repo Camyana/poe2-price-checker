@@ -4,6 +4,9 @@
  * hour price history, and convert an amount of one item into another.
  * Prices come from src/main/currency-exchange.ts over `window.currencyExchange`;
  * the search and price maths are src/core/pricing/exchange-lookup.ts.
+ *
+ * Simple shows picture tiles, the most traded first; Advanced the full table
+ * with units, trends and volumes (view-mode.ts).
  */
 import type { MarketRates } from '../../core/pricing/currency-market';
 import {
@@ -27,6 +30,7 @@ import {
 } from '../../core/pricing/exchange-lookup';
 import type { HistoryRange, PriceHistory } from '../../core/pricing/types';
 import type { CurrencyExchangeBridge, ExchangeData } from '../../shared/currency-exchange-ipc';
+import { viewSwitch } from '../view-mode';
 import { priceChart, sparkline } from './chart';
 
 declare global {
@@ -58,7 +62,17 @@ let items: LookupItem[] = [];
 let byId = new Map<string, LookupItem>();
 let byName = new Map<string, LookupItem>();
 let unit: Unit = UNITS.includes(stored.get('unit') as Unit) ? (stored.get('unit') as Unit) : 'auto';
+/** Simple's first category: what players trade most. */
+const POPULAR = 'popular';
+const POPULAR_COUNT = 40;
+const view = viewSwitch('exchange', $('view-switch'), () => {
+  if (category === POPULAR || category === 'all') category = simple() ? POPULAR : 'all';
+  renderAll();
+});
+const simple = () => view.mode === 'simple';
 let category = stored.get('category') ?? 'all';
+// Simple has Popular where Advanced has All items.
+if (category === 'all' || category === POPULAR) category = simple() ? POPULAR : 'all';
 let sort: { key: SortKey; desc: boolean } = { key: 'value', desc: true };
 /** A header clicked while searching sorts the results; otherwise they keep the best match first. */
 let searchSorted = false;
@@ -107,10 +121,15 @@ function on<T extends HTMLElement>(node: T, event: string, handler: (e: Event) =
   return node;
 }
 
-function icon(item: LookupItem | undefined, size: 'sm' | 'md' | 'xl', name = item?.name ?? '?'): HTMLElement {
+function icon(item: LookupItem | undefined, size: 'xs' | 'sm' | 'md' | 'lg' | 'xl', name = item?.name ?? '?'): HTMLElement {
   const frame = h(`span.icon.${size}`);
-  if (item?.icon) frame.append(h('img', { src: item.icon, alt: '', loading: 'lazy', draggable: 'false' }));
-  else frame.append(h('span.icon-fallback', null, name.slice(0, 1)));
+  const letter = () => h('span.icon-fallback', null, name.slice(0, 1));
+  if (item?.icon) {
+    const img = h('img', { src: item.icon, alt: '', loading: 'lazy', draggable: 'false' });
+    // Art that won't load leaves the item's initial, not a broken picture.
+    img.addEventListener('error', () => img.replaceWith(letter()));
+    frame.append(img);
+  } else frame.append(letter());
   return frame;
 }
 
@@ -192,7 +211,7 @@ function setData(next: ExchangeData): void {
   const names = $('cx-names');
   names.replaceChildren(...[...items].sort((a, b) => a.name.localeCompare(b.name)).map((i) => h('option', { value: i.name })));
   showNotice(next.warning);
-  if (category !== 'all' && category !== 'pinned' && !items.some((i) => i.type === category)) category = 'all';
+  if (category !== 'all' && category !== 'pinned' && category !== POPULAR && !items.some((i) => i.type === category)) category = 'all';
   if (pendingSelect) {
     const name = pendingSelect;
     pendingSelect = undefined;
@@ -250,6 +269,11 @@ function renderUnits(): void {
 
 // ------------------------------------------------------------------ categories and list
 
+/** The category that holds every item: Popular searches them all too. */
+function everything(): string {
+  return simple() ? POPULAR : 'all';
+}
+
 function query(): string {
   return search.value.trim();
 }
@@ -258,8 +282,13 @@ function computeVisible(): LookupItem[] {
   const q = query();
   const matches = q ? findItems(items, q) : items;
   let list = matches;
+  if (category === POPULAR && !q) {
+    visible = sortItems(matches, 'volume', true).slice(0, POPULAR_COUNT);
+    renderCats(matches);
+    return visible;
+  }
   if (category === 'pinned') list = matches.filter((i) => pinned.has(i.id));
-  else if (category !== 'all') list = matches.filter((i) => i.type === category);
+  else if (category !== 'all' && category !== POPULAR) list = matches.filter((i) => i.type === category);
   visible = q && !searchSorted ? list : sortItems(list, sort.key, sort.desc);
   renderCats(matches);
   return visible;
@@ -269,9 +298,19 @@ function renderCats(matches: LookupItem[]): void {
   const counts = new Map<string, number>();
   for (const i of matches) counts.set(i.type, (counts.get(i.type) ?? 0) + 1);
   const pinnedCount = matches.filter((i) => pinned.has(i.id)).length;
-  const entry = (id: string, label: string, count: number) =>
+  // Each category's picture: its most traded item with art.
+  const art = new Map<string, LookupItem>();
+  for (const i of items) if (i.icon && (i.volume ?? 0) >= (art.get(i.type)?.volume ?? 0)) art.set(i.type, i);
+  const divine = byId.get('divine');
+  const entry = (id: string, label: string, count: number, face?: LookupItem) =>
     on(
-      h(`button.cat${category === id ? '.active' : ''}${count ? '' : '.empty'}`, { type: 'button', 'data-cat': id }, h('span.cat-name', null, label), h('span.cat-count', null, String(count))),
+      h(
+        `button.cat${category === id ? '.active' : ''}${count ? '' : '.empty'}`,
+        { type: 'button', 'data-cat': id },
+        simple() ? (face ? icon(face, 'xs') : h('span.icon.xs', null, h('span.icon-fallback', null, id === 'pinned' ? '★' : '∗'))) : null,
+        h('span.cat-name', null, label),
+        h('span.cat-count', null, String(count)),
+      ),
       'click',
       () => {
         category = id;
@@ -282,10 +321,11 @@ function renderCats(matches: LookupItem[]): void {
   const known = new Set(CATEGORIES.map((c) => c.type));
   const extra = [...counts.keys()].filter((t) => !known.has(t)).map((type) => ({ type, label: categoryLabel(type) }));
   $('cats').replaceChildren(
-    entry('pinned', '★ Pinned', pinnedCount),
-    entry('all', 'All items', matches.length),
+    ...(simple()
+      ? [entry(POPULAR, 'Popular', matches.length, divine), ...(pinned.size ? [entry('pinned', 'Pinned', pinnedCount)] : [])]
+      : [entry('pinned', '★ Pinned', pinnedCount), entry('all', 'All items', matches.length)]),
     h('div.cat-rule'),
-    ...[...CATEGORIES, ...extra].filter((c) => items.some((i) => i.type === c.type)).map((c) => entry(c.type, c.label, counts.get(c.type) ?? 0)),
+    ...[...CATEGORIES, ...extra].filter((c) => items.some((i) => i.type === c.type)).map((c) => entry(c.type, c.label, counts.get(c.type) ?? 0, art.get(c.type))),
   );
 }
 
@@ -314,6 +354,18 @@ function renderListHead(): void {
       });
     }),
   );
+}
+
+/** Simple: an item as a picture, its name and its price. */
+function tile(item: LookupItem): HTMLElement {
+  const t = h(
+    `div.row.tile${item.id === selectedId ? '.selected' : ''}`,
+    { role: 'option', 'aria-selected': String(item.id === selectedId), 'data-id': item.id, 'data-item': item.name, title: item.name },
+    icon(item, 'lg'),
+    h('span.name', null, item.name),
+    itemPrice(item),
+  );
+  return on(t, 'click', () => select(item.id));
 }
 
 function row(item: LookupItem): HTMLElement {
@@ -356,17 +408,17 @@ function renderList(resetScroll = false): void {
           ? `Nothing here matches "${q}".`
           : 'Nothing in this category.';
     const empty = h('div.list-empty', null, why);
-    if (q && category !== 'all' && findItems(items, q).length) {
+    if (q && category !== 'all' && category !== POPULAR && findItems(items, q).length) {
       empty.append(' ', on(h('button.link', { type: 'button' }, 'Search all items'), 'click', () => {
-        category = 'all';
-        stored.set('category', 'all');
+        category = everything();
+        stored.set('category', category);
         renderList(true);
       }));
     }
     listEl.replaceChildren(empty);
     return;
   }
-  listEl.replaceChildren(...visible.map(row));
+  listEl.replaceChildren(...visible.map(simple() ? tile : row));
   if (resetScroll) listEl.scrollTop = 0;
   listEl.querySelector('.row.selected')?.scrollIntoView({ block: 'nearest' });
 }
@@ -408,7 +460,9 @@ function selectByName(name: string): void {
   }
   search.value = '';
   searchSorted = false;
-  if (category !== 'all' && category !== item.type) category = 'all';
+  // Simple's Popular only holds the most traded: the item's own category has it.
+  if (simple()) category = item.type;
+  else if (category !== 'all' && category !== item.type) category = 'all';
   selectedId = '';
   renderList();
   select(item.id, true);
@@ -530,12 +584,12 @@ function renderDetail(): void {
         null,
         h('div.hero-cat', null, categoryLabel(item.type)),
         h('h1.item-name', null, item.name),
-        h('div.hero-price', null, itemPrice(item, 'price.big')),
+        h('div.hero-price', null, itemPrice(item, 'price.big'), simple() ? changeEl(item.change) : null),
         others.length ? h('div.alt-prices', null, h('span.eq', null, '='), ...others.flatMap((p, i) => (i ? [h('span.dot', null, '·'), p] : [p]))) : null,
       ),
       pin,
     ),
-    h(
+    simple() ? null : h(
       'div.facts',
       null,
       item.change !== undefined ? fact('7 days', changeEl(item.change), 'Price change over the last 7 days') : null,
@@ -547,7 +601,7 @@ function renderDetail(): void {
       'div.actions',
       null,
       on(h('button.btn.gold', { type: 'button', id: 'open-trade', title: 'Opens its bulk offers on the trade site, in your browser' }, 'Open on trade site'), 'click', () => void openTrade(item)),
-      on(h('button.btn', { type: 'button', id: 'copy-price', title: 'Copies "Name: price" to paste in chat' }, 'Copy price'), 'click', () => void copyPrice(item)),
+      simple() ? null : on(h('button.btn', { type: 'button', id: 'copy-price', title: 'Copies "Name: price" to paste in chat' }, 'Copy price'), 'click', () => void copyPrice(item)),
     ),
   );
 
@@ -562,7 +616,8 @@ function renderDetail(): void {
   );
   const chartCard = h('div.card.chart-card', null, h('div.card-head', null, h('span.card-title', null, 'Price history'), h('div.range-toggle', null, ...rangeButtons)), chartBody);
 
-  detailEl.replaceChildren(hero, chartCard, converter());
+  // Simple: converting before the history, as more players come for it.
+  detailEl.replaceChildren(hero, ...(simple() ? [converter(), chartCard] : [chartCard, converter()]));
   renderChart(item, chartBody);
 }
 
@@ -662,7 +717,7 @@ let lastQuery = '';
 search.addEventListener('input', () => {
   const q = query();
   // A new search looks through every category; a category clicked after that narrows it.
-  if (q && !lastQuery && category !== 'all') category = 'all';
+  if (q && !lastQuery) category = everything();
   if (!q) searchSorted = false;
   lastQuery = q;
   renderList(true);
@@ -692,7 +747,9 @@ document.addEventListener('keydown', (e) => {
   const inSearchOrList = e.target === search || !isField(e.target);
   if (inSearchOrList && (key === 'ArrowDown' || key === 'ArrowUp')) {
     e.preventDefault();
-    move(key === 'ArrowDown' ? 1 : -1);
+    // Tiles: a row of them at a time.
+    const step = simple() ? getComputedStyle(listEl).gridTemplateColumns.split(' ').length : 1;
+    move(key === 'ArrowDown' ? step : -step);
     return;
   }
   if (inSearchOrList && (key === 'PageDown' || key === 'PageUp')) {

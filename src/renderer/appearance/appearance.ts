@@ -130,7 +130,6 @@ function themeCard(theme: OverlayTheme): HTMLElement {
     { type: 'button', class: 'theme', role: 'radio', 'data-theme': theme.id, title: theme.blurb },
     sample,
     el('span', { class: 'theme-name' }, theme.name),
-    el('span', { class: 'theme-blurb' }, theme.blurb),
   );
   card.addEventListener('click', () => update({ appearance: { theme: theme.id } }));
   return card;
@@ -144,7 +143,6 @@ function fontCard(font: (typeof OVERLAY_FONTS)[number]): HTMLElement {
     { type: 'button', class: 'font', role: 'radio', 'data-font': font.id, title: font.blurb },
     sample,
     el('span', { class: 'font-name' }, font.name),
-    el('span', { class: 'font-blurb' }, font.blurb),
   );
   card.addEventListener('click', () => update({ appearance: { font: font.id } }));
   return card;
@@ -211,7 +209,7 @@ function slider(spec: SliderSpec): HTMLElement {
   sliderInputs.set(spec.id, { input, value, spec });
   return el(
     'div',
-    { class: 'slider' },
+    { class: 'slider', title: spec.hint },
     el('div', { class: 'slider-head' }, el('label', { for: spec.id }, spec.label), value),
     el('div', { class: 'slider-row' }, less, input, more),
     el('p', { class: 'hint', id: `${spec.id}-hint` }, spec.hint),
@@ -254,6 +252,8 @@ function paintOwnThemes(): void {
     }),
   );
   ownThemesEl.hidden = !own.themes.length;
+  // A player with themes of their own finds them first.
+  document.getElementById('own')!.classList.toggle('has-themes', own.themes.length > 0);
 }
 
 function added(result: ThemeAdded, edit: boolean): void {
@@ -683,7 +683,7 @@ function tierSample(): HTMLElement {
         el(
           'div',
           { class: 'mod-body' },
-          el('div', { class: 'mod-head' }, el('span', { class: 'pill subtle side' }, side), el('span', { class: 'affix' }, affix), el('span', { class: 'mod-level' }, 'lvl 80')),
+          el('div', { class: 'mod-head' }, el('span', { class: 'pill subtle side' }, side), el('span', { class: 'affix' }, affix), el('span', { class: `tier-word ${cls}` }, tier === 'T1' ? 'Best' : 'Great')),
           el('div', { class: 'mod-lines' }, el('div', {}, text)),
           el('div', { class: 'roll' }, el('div', { class: 'roll-bar' }, fill), el('span', { class: 'roll-text' }, `${roll}%  ·  ${range}`)),
         ),

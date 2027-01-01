@@ -296,6 +296,7 @@ export function dropGoneUniques(doc: FilterDocument, known: UniqueBase[]): strin
   for (const base of gone) {
     for (const rule of rules) removeBaseType(rule, base);
     removeOverride(doc, base);
+    removeOverride(doc, base, true);
     const sound = { item: base, unique: true };
     if (itemSoundFor(doc, sound)) removeItemSound(doc, sound);
   }

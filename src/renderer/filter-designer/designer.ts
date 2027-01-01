@@ -161,6 +161,7 @@ import { gambleCards } from './gamble-view';
 import { gearTierCard } from './gear-tier-view';
 // Simple mode: setup wizard and plain pages for new players
 import { icon as uiIcon } from './icons';
+import { drawSwitch } from '../view-mode';
 import { closeWizardIfOpen, openWizard, renderSimple, setupPending, showPage, simplePage, type SimpleHost } from './simple-view';
 import { defaultLabel, itemSoundField, ruleSoundRow, tierSoundChanged, useDefaultSounds, type SoundHost } from './sound-view';
 import { openPaste, openShare, type ShareHost } from './share-view';
@@ -324,8 +325,8 @@ function loadDocument(file: LoadedFilter): void {
 }
 
 /**
- * "New uniques got a tier from their poe.ninja price instead of NeverSink's
- * magenta warning: Pragmatism, … (330 bases)." Priciest first when priced.
+ * "New uniques added to your filter: Pragmatism, … (330 bases)." Priciest
+ * first when priced.
  */
 /** How long unique prices are used before asking again (poe.ninja updates about hourly). */
 const UNIQUES_REUSE_MS = 15 * 60 * 1000;
@@ -406,8 +407,8 @@ function uniquesNote(placed: UniquePlacement[]): string {
   fresh.sort((a, b) => (b.top?.value ?? 0) - (a.top?.value ?? 0));
   const names = [...new Set(fresh.flatMap((p) => (p.top ? [p.top.name, ...p.uniques] : p.uniques)))];
   const shown = names.length ? `${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''} ` : '';
-  const how = placed.some((p) => p.top) ? 'got a tier from their poe.ninja price' : 'now look like regular uniques';
-  return `New uniques ${how}, not NeverSink's magenta warning: ${shown}(${placed.length} bases).`;
+  const count = `${placed.length} ${placed.length === 1 ? 'base' : 'bases'}`;
+  return names.length ? `New uniques added to your filter: ${shown}(${count}).` : `New uniques added to your filter (${count}).`;
 }
 
 /** "Fixed Uncut Skill Gem (Level 18) (hidden): it is now one of your overrides, at the top of the filter." */
@@ -1399,9 +1400,10 @@ function renderModeControls(dirty: boolean): void {
   const simple = state.mode === 'simple';
   document.body.classList.toggle('mode-simple', simple);
   document.body.classList.toggle('mode-advanced', !simple);
-  const toggle = $('mode-toggle');
-  toggle.replaceChildren(uiIcon(simple ? 'gear' : 'wand', 16), simple ? 'Advanced' : 'Simple');
-  toggle.title = simple ? 'The full editor: every rule, colour and condition' : 'Back to the simple pages';
+  drawSwitch($('mode-toggle'), state.mode, (mode) => mode !== state.mode && setMode(mode), {
+    simple: 'Pictures and big buttons',
+    advanced: 'The full editor: every rule, colour and condition',
+  });
   // Both modes share the look of the top bar: the filter pill, and buttons with icons.
   $('save').replaceChildren(uiIcon(dirty || !simple ? 'download' : 'check', 16), dirty || !simple ? 'Save' : 'Saved');
   // Words in a span: a crowded Advanced bar shows these three as icons (advanced.css).
@@ -3562,7 +3564,6 @@ async function init(): Promise<void> {
     toggleFileMenu(false);
     void openFromDialog();
   });
-  $('mode-toggle').addEventListener('click', () => setMode(state.mode === 'simple' ? 'advanced' : 'simple'));
   $('file-pill').addEventListener('click', () => (state.mode === 'simple' ? openWizard(simpleHost, 'filter') : toggleFileMenu()));
   document.addEventListener('mousedown', (e) => {
     if (fileMenuOpen() && !(e.target as HTMLElement).closest('.file-wrap')) toggleFileMenu(false);

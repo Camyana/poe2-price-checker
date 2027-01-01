@@ -379,7 +379,7 @@ export function chaseCard(host: ChaseHost): HTMLElement {
     h(
       'div',
       { class: 'ch-head' },
-      h('div', {}, h('h2', { class: 'ch-title' }, 'Chase bases'), h('div', { class: 'ch-hint' }, 'Bases, or whole groups like all Rings, that stand out at any strictness.')),
+      h('div', {}, h('h2', { class: 'ch-title' }, 'Chase bases'), h('div', { class: 'ch-hint' }, 'Pick a base, or a whole group like Rings. It always stands out.')),
       lookRow,
     ),
     list,

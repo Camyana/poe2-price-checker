@@ -130,11 +130,11 @@ function render(state: GuideState): void {
     upcoming.replaceChildren(el('span', 'then', 'End of the guide'));
   }
 
-  $('keys').textContent = `${arrows(state.hotkeys.prev)} / ${arrows(state.hotkeys.next)}`;
+  $('keys').textContent = `Back ${arrows(state.hotkeys.prev)}  ·  Next ${arrows(state.hotkeys.next)}`;
   $('lock').hidden = state.locked;
   const logLine = $('log');
   logLine.hidden = !!state.logPath;
-  logLine.textContent = 'Client.txt not found: steps move by hotkey only. Set it from the tray menu.';
+  logLine.textContent = 'Can\'t follow you yet. Use the keys above, or set the game folder in the app under General.';
 
   fit();
 }

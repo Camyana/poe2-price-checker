@@ -318,3 +318,50 @@ button { cursor: pointer; }
   .list-head, .row { grid-template-columns: 28px minmax(140px, 1fr) 108px 64px 70px; }
   .trend-col .spark { display: none; }
 }
+
+/* Simple view: picture tiles, no units, trends or volumes ------------------ */
+body.simple .units, body.simple #refresh, body.simple .list-head, body.simple .cat-count, body.simple .conv-note { display: none; }
+body.simple .rates .rate:not([data-rate='divine-exalted']), body.simple .rates .updated { display: none; }
+body.simple .layout { grid-template-columns: 178px minmax(0, 1fr) minmax(330px, 372px); }
+.icon.xs { width: 24px; height: 24px; border-radius: 5px; font-size: 12px; }
+.icon.lg { width: 56px; height: 56px; border: 0; background: none; }
+body.simple .cat { padding: 5px 8px; }
+body.simple .cat .icon.xs { border: 0; background: none; }
+body.simple .list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  grid-auto-rows: min-content;
+  gap: 8px;
+  padding: 12px;
+}
+body.simple .list-empty { grid-column: 1 / -1; }
+.row.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  text-align: center;
+}
+.row.tile:hover { border-color: var(--line-strong); background: rgba(255, 255, 255, 0.05); }
+.row.tile.selected { border-color: var(--gold); background: var(--gold-soft); }
+.tile .name {
+  display: -webkit-box;
+  width: 100%;
+  min-height: 2.5em;
+  align-content: center;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.tile .price { font-size: 15px; font-weight: 600; }
+/* The orb's art says which it is. */
+body.simple .price img.cur + .unit { display: none; }
+.hero-price .change { margin-left: 10px; font-size: 14px; }

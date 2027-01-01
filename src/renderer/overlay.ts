@@ -38,6 +38,7 @@ import {
   svg,
   timeAgo,
 } from './listing-view';
+import { viewSwitch } from './view-mode';
 
 declare global {
   interface Window {
@@ -50,6 +51,10 @@ declare global {
  * own lines with their prefix/suffix tiers in a gutter, each line a filter
  * you click to search on (highlighted when on), a Quick Price / Broad
  * switch, an estimated value from the listings found, then the listings.
+ *
+ * That is the Advanced view. Simple, which a new player starts in, leads with
+ * the price and shows only the stats it was matched on (see "Simple view"
+ * below); the button in the title bar switches, and the choice is remembered.
  */
 
 const api = window.overlay;
@@ -60,6 +65,16 @@ const metaEl = document.getElementById('item-meta')!;
 const leagueEl = document.getElementById('league')!;
 const panelEl = document.getElementById('panel')!;
 const listingsButton = document.getElementById('listings-button') as HTMLButtonElement;
+
+/** The state on screen, to draw again when the view is switched. */
+let shownState: OverlayState = { status: 'idle' };
+const view = viewSwitch('priceCheck', document.getElementById('view-switch')!, () => {
+  const s = shownState;
+  // Lines switched on or off, or mins typed, since the last search come along.
+  render(s.status === 'result' && s.result.draft.kind === 'search' && weighing.draft ? { ...s, result: { ...s.result, draft: weighing.draft } } : s);
+  requestAnimationFrame(fitWindow);
+});
+const simple = () => view.mode === 'simple';
 
 /** Keyboard actions for the current result, set by renderResult. */
 let actions: { search?: () => void; open?: () => void } = {};
@@ -281,9 +296,9 @@ function renderMarket(m: MarketQuote | null, result?: PriceResult): HTMLElement 
       'div',
       { class: 'market-meta' },
       change,
-      m.volume ? el('div', {}, `${formatAmount(m.volume.amount)} ${currency(m.volume.currency)} traded`) : null,
+      m.volume ? el('div', { class: 'market-more' }, `${formatAmount(m.volume.amount)} ${currency(m.volume.currency)} traded`) : null,
       result?.rate && result.history !== undefined
-        ? el('div', {}, `1 ${currency(result.rate.per)} = ${formatAmount(result.rate.amount)} ${currency(result.rate.currency)}`)
+        ? el('div', { class: 'market-more' }, `1 ${currency(result.rate.per)} = ${formatAmount(result.rate.amount)} ${currency(result.rate.currency)}`)
         : null,
       el('div', { class: 'market-source' }, `via ${m.source}, hourly`),
     ),
@@ -589,6 +604,7 @@ function tierClass(stat: StatFilterDraft): string {
 
 /** P1 / S3 for prefixes and suffixes, T2 for other tiered mods, 90% for a unique's roll. */
 function statGutter(stat: StatFilterDraft): LineOptions['gutter'] {
+  if (simple()) return undefined;
   if (stat.roll) {
     const { percent, range } = stat.roll;
     return { text: `${percent}%`, cls: 'g-roll', title: `Rolls ${range}: yours is ${percent}% of the way up` };
@@ -1259,6 +1275,8 @@ function rerender(draft: SearchDraft): void {
   if (!shownResult) return;
   const scrolled = [document.scrollingElement, content, content.parentElement].map((e) => [e, e?.scrollTop ?? 0] as const);
   renderResult({ ...shownResult, draft }, shownItem);
+  const search = content.querySelector<HTMLElement>('.button.search');
+  if (search) search.hidden = false;
   for (const [e, top] of scrolled) if (e) e.scrollTop = top;
 }
 
@@ -1308,6 +1326,7 @@ function profileRow(draft: SearchDraft): HTMLElement | null {
  * are of any number, so the card says it is a floor price and rates nothing.
  */
 function renderEstimate(result: PriceResult): HTMLElement {
+  if (simple()) return simpleEstimate(result);
   const e: ValueEstimate | null | undefined = result.estimate;
   const { floor } = result;
   const head = floor
@@ -1358,6 +1377,134 @@ function renderEstimate(result: PriceResult): HTMLElement {
     ),
   );
   return card;
+}
+
+/* ---------- Simple view ---------- */
+
+/** The reliability in a new player's words, with the bars it fills. */
+const SURENESS: Record<ReturnType<typeof reliabilityLevel>, [bars: number, text: string]> = {
+  'Very High': [5, 'Very sure'],
+  High: [4, 'Sure'],
+  Moderate: [3, 'Fairly sure'],
+  Low: [2, 'Not very sure'],
+  'Very Low': [1, 'Just a guess'],
+};
+
+/** What the item sells for, as large as it gets; the quick and the patient price; how sure that is, as bars. */
+function simpleEstimate(result: PriceResult): HTMLElement {
+  const e = result.estimate;
+  const { floor } = result;
+  if (!e) {
+    return el(
+      'div',
+      { class: 'card estimate simple-price none' },
+      el('img', { class: 'simple-art', src: 'art/empty.png', alt: '' }),
+      el('div', {}, el('div', { class: 'est-head' }, 'None on sale'), el('div', { class: 'est-sub' }, 'Untick a stat and check again.')),
+    );
+  }
+  const level = reliabilityLevel(e.score);
+  const [bars, sure] = SURENESS[level];
+  const yours = result.listings.find((l) => l.own);
+  const main = floor ? e.low : (e.expected ?? e.low);
+  const ends = el('div', { class: 'simple-ends' });
+  if (!floor && e.expected) {
+    ends.append(
+      el('div', { title: 'The cheapest on sale now. Ask this to sell first.' }, el('span', {}, 'Sell fast'), priceEl(e.low)),
+      el('div', { title: 'The top of what others ask. It can take a while to sell.' }, el('span', {}, 'If you can wait'), priceEl(e.high)),
+    );
+  }
+  const meter = el('span', { class: `sure-bars rel-${level.toLowerCase().replace(' ', '-')}` });
+  for (let i = 0; i < 5; i++) meter.append(el('i', i < bars ? { class: 'on' } : {}));
+  return el(
+    'div',
+    { class: `card estimate simple-price${floor ? ' floor' : ''}` },
+    el('div', { class: 'est-head' }, floor ? 'Worth at least' : e.expected ? 'Sells for about' : 'Cheapest on sale'),
+    priceEl(main, 'price est-big'),
+    ends.childElementCount ? ends : null,
+    floor
+      ? el('div', { class: 'est-floor' }, `Nobody sells number ${floor.number}: this is any number.`)
+      : el('div', { class: 'sure', title: e.why }, meter, sure),
+    yours ? el('div', { class: 'est-yours', title: 'Your own listing: not counted in the price' }, 'You ask ', priceEl(yours)) : null,
+  );
+}
+
+/** The unticked stats are shown; each new item starts with them folded. */
+let showUnticked = false;
+
+/**
+ * The stats the price was matched on, as ticks. The ones left out fold away
+ * under a button, and what never changes a beginner's search (the rarity,
+ * the base, "Not corrupted") isn't shown at all; it still applies.
+ */
+function simpleTooltip(draft: SearchDraft, item?: ItemSummary): HTMLElement | null {
+  weighing.draft = draft;
+  weighing.lines = new Set();
+  weighing.slots = new Map();
+  weighing.row = undefined;
+  const { misc } = draft;
+  const onOnly = (t: Toggle<Range> | undefined, line: () => HTMLElement | null) => (t?.enabled ? line() : null);
+  const pseudo = draft.stats.filter((s) => s.source === 'pseudo');
+  const lines = [
+    onOnly(misc.itemLevel, () => miscLine('Item Level', misc.itemLevel, item?.itemLevel)),
+    onOnly(misc.gemLevel, () => miscLine('Gem Level', misc.gemLevel)),
+    onOnly(misc.waystoneTier, () => miscLine('Waystone Tier', misc.waystoneTier, item?.waystoneTier)),
+    onOnly(misc.quality, () => miscLine('Quality', misc.quality, item?.quality, '%')),
+    onOnly(misc.sockets, () => miscLine('Sockets', misc.sockets)),
+    onOnly(misc.gemSockets, () => miscLine('Gem Sockets', misc.gemSockets)),
+    onOnly(misc.unidentifiedTier, () => miscLine('Unidentified Tier', misc.unidentifiedTier)),
+    onOnly(misc.areaLevel, () => miscLine('Area Level', misc.areaLevel, misc.areaLevel?.value.max)),
+    ...(draft.properties ?? []).map(propertyLine),
+    ...modLines(draft.stats.filter((s) => s.source !== 'pseudo')),
+    ...(draft.groups ?? []).map(groupLine),
+    ...pseudo.map((s) => statLine(s)),
+    misc.corrupted?.value || misc.mirrored?.value || misc.sanctified?.value ? lockedStateLine(misc) : null,
+  ].filter((l): l is HTMLElement => l !== null);
+  const picker = uniquePicker(draft);
+  if (!lines.length && !picker) return null;
+
+  const body = el('div', { class: 'tt-body simple-stats' });
+  if (picker) body.append(picker);
+  if (lines.length) body.append(el('div', { class: 'simple-head' }, 'Matched on'), ...lines);
+  const rows = [...body.querySelectorAll<HTMLElement>('.tt-line.selectable')];
+  const hidden = () => rows.filter((r) => !r.classList.contains('on') && !r.classList.contains('kept')).length;
+  const more = el('button', { class: 'tt-more', type: 'button' });
+  // With nothing ticked there would be nothing to see.
+  let open = showUnticked || (rows.length > 0 && hidden() === rows.length);
+  const sync = () => {
+    const n = hidden();
+    body.classList.toggle('open', open);
+    more.classList.toggle('open', open);
+    more.hidden = !open && n === 0;
+    more.replaceChildren(el('span', { class: 'chev' }), open ? 'Show fewer' : `${n} more stat${n === 1 ? '' : 's'}`);
+  };
+  body.addEventListener('change', (e) => {
+    // One just unticked stays in view, so it can be ticked again.
+    if (e.target instanceof HTMLElement && e.target.matches('.tt-line:not(.on)')) e.target.classList.add('kept');
+    sync();
+  });
+  more.addEventListener('click', () => {
+    open = showUnticked = !open;
+    if (!open) for (const r of rows) r.classList.remove('kept');
+    sync();
+  });
+  if (rows.length) body.append(more);
+  sync();
+  return el('div', { class: 'card tooltip' }, body);
+}
+
+/** The cheapest few on sale: price, seller and age; hovering one shows its item. */
+const SIMPLE_LISTINGS = 5;
+
+function simpleResults(result: PriceResult, kind: 'search' | 'exchange'): HTMLElement {
+  const head = el('div', { class: 'simple-results-head' }, el('span', { class: 'results-count' }, `${result.total} on sale`));
+  const link = (text: string, title: string, run: () => void) => {
+    const b = el('button', { type: 'button', class: 'simple-link', title }, text);
+    b.addEventListener('click', run);
+    head.append(b);
+  };
+  if (kind === 'search' && result.found?.listings.length) link('See all', 'Every item this check found, in a panel beside this one', () => api.toggleListings());
+  if (actions.open) link('Trade site', 'Open this search on the trade site (Ctrl+O)', actions.open);
+  return el('div', { class: 'listings-section simple-results' }, head, result.listings.length ? renderListings(result.listings.slice(0, SIMPLE_LISTINGS), kind) : null);
 }
 
 /* ---------- Results: count, options and listings ---------- */
@@ -1420,6 +1567,7 @@ function refreshIcon(): SVGElement {
  * currency, how many filters to match), then the listings as a table.
  */
 function renderResults(result: PriceResult, draft: SearchDraft | ExchangeDraft, filtersEl?: HTMLElement): HTMLElement {
+  if (simple()) return simpleResults(result, draft.kind);
   const source = (() => {
     if (!result.tradeUrl || !actions.open) return el('span', { class: 'results-source' }, 'Results from the trade site');
     let host = 'pathofexile.com';
@@ -1640,7 +1788,7 @@ function resultNodes(result: PriceResult, item?: ItemSummary): Node[] {
 
   const nodes: Node[] = [];
   if (draft.kind === 'search') {
-    const tooltip = renderTooltip(draft, item);
+    const tooltip = simple() ? simpleTooltip(draft, item) : renderTooltip(draft, item);
     actions.search = () => {
       searchedDraft = draft;
       searchAsked = true;
@@ -1648,7 +1796,13 @@ function resultNodes(result: PriceResult, item?: ItemSummary): Node[] {
     };
     const search = el('button', { class: 'button search', type: 'button' }, 'Search', el('kbd', {}, 'Enter'));
     search.addEventListener('click', actions.search);
-    nodes.push(tooltip, renderEstimate(result), ...warnings, search, renderResults(result, draft, tooltip));
+    if (simple()) {
+      // The price first. The button waits until a tick has changed.
+      search.firstChild!.textContent = 'Check again';
+      search.hidden = true;
+      tooltip?.addEventListener('change', () => (search.hidden = false));
+      nodes.push(renderEstimate(result), ...warnings, ...(tooltip ? [tooltip] : []), search, renderResults(result, draft));
+    } else nodes.push(tooltip!, renderEstimate(result), ...warnings, search, renderResults(result, draft, tooltip!));
   } else {
     // Bulk items priced off player listings on the trade site.
     const stack = stackCard(item);
@@ -1656,7 +1810,7 @@ function resultNodes(result: PriceResult, item?: ItemSummary): Node[] {
     if (result.market !== undefined) nodes.push(renderMarket(result.market));
     nodes.push(renderHero(result), ...warnings);
     const rate = result.rate ? ` 1 ${currency(result.rate.per)} ≈ ${formatAmount(result.rate.amount)} ${currency(result.rate.currency)}.` : '';
-    nodes.push(el('div', { class: 'notice' }, `Player listings on the trade site for ${draft.haveName}, price per item.${rate}`));
+    if (!simple()) nodes.push(el('div', { class: 'notice' }, `Player listings on the trade site for ${draft.haveName}, price per item.${rate}`));
     nodes.push(renderResults(result, draft));
   }
   return nodes;
@@ -1668,6 +1822,7 @@ function resultNodes(result: PriceResult, item?: ItemSummary): Node[] {
  * don't. Before the result is in, magic, rare and unique items are known to be searched.
  */
 function hasSideColumn(state: OverlayState): boolean {
+  if (simple()) return false;
   if (state.status === 'result') return state.result.draft.kind === 'search';
   if (state.status === 'idle') return false;
   // A unique's last check, greyed out under the spinner or the error card.
@@ -1678,6 +1833,7 @@ function hasSideColumn(state: OverlayState): boolean {
 }
 
 function render(state: OverlayState): void {
+  shownState = state;
   hideItemCard();
   stopRetryTimer();
   // A new check, a search or closing the overlay stops weighing: keep what it found.
@@ -1689,7 +1845,7 @@ function render(state: OverlayState): void {
   }
   // A new item starts with its unused pseudo totals folded; a search from the overlay keeps them as they were.
   if (state.status === 'idle' || state.status === 'loading') {
-    if (!searchAsked) showHiddenTotals = false;
+    if (!searchAsked) showHiddenTotals = showUnticked = false;
     searchAsked = false;
   }
   const result = state.status === 'result' ? state.result : undefined;

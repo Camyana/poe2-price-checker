@@ -9,7 +9,9 @@
 import type { BuildChange, StatChange } from '../../core/pob/compare';
 import type { BuildState, BuildView, CompareView, GemView, ItemCard, SheetPart, SheetRow, SheetSkill, SheetState, SkillOption } from '../../shared/trade-market-ipc';
 import { doll, el, glyph, itemCard, slotName } from './doll';
+import { isSimple } from './mode';
 import { missingText, workingText } from './pob-status';
+import { verdictCard } from './verdict-view';
 
 export interface CompareHandlers {
   onSlot(slot: string): void;
@@ -27,7 +29,7 @@ export interface CompareHandlers {
 }
 
 /** What Compare needs to know about Path of Building and the build's skills. */
-export type PobInfo = Pick<BuildState, 'engine' | 'skills' | 'picked' | 'edits'>;
+export type PobInfo = Pick<BuildState, 'engine' | 'skills' | 'picked' | 'edits' | 'damage'>;
 
 type Tab = 'offence' | 'defence' | 'other';
 const TABS: { id: Tab; label: string }[] = [
@@ -37,6 +39,8 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 /** The tab on show, kept between compares. */
 let tab: Tab = 'offence';
+/** The three tabs are open under the answer: always in Advanced, on a click in Simple (kept between compares). */
+let numbersOpen = false;
 /** For a skill with parts, the part on show (skill id to part id), kept between compares. */
 const partTabs = new Map<string, string>();
 
@@ -51,7 +55,7 @@ export function renderCompare(root: HTMLElement, view: CompareView, build: Build
   const head = el('header', 'cmp-head');
   const titles = el('div', 'cmp-titles');
   const changed = pob.edits && (pob.edits.gems.length || Object.keys(pob.edits.items).length);
-  titles.append(el('div', 'cmp-kicker', changed ? 'Compare with your build, your changes in it' : 'Compare with your build'));
+  titles.append(el('div', 'cmp-kicker', changed ? 'Is it better? Your changes count' : 'Is it better?'));
   titles.append(el('h2', `cmp-title rarity-text-${view.item.rarity.toLowerCase()}`, view.item.name ?? view.item.base));
   titles.append(el('div', 'cmp-origin', `${view.origin}${view.item.name ? ` · ${view.item.base}` : ''}`));
   const close = el('button', 'icon-btn cmp-close');
@@ -88,7 +92,7 @@ export function renderCompare(root: HTMLElement, view: CompareView, build: Build
     doll({ view: build, choices: view.slots, ...(view.slot ? { target: view.slot } : {}), targetLabel: view.replaces ? 'Replaces' : 'Empty', incoming: view.item, compact: true, onSlot: handlers.onSlot }),
   );
   if (view.slots.length > 1) {
-    where.append(el('div', 'cmp-hint', 'Wrong slot? Click another glowing slot, or pick one here.'));
+    where.append(el('div', 'cmp-hint', 'Wrong slot? Pick another.'));
     const chips = el('div', 'slot-chips');
     for (const slot of view.slots) {
       const filled = build.slots.find((s) => s.slot === slot);
@@ -108,7 +112,7 @@ export function renderCompare(root: HTMLElement, view: CompareView, build: Build
   const cards = el('div', 'cmp-cards');
   cards.dataset.scroll = 'cards';
   const now = el('div', 'cmp-card-col');
-  now.append(el('div', 'cmp-tag', view.replaces ? 'Equipped now' : 'Slot is empty'));
+  now.append(el('div', 'cmp-tag', view.replaces ? 'You wear' : 'Nothing worn'));
   now.append(view.replaces ? itemCard(view.replaces, { art: true }) : emptyCard(slotLabel));
   const arrow = el('div', 'cmp-arrow');
   arrow.innerHTML = '<svg viewBox="0 0 48 24" aria-hidden="true"><path d="M2 12h40" /><path d="m34 4 8 8-8 8" /></svg>';
@@ -190,7 +194,30 @@ function effectPanel(view: EffectSource, pob: PobInfo, handlers: CompareHandlers
     });
     bar.append(b);
   }
-  panel.append(bar, body);
+  const waiting = view.sheet?.state === 'working' && pob.engine.state !== 'missing' && pob.engine.state !== 'failed';
+  const source = { ...(sheet ? { sheet } : {}), ...(view.effect ? { estimate: view.effect } : {}), ...(pob.damage ? { damage: pob.damage } : {}), headline };
+  if (sheet || view.effect || waiting) panel.append(verdictCard(source, waiting && !sheet));
+  const numbers = el('div', 'cmp-numbers');
+  numbers.append(bar, body);
+  if (isSimple()) {
+    // Without PoB the answer is a guess: say what's missing under it.
+    const notice = sheet || waiting ? undefined : pobNotice(view.sheet, pob, handlers, 'Damage numbers');
+    if (notice) panel.append(notice);
+    const more = el('button', 'cmp-more');
+    more.type = 'button';
+    const paint = () => {
+      more.textContent = numbersOpen ? 'Hide the numbers' : 'All the numbers';
+      more.setAttribute('aria-expanded', String(numbersOpen));
+      numbers.hidden = !numbersOpen;
+    };
+    more.addEventListener('click', () => {
+      numbersOpen = !numbersOpen;
+      paint();
+    });
+    paint();
+    panel.append(more);
+  }
+  panel.append(numbers);
   draw();
   return panel;
 }
@@ -241,7 +268,7 @@ function offenceTab(view: EffectSource, pob: PobInfo, handlers: CompareHandlers)
   if (pob.skills?.length) box.append(skillPicker(pob.skills, pob.picked, handlers));
   if (notice) box.append(notice);
   if (sheet) {
-    if (!sheet.offence.length) box.append(el('p', 'muted', 'Pick a skill above to see its damage before and after.'));
+    if (!sheet.offence.length) box.append(el('p', 'muted', 'Pick a skill to see its damage.'));
     for (const s of sheet.offence) box.append(skillCard(s, pob.skills));
   } else if (view.sheet?.state === 'working') {
     for (const id of pob.picked) {
@@ -519,7 +546,7 @@ function defenceTab(view: EffectSource, pob: PobInfo, handlers: CompareHandlers,
     if (still.length) box.append(unchanged(still));
     return box;
   }
-  const notice = pobNotice(view.sheet, pob, handlers, 'Exact defences (effective hit pool, max hits, armour, evasion and the rest)');
+  const notice = pobNotice(view.sheet, pob, handlers, 'Exact defences');
   if (notice) box.append(notice);
   const rows = estimate.filter((c) => DEFENCE_KEYS.has(c.key));
   if (rows.length) {
@@ -528,7 +555,7 @@ function defenceTab(view: EffectSource, pob: PobInfo, handlers: CompareHandlers,
     for (const c of rows) list.append(effectRow(c));
     box.append(list);
   } else if (view.slot && view.effect) box.append(el('p', 'muted', 'No change to life, defences or resistances.'));
-  if (view.effect) box.append(el('p', 'cmp-note', "Estimated from Path of Building's totals for this build (its increases applied to the item's flat stats)."));
+  if (view.effect) box.append(el('p', 'cmp-note', "A guess from your build's totals."));
   return box;
 }
 

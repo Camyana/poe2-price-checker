@@ -34,21 +34,21 @@ export interface FollowHost {
 }
 
 export class Follow {
-  private session: CraftSession;
+  session: CraftSession;
   /** Whether the item came from the game, rather than from a base here. */
-  private own = false;
+  own = false;
   /** Bases started here, the one being worked on included. */
-  private bases = 0;
+  bases = 0;
   /** What the ones before it cost. */
-  private before = 0;
+  before = 0;
   /** What the Well of Souls offers, while the player picks. */
-  private choices: Affix[] | undefined;
+  choices: Affix[] | undefined;
   /** What the last run came to. */
-  private told = '';
+  told = '';
 
   constructor(
-    private readonly model: PlanModel,
-    private readonly player: RoutePlayer,
+    readonly model: PlanModel,
+    readonly player: RoutePlayer,
     private readonly basePrice: number,
     private readonly host: FollowHost,
   ) {
@@ -60,7 +60,7 @@ export class Follow {
     return new CraftSession(bundledCraftPools(), item);
   }
 
-  private get item(): CraftItem {
+  get item(): CraftItem {
     return this.session.item;
   }
 
@@ -76,12 +76,12 @@ export class Follow {
   // ---------------------------------------------------------------- what's done
 
   /** What this base cost so far. */
-  private spent(): number {
+  spent(): number {
     const { steps, stepCount } = this.session;
     return (this.own ? 0 : this.basePrice) + steps.slice(0, stepCount).reduce((sum, s) => sum + (stepCost(s.spent) ?? 0), 0);
   }
 
-  private newBase(): void {
+  newBase(): void {
     this.before = this.own ? 0 : this.before + this.spent();
     this.bases = this.own ? 1 : this.bases + 1;
     this.own = false;
@@ -90,12 +90,12 @@ export class Follow {
     this.told = '';
   }
 
-  private readonly act = (run: () => void) => () => {
+  readonly act = (run: () => void) => () => {
     run();
     this.host.render();
   };
 
-  private move(move: PlannedMove): void {
+  move(move: PlannedMove): void {
     this.told = '';
     this.session.play(this.player.play(this.item, move, Math.random));
   }
@@ -112,7 +112,7 @@ export class Follow {
   }
 
   /** One base after another, until an item is finished. */
-  private runUntilFinished(): void {
+  runUntilFinished(): void {
     const until = Date.now() + RUN_MS;
     this.before = this.own ? 0 : this.before + this.spent();
     const first = this.own ? 0 : this.bases;
@@ -132,7 +132,7 @@ export class Follow {
     }
   }
 
-  private finished(): boolean {
+  finished(): boolean {
     return this.model.done(this.model.codesOf(this.item));
   }
 
@@ -159,7 +159,7 @@ export class Follow {
           this.told = '';
           this.host.render();
         }),
-        el('div', 'plan-small', this.own ? 'After a move in the game, press the key over the item again and this follows along.' : 'Simulated: nothing here touches your items. Click a step to go back to it.'),
+        el('div', 'plan-small', this.own ? 'After each move in game, press the key over the item again.' : 'A simulation. Click a step to go back to it.'),
       ),
     );
   }
@@ -256,12 +256,21 @@ export class Follow {
       el(
         'div',
         'button-row',
-        button('chip-button primary', this.act(() => (this.choices = wellChoices({ pool: this.model.poolOf(this.item), item: this.item, omens: new Set() }, Math.random))), 'Reveal it here'),
+        button('chip-button primary', this.act(() => this.openWell()), 'Reveal it here'),
       ),
     ];
   }
 
-  private wantedMod(i: number) {
+  openWell(): void {
+    this.choices = wellChoices({ pool: this.model.poolOf(this.item), item: this.item, omens: new Set() }, Math.random);
+  }
+
+  pick(choice: Affix): void {
+    this.choices = undefined;
+    this.session.play([{ label: 'Well of Souls', item: takeWellChoice(this.item, choice), spent: [] }]);
+  }
+
+  wantedMod(i: number) {
     return this.model.targets[i]!.mods[0]!;
   }
 
@@ -270,10 +279,7 @@ export class Follow {
     return choices.map((c) =>
       button(
         'well-choice',
-        this.act(() => {
-          this.choices = undefined;
-          this.session.play([{ label: 'Well of Souls', item: takeWellChoice(this.item, c), spent: [] }]);
-        }),
+        this.act(() => this.pick(c)),
         el('span', 'well-veil', hiddenGlyphs(c.side, '')),
         el('span', 'well-line', affixText(c)),
         c === best && el('span', 'tt-tag plan-best-choice', 'Best for the path'),

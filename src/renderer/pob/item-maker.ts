@@ -19,6 +19,8 @@ import { sheetPanel } from '../trade-market/compare-view';
 import { doll, el, hideTooltip, itemCard, showTooltip, slotName } from '../trade-market/doll';
 import { missingText, workingText } from '../trade-market/pob-status';
 import { button, POB_DOWNLOAD, toast } from '../trade-market/ui';
+import { icon } from '../trade-market/icons';
+import { isSimple } from '../trade-market/mode';
 import { buildChanges, editDone } from './changes';
 import { editor, freshUi, type Editing, type EditorUi } from './item-editor';
 import { itemPicture, picture } from './item-picture';
@@ -33,6 +35,8 @@ export interface ItemMakerHost {
   importBuild(): void;
   /** Opens the jewel maker. */
   makeJewel(): void;
+  /** Shows the character's gear: where Simple mode comes from and goes back to. */
+  gear(): void;
 }
 
 /** The item being made, and where it came from. */
@@ -53,6 +57,8 @@ const STORE = 'pob-item-maker';
 /** Items put on in another form than they were made (ItemCheckResult's `wear`): slot -> both. */
 const WORN = 'pob-item-maker-worn';
 const UNDO_MAX = 60;
+/** How many bases Simple mode shows before a search. */
+const SIMPLE_BASES = 18;
 
 export class ItemMakerPage {
   readonly root = el('div', 'im');
@@ -99,6 +105,11 @@ export class ItemMakerPage {
 
   hidden(): void {
     this.hideTip();
+  }
+
+  /** Simple or Advanced was picked: the screen on show is drawn again. */
+  modeChanged(): void {
+    if (this.root.childElementCount) this.draw();
   }
 
   /** Something in the app's state changed: the build, its skills, My items, Path of Building itself. */
@@ -311,9 +322,16 @@ export class ItemMakerPage {
   private paneHead(title: string, sub: string, ...actions: HTMLElement[]): HTMLElement {
     const head = el('header', 'pane-head im-pane-head');
     const words = el('div');
-    words.append(el('h2', undefined, title), el('p', undefined, sub));
+    words.append(el('h2', undefined, title), ...(sub ? [el('p', undefined, sub)] : []));
     head.append(words, ...actions);
     return head;
+  }
+
+  /** Simple mode's way back to the character, first in the row. */
+  private homeButton(to: () => void = () => this.host.gear(), label = 'My build'): HTMLElement {
+    const b = button('', 'btn ghost im-home', to);
+    b.append(icon('back'), el('span', undefined, label));
+    return b;
   }
 
   // ------------------------------------------------------------ the start screen
@@ -442,13 +460,16 @@ export class ItemMakerPage {
     const bases = maker.basesOf(kind);
     const uniques = screen.rebase ? [] : maker.uniquesOf(kind);
     if (!uniques.length) this.pick.list = 'bases';
+    const simple = isSimple();
     const back = button('\u2190 Back', 'btn ghost', () => this.go(screen.rebase ? { at: 'edit' } : { at: 'start' }));
-    const head = this.paneHead(kind.label, screen.rebase ? 'Pick another base: the stats that can roll on it stay.' : 'Pick a base to put stats on, or a unique.', back);
+    const head = simple
+      ? this.paneHead(screen.rebase ? 'Pick another base' : 'Pick one to start from', '', screen.rebase ? this.homeButton(() => this.go({ at: 'edit' }), 'Back') : this.homeButton())
+      : this.paneHead(kind.label, screen.rebase ? 'Pick another base: the stats that can roll on it stay.' : 'Pick a base to put stats on, or a unique.', back);
 
     const bar = el('div', 'jm-picker-tabs');
     for (const [id, label, n] of [['bases', 'Bases', bases.length], ['uniques', 'Uniques', uniques.length]] as const) {
       if (!n) continue;
-      const b = button(`${label} (${n})`, `jm-picker-tab${this.pick.list === id ? ' on' : ''}`, () => {
+      const b = button(simple ? (id === 'bases' ? 'Rares' : 'Uniques') : `${label} (${n})`, `jm-picker-tab${this.pick.list === id ? ' on' : ''}`, () => {
         this.pick.list = id;
         this.draw();
       });
@@ -464,7 +485,7 @@ export class ItemMakerPage {
 
     const types = [...new Set(bases.map((b) => b.subType ?? ''))].filter(Boolean);
     const chips = el('div', 'jm-chips kinds');
-    if (this.pick.list === 'bases' && !kind.subType && types.length > 1) {
+    if (this.pick.list === 'bases' && !kind.subType && types.length > 1 && !simple) {
       if (this.pick.type && !types.includes(this.pick.type)) this.pick.type = undefined;
       const chip = (label: string, type?: string) =>
         chips.append(
@@ -484,7 +505,10 @@ export class ItemMakerPage {
       if (this.pick.list === 'bases') {
         const type = chips.childElementCount ? this.pick.type : undefined;
         const shown = bases.filter((b) => (!type || b.subType === type) && has(`${b.name} ${b.implicits.map((l) => l.text).join(' ')}`));
-        list.replaceChildren(...shown.map((b) => this.baseTile(b, screen)));
+        // The best the character can wear; a search finds the rest.
+        const level = this.host.state()?.build.view?.level ?? 100;
+        const best = simple && !words.length ? shown.filter((b) => b.req.level <= level).slice(0, SIMPLE_BASES) : shown;
+        list.replaceChildren(...best.map((b) => this.baseTile(b, screen)));
       } else {
         const shown = uniques.filter((u) => has(`${u.name} ${u.base} ${u.lines.map((l) => l.text).join(' ')}`));
         list.replaceChildren(...shown.map((u) => this.uniqueTile(u, screen)));
@@ -515,7 +539,7 @@ export class ItemMakerPage {
     tile.dataset.base = base.id;
     tile.append(itemPicture(base.name, screen.kind.itemClass));
     const words = el('span', 'im-tile-words');
-    words.append(el('b', undefined, base.name), el('small', undefined, [`Level ${base.req.level || 1}`, ...baseFacts(base)].join(' \u00b7 ')));
+    words.append(el('b', undefined, base.name), el('small', undefined, [...(isSimple() ? [] : [`Level ${base.req.level || 1}`]), ...baseFacts(base)].join(' \u00b7 ')));
     for (const l of base.implicits) words.append(el('span', undefined, l.text));
     for (const l of base.buff ?? []) words.append(el('span', undefined, l));
     tile.append(words);
@@ -555,7 +579,11 @@ export class ItemMakerPage {
     const undo = button('Undo', 'btn ghost', () => this.undoLast(), 'Take the last change back (Ctrl+Z)');
     undo.disabled = !this.undo.length;
     undo.dataset.act = 'undo';
-    const head = this.paneHead(work.id ? 'Change your item' : 'Create an item', 'Everything you change shows on the right straight away.', undo, back);
+    const simple = isSimple();
+    if (simple) undo.replaceChildren(icon('undo'), el('span', undefined, 'Undo'));
+    const head = simple
+      ? this.paneHead(work.slot ? `Change your ${slotName(work.slot, undefined, this.host.state()?.build.view).toLowerCase()}` : 'Change an item', '', this.homeButton(), undo)
+      : this.paneHead(work.id ? 'Change your item' : 'Create an item', 'Everything you change shows on the right straight away.', undo, back);
     const grid = el('div', 'im-grid');
     const edit = el('section', 'im-edit');
     edit.dataset.scroll = 'edit';
@@ -682,7 +710,8 @@ export class ItemMakerPage {
       box.replaceChildren(bad);
       return;
     }
-    box.replaceChildren(itemCard(r.card, { art: true }));
+    // In Simple the list of stats says it already.
+    box.replaceChildren(...(isSimple() ? [] : [itemCard(r.card, { art: true })]));
     // A charm's "Used when..." says when it works, which PoB leaves to its Config tab.
     const bad = r.check.lines.filter((l) => !l.ok && !l.bonded && !/^Used when /.test(l.text));
     if (bad.length) {
@@ -722,12 +751,14 @@ export class ItemMakerPage {
     if (!box || !work) return;
     const view = this.host.state()?.build.view;
     const text = this.check?.ok ? this.check.check.text : undefined;
+    const simple = isSimple();
     const out: HTMLElement[] = [];
     const slots = this.slots();
     if (view && slots.length) {
       if (!work.slot || !slots.includes(work.slot)) work.slot = slots[0]!;
       const edits = this.host.state()?.build.edits?.items ?? {};
-      if (slots.length > 1) {
+      // Simple mode comes here from the slot it's for.
+      if (slots.length > 1 && !simple) {
         const chips = el('div', 'slot-chips im-slots');
         for (const slot of slots) {
           const worn = view.slots.find((s) => s.slot === slot);
@@ -745,12 +776,18 @@ export class ItemMakerPage {
       }
       const name = slotName(work.slot, undefined, view);
       const on = this.isOn();
-      const wear = button(on ? 'On your character' : `Put it on: ${name}`, 'btn gold im-wear', () => void this.wear(work.slot!), on ? undefined : 'Your build wears it: every tab, and every number, is worked out with it on');
+      const wear = button(on ? 'On your character' : simple ? 'Put it on' : `Put it on: ${name}`, 'btn gold im-wear', () => void this.wear(work.slot!), on ? undefined : 'Your build wears it: every tab, and every number, is worked out with it on');
       const note = on ? undefined : this.offHandNote(work.slot);
       wear.disabled = on || !text || !!note?.stop;
-      out.push(wear);
+      if (simple && on) out.push(this.homeButton(() => this.host.gear(), 'It\u2019s on. Back to my build'));
+      else out.push(wear);
       if (note) out.push(el('p', 'jm-sub im-hand-note', note.text));
-      if (edits[work.slot] !== undefined) out.push(button('Put your build\u2019s own back', 'btn ghost', () => void this.takeOff(work.slot!)));
+      if (edits[work.slot] !== undefined) out.push(button(simple ? 'Put mine back' : 'Put your build\u2019s own back', 'btn ghost', () => void this.takeOff(work.slot!)));
+    }
+    // Keeping items and taking them to Path of Building are Advanced's.
+    if (simple) {
+      box.replaceChildren(...out);
+      return;
     }
     const keep = el('div', 'im-row');
     const save = (id?: string) => void this.keep(text!, id);
@@ -876,21 +913,22 @@ export class ItemMakerPage {
     box.classList.remove('stale');
     const s = this.host.state();
     const view = s?.build.view;
-    const out: HTMLElement[] = [el('h3', undefined, 'What it changes')];
+    const simple = isSimple();
+    const out: HTMLElement[] = [el('h3', undefined, simple ? 'Is it better?' : 'What it changes')];
     const slot = this.work?.slot;
     if (!s || !view) {
       const hint = el('div', 'detail-hint');
       hint.append(el('b', undefined, 'Load your build'), el('p', undefined, 'With your character loaded, this shows your damage and defences before and after wearing the item.'), button('Import a build', 'btn gold small', () => this.host.importBuild()));
       out.push(hint);
     } else if (slot && this.isOn()) {
-      out.push(el('p', 'jm-sub', 'It\u2019s on your character. This is your build as you imported it against what it is now.'), ...this.changes(s.build));
+      out.push(el('p', 'jm-sub', simple ? 'Your build now, against how you loaded it.' : 'It\u2019s on your character. This is your build as you imported it against what it is now.'), ...this.changes(s.build));
     } else if (slot) {
       const worn = view.slots.find((x) => x.slot === slot);
       const off = this.offHandToEmpty(slot);
       const beside = off && view.slots.find((x) => x.slot === off)?.item;
       out.push(el('p', 'jm-sub', `${worn ? `Against ${worn.item.name ?? worn.item.base}, which you wear now.` : 'Against the empty slot.'}${beside ? ` ${beside.name ?? beside.base} comes off: it can\u2019t go beside this.` : ''}`));
       out.push(
-        sheetPanel(this.sheet, { engine: s.build.engine, ...(s.build.skills ? { skills: s.build.skills } : {}), picked: s.build.picked }, {
+        sheetPanel(this.sheet, s.build, {
           onSlot: () => undefined,
           onClose: () => undefined,
           onPickSkills: (ids) => this.host.pickSkills(ids),

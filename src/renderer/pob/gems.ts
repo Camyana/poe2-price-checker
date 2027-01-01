@@ -5,13 +5,20 @@
  * the skill's DPS, and every change is made and worked out by Path of
  * Building (src/pob-engine/gems.lua, over `window.tradeMarket`).
  *
+ * In Simple a skill is its gem and a row of round supports, and what's
+ * beside them is the list to swap from, best first; the DPS settings, level,
+ * quality and Compare's picks are Advanced's.
+ *
  * The tab keeps its elements between updates, so a search being typed and
  * the lists' scroll stay put; `refresh` redraws only what an update changed.
  */
 import { leadGem, pickRows, SUPPORTS_MAX, tipSpans, type EngineGem, type EngineGroup, type GemEdit, type GemTarget, type GemTipLine } from '../../core/pob/gems';
 import type { BuildState, GemData, GemTipInput, GemView, TradeMarketBridge, TradeMarketState } from '../../shared/trade-market-ipc';
 import { gemIcon } from '../trade-market/compare-view';
+import { shortNumber } from '../../core/pob/vitals';
 import { el } from '../trade-market/doll';
+import { icon as picture } from '../trade-market/icons';
+import { isSimple } from '../trade-market/mode';
 import { button, toast } from '../trade-market/ui';
 import { buildChanges, changeCounts, countWords, editDone } from './changes';
 
@@ -126,6 +133,12 @@ export class GemsTab {
     });
   }
 
+  /** Simple or Advanced was picked: everything is drawn again. */
+  modeChanged(): void {
+    this.leftDrawn = this.rightDrawn = '';
+    this.hideTip();
+  }
+
   /** Closes the gem open (Escape). False when nothing was. */
   close(): boolean {
     this.hideTip();
@@ -144,7 +157,7 @@ export class GemsTab {
     const counts = changeCounts(b);
     if (this.side === 'changes' && !counts.all && !b.edits?.undo.gems) this.side = 'gem';
     this.fetchGems();
-    const left = JSON.stringify([b.gems, !!this.gems, b.skills?.map((s) => s.id), b.picked, this.place, !!this.busy]);
+    const left = JSON.stringify([b.gems, !!this.gems, b.skills?.map((s) => s.id), b.picked, b.damage, this.place, !!this.busy]);
     if (left !== this.leftDrawn) {
       this.leftDrawn = left;
       this.drawSkills(b);
@@ -204,6 +217,12 @@ export class GemsTab {
     const count = el('span', `gems-count${max && gems.slotsUsed > max ? ' over' : ''}`);
     count.append(el('b', undefined, max ? `${gems.slotsUsed} of ${max}` : String(gems.slotsUsed)), ' skill gems');
     if (max && gems.slotsUsed > max) count.title = `The game has room for ${max}: turn one off or take it out`;
+    if (isSimple()) {
+      this.left.append(this.simpleSkills(b));
+      this.left.classList.toggle('busy', !!this.busy);
+      this.left.scrollTop = top;
+      return;
+    }
     bar.append(count, el('span', 'muted', `${b.picked.length} of ${this.o.pickMax} shown in Compare`));
     this.left.append(bar);
     const grid = el('div', 'gem-groups');
@@ -216,6 +235,73 @@ export class GemsTab {
     this.left.append(grid);
     this.left.classList.toggle('busy', !!this.busy);
     this.left.scrollTop = top;
+  }
+
+  /** Simple: the main skill big, the others under it, each its gem and a row of supports. Basic attacks aren't listed. */
+  private simpleSkills(b: BuildState): HTMLElement {
+    const box = el('div', 'sk-list');
+    const groups = b.gems!.groups.filter((g) => g.source?.kind !== 'other' || g.main);
+    const main = groups.find((g) => g.main);
+    if (main) box.append(el('h3', undefined, 'Main skill'), this.simpleCard(main, b));
+    const others = groups.filter((g) => g !== main);
+    if (others.length) box.append(el('h3', undefined, 'Other skills'));
+    const grid = el('div', 'sk-grid');
+    for (const g of others) grid.append(this.simpleCard(g, b));
+    const add = button('', `sk-card sk-new${this.place?.kind === 'skill' ? ' on' : ''}`, () => this.open({ kind: 'skill' }));
+    add.append(el('span', 'gem-hole', '+'), el('b', undefined, 'Add a skill'));
+    grid.append(add);
+    box.append(grid);
+    return box;
+  }
+
+  private simpleCard(g: EngineGroup, b: BuildState): HTMLElement {
+    const lead = leadGem(g);
+    const at = this.place && this.place.kind !== 'skill' && this.place.group === g.index;
+    const card = el('article', `sk-card gem-group${at ? ' on' : ''}${g.enabled ? '' : ' off'}${g.main ? ' main' : ''}`);
+    card.dataset.group = String(g.index);
+    if (lead) {
+      const big = button('', `gem-lead${this.isOpen(g, lead) ? ' on' : ''}${lead.enabled ? '' : ' off'}`, () => this.open({ kind: 'gem', group: g.index, gem: lead.index }));
+      big.setAttribute('aria-label', lead.name);
+      const icon = gemIcon(gemView(lead), 'big');
+      icon.removeAttribute('title');
+      big.append(icon);
+      this.tipOn(big, { group: g.index, gem: lead.index });
+      card.append(big);
+    }
+    const words = el('div', 'sk-words');
+    const name = el('div', 'sk-name');
+    name.append(el('b', undefined, lead?.name ?? (g.name || 'Skill')));
+    if (!g.enabled) name.append(button('Turned off', 'skill-tag', () => this.edit({ op: 'enableSkill', group: g.index, enabled: true }), 'Turn it on'));
+    else if (g.source?.name || g.source?.kind === 'tree') name.append(el('small', undefined, g.source.kind === 'tree' ? 'from your passives' : `from ${g.source.name}`));
+    words.append(name);
+    const row = el('div', 'sk-supports');
+    const others = lead ? g.gems.filter((x) => x !== lead) : g.gems;
+    for (const gem of others) {
+      const s = button('', `gem-support${this.isOpen(g, gem) ? ' on' : ''}${gem.enabled ? '' : ' off'}${gem.problem ? ' problem' : ''}`, () => this.open({ kind: 'gem', group: g.index, gem: gem.index }));
+      s.setAttribute('aria-label', gem.problem ? `${gem.name}: ${PROBLEMS[gem.problem]}` : gem.name);
+      const icon = gemIcon(gemView(gem), 'small');
+      icon.removeAttribute('title');
+      s.append(icon);
+      if (gem.problem) s.append(el('i', 'sk-bad', '!'));
+      this.tipOn(s, { group: g.index, gem: gem.index });
+      row.append(s);
+    }
+    const empty = (place: Place, hint: string) => {
+      const add = button('', `gem-support add${samePlace(place, this.place) ? ' on' : ''}`, () => this.open(place), hint);
+      add.setAttribute('aria-label', hint);
+      add.append(el('span', 'gem-hole', '+'));
+      row.append(add);
+    };
+    if (lead && this.isMeta(lead) && !others.some((x) => !x.support)) empty({ kind: 'inner', group: g.index }, 'Put a skill in it');
+    if (g.gems.filter((x) => x.support).length < SUPPORTS_MAX) empty({ kind: 'support', group: g.index }, 'Add a support');
+    words.append(row);
+    card.append(words);
+    if (g.main && b.damage) {
+      const dps = el('div', 'sk-dps');
+      dps.append(el('b', undefined, shortNumber(b.damage.dps)), el('small', undefined, 'damage a second'));
+      card.append(dps);
+    }
+    return card;
   }
 
   private groupCard(g: EngineGroup, b: BuildState): HTMLElement {
@@ -345,7 +431,7 @@ export class GemsTab {
       tabs.append(t);
     };
     tab('gem', this.place?.kind === 'skill' || this.place?.kind === 'inner' ? 'Add a skill' : this.place?.kind === 'support' ? 'Add a support' : 'Gem');
-    tab('changes', 'What your changes do', counts.all);
+    tab('changes', 'Your changes', counts.all);
     this.right.append(tabs);
     const body = el('div', 'gems-side-body');
     body.dataset.scroll = `body-${this.side}`;
@@ -388,10 +474,10 @@ export class GemsTab {
       p.append(icon);
       return p;
     };
-    step(pic(support, '◆'), 'Click a support to swap it', 'Every support that fits is listed with what it does to your DPS, best first.');
-    step(pic(undefined, '+'), 'Click + to add one', 'A skill takes five supports.');
-    step(pic(lead, '◆'), 'Click a skill to change it', 'Swap it for another skill, or set its level and quality.');
-    box.append(el('p', 'muted small', 'Your build is safe: Undo takes a change back, and your own gems can be put back any time. The Items, Passive tree and Compare tabs use your build with the changes.'));
+    step(pic(support, '◆'), 'Click a small gem', 'See what beats it, best first.');
+    step(pic(undefined, '+'), 'Click +', 'Add one more. A skill takes five.');
+    step(pic(lead, '◆'), 'Click a big gem', 'Swap the whole skill.');
+    box.append(el('p', 'muted small', 'Just trying: nothing changes in game, and Undo takes it back.'));
     return box;
   }
 
@@ -403,21 +489,21 @@ export class GemsTab {
     const skill = group && leadGem(group);
     if (gem && group) out.push(this.gemHead(gem, group));
     else if (skill) out.push(el('p', 'gems-lead', place.kind === 'inner' ? `The skill ${skill.name} uses.` : `For ${skill.name}.`));
-    else out.push(el('p', 'gems-lead', 'It goes in your build without supports: add them after.'));
+    else out.push(el('p', 'gems-lead', 'Pick one, then add its supports.'));
     if (gem?.granted) {
       const from = group?.source?.kind === 'tree' ? 'your passives' : (group?.source?.name ?? 'your gear');
-      out.push(el('p', 'gem-locked', `This skill comes with ${from}, so it can't be swapped or taken out. Its supports can.`));
+      out.push(el('p', 'gem-locked', `Comes with ${from}. Only its supports can change.`));
       return out;
     }
     const support = place.kind === 'support' || !!gem?.support;
     if (gem) out.push(el('h3', 'gems-swap', support ? 'Swap it for' : 'Swap it for another skill'));
     if (place.kind === 'skill' && b.gems?.slotsMax && b.gems.slotsUsed >= b.gems.slotsMax) {
-      out.push(el('p', 'gem-locked', `Your build uses all ${b.gems.slotsMax} skill slots: in game you'd take one out for it.`));
+      out.push(el('p', 'gem-locked', `All ${b.gems.slotsMax} skill slots are used: one has to come out for it.`));
     }
     const tools = el('div', 'gem-pick-tools');
     const find = el('input', 'gem-find') as HTMLInputElement;
     find.type = 'search';
-    find.placeholder = support ? 'Find a support: name, or what it does' : 'Find a skill: name, or what it does';
+    find.placeholder = support ? 'Find a support' : 'Find a skill';
     find.setAttribute('aria-label', support ? 'Find a support' : 'Find a skill');
     find.value = this.query;
     find.addEventListener('input', () => {
@@ -425,7 +511,7 @@ export class GemsTab {
       this.drawList();
     });
     tools.append(find);
-    if (support) {
+    if (support && !isSimple()) {
       const seg = el('div', 'tree-sets');
       for (const [id, label] of [['dps', 'DPS'], ['name', 'Name']] as const) {
         const s = button(label, `seg-btn${this.sort === id ? ' on' : ''}`, () => {
@@ -438,7 +524,9 @@ export class GemsTab {
       tools.append(seg);
     }
     out.push(tools);
-    if (!support) {
+    if (isSimple()) {
+      // One order (best first), one measure (the part that does most), only what the weapons can use.
+    } else if (!support) {
       const label = el('label', 'gem-usable');
       const box = el('input') as HTMLInputElement;
       box.type = 'checkbox';
@@ -500,7 +588,10 @@ export class GemsTab {
     box.append(head);
     if (gem.problem) box.append(el('p', 'gem-problem', `${PROBLEMS[gem.problem]}, so it does nothing here.`));
     if (!gem.support && !gem.granted) {
-      box.append(
+      const set = el(isSimple() ? 'details' : 'div', 'gem-set');
+      if (isSimple()) set.append(el('summary', undefined, `Level ${gem.level ?? 1}, quality ${gem.quality}%`));
+      box.append(set);
+      set.append(
         this.slider('Level', gem.level ?? 1, 1, gem.maxLevel ?? 20, (v) => (gem.total && gem.level && gem.total !== gem.level ? `${v} (${v + gem.total - gem.level} in all)` : String(v)), (level) => this.edit({ op: 'set', ...at, level })),
         this.slider('Quality', gem.quality, 0, 23, (v) => `${v}%`, (quality) => this.edit({ op: 'set', ...at, quality })),
       );
@@ -511,9 +602,15 @@ export class GemsTab {
         seg.append(button(label, `seg-btn${Math.sign(gem.corruptLevel) === level ? ' on' : ''}`, () => this.edit({ op: 'set', ...at, corruptLevel: level })));
       }
       row.append(seg);
-      box.append(row);
+      set.append(row);
     }
     const tools = el('div', 'gem-open-tools');
+    // Simple's cards have no "Make main" under them.
+    if (isSimple() && gem === leadGem(group) && !group.main && group.enabled) {
+      const make = button('', 'btn ghost small', () => this.edit({ op: 'main', group: group.index }), 'Your damage is counted by your main skill');
+      make.append(picture('sword'), 'Make it my main skill');
+      tools.append(make);
+    }
     tools.append(button(gem.enabled ? 'Turn off' : 'Turn on', 'btn ghost small', () => this.edit({ op: 'set', ...at, enabled: !gem.enabled }), gem.enabled ? 'See the build without it, keeping its place' : undefined));
     if (!gem.granted) {
       // A skill goes with its supports, which would support nothing; one inside a meta gem leaves its socket free.
@@ -669,16 +766,21 @@ export class GemsTab {
     const rows = pickRows({
       gems: this.gems.filter((g) => g.support === support && g.id !== gem?.id),
       query: this.query,
-      ...(support || this.usable ? { fits: offer.fits } : {}),
+      ...(support || this.usable || isSimple() ? { fits: offer.fits } : {}),
       ...(support && offer.target ? { dps: offer.dps, now: offer.target.dps } : {}),
       others,
       lineage,
       ...(b.gems.lineageMax !== undefined ? { lineageMax: b.gems.lineageMax } : {}),
-      sort: support ? this.sort : 'name',
+      sort: !support ? 'name' : isSimple() ? 'dps' : this.sort,
     });
     const ranking = support && offer.dps.size < offer.total;
     status.replaceChildren();
-    if (ranking) status.append(el('span', 'spinner'), `Working out the DPS with each: ${offer.dps.size} of ${offer.total}`);
+    if (ranking) status.append(el('span', 'spinner'), isSimple() ? 'Trying each one...' : `Working out the DPS with each: ${offer.dps.size} of ${offer.total}`);
+    else if (isSimple()) {
+      // Nothing with a gain worth a swap: the one in there is the one to keep.
+      const keep = gem && !this.query && rows.length > 0 && !rows.some((r) => (r.share ?? 0) >= 0.005);
+      status.append(!support || !rows.length ? '' : keep ? 'Keep this one: nothing beats it for damage.' : 'Change in damage, best first');
+    }
     else status.append(rows.length ? countWords(rows.length, support ? 'support' : 'skill') + (support ? (this.query ? ' found' : ' fit') : '') : '');
     const top = list.scrollTop;
     const shown: HTMLElement[] = [];
@@ -701,7 +803,7 @@ export class GemsTab {
         if (r.change === 0) parts.change.append('no change');
         else {
           parts.change.append(el('b', undefined, share !== undefined ? `${sign}${share < 10 ? share.toFixed(1) : Math.round(share)}%` : `${sign}${whole(Math.abs(r.change))}`));
-          if (share !== undefined) parts.change.append(el('small', undefined, `${sign}${whole(Math.abs(r.change))}`));
+          if (share !== undefined && !isSimple()) parts.change.append(el('small', undefined, `${sign}${whole(Math.abs(r.change))}`));
         }
       } else if (ranking) parts.change.append(el('span', 'gem-wait'));
       shown.push(parts.row);
@@ -757,6 +859,8 @@ export class GemsTab {
 
   private tipOn(node: HTMLElement, gem: GemTipInput): void {
     node.addEventListener('mouseenter', () => {
+      // The gem that was clicked is told about beside the list.
+      if (isSimple() && node.classList.contains('on')) return;
       const key = `${this.build?.gems?.key}|${JSON.stringify(gem)}`;
       clearTimeout(this.tipTimer);
       this.tipFor = key;

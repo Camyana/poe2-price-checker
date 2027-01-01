@@ -1,7 +1,7 @@
-import { blocks, findLine, type FilterBlock, type FilterDocument } from './document';
+import { blocks, type FilterBlock, type FilterDocument } from './document';
 import { isCustomRule } from './custom-rules';
 import { isParentTier, PARENT_TIERS, type ParentTier } from './parent-tiers';
-import { addBaseType, baseTypes, blocksListing, canReceive, categoryKey, classItem, moveItem, otherConditions, placeItem } from './tiers';
+import { addBaseType, baseTypes, blocksListing, canReceive, categoryKey, classItem, isLevelingOnly, moveItem, otherConditions, placeItem } from './tiers';
 import { setGemLook } from './gem-levels';
 import { levelledGem, type LevelledGem } from './gem-names';
 import { isOverride, overrideFor } from './overrides';
@@ -168,11 +168,6 @@ export interface ValueList {
   usable: Set<ParentTier>;
   /** The list's Hide rule that hides what its switched-off low tiers hold ("exhide"). */
   hideFallback?: FilterBlock;
-}
-
-function isLevelingOnly(block: FilterBlock): boolean {
-  const area = findLine(block, 'AreaLevel');
-  return !!area && (area.operator === '<=' || area.operator === '<') && Number(area.values[0]) < 65;
 }
 
 /** The letter a rule's "$tier->x" tag names, if it is one of S to E. */

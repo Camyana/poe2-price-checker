@@ -8,6 +8,7 @@
     />
     <title>Currency Exchange</title>
     <link rel="stylesheet" href="exchange.css" />
+    <link rel="stylesheet" href="../view-switch.css" />
   </head>
   <body>
     <header class="topbar">
@@ -18,6 +19,7 @@
       <div id="rates" class="rates"></div>
       <div id="units" class="units" role="radiogroup" aria-label="Show prices in"></div>
       <button id="refresh" class="btn ghost" title="Fetch prices again">Refresh</button>
+      <div id="view-switch"></div>
     </header>
 
     <div class="layout">
@@ -28,7 +30,7 @@
       <main class="list-pane">
         <div class="search-wrap">
           <svg class="search-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" /><path d="M10.4 10.4 14 14" /></svg>
-          <input id="search" type="search" placeholder="Look up any currency: divine, alch, omen of light, perf jew..." autocomplete="off" spellcheck="false" />
+          <input id="search" type="search" placeholder="Find any currency..." autocomplete="off" spellcheck="false" />
           <kbd class="search-key">Ctrl+F</kbd>
         </div>
         <div id="notice" class="notice" hidden></div>

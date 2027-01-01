@@ -228,6 +228,31 @@ html, body {
 }
 .icon-button:hover { color: var(--text); background: rgba(255, 255, 255, 0.07); }
 
+/* Simple | Advanced (view-mode.ts). */
+.view-switch {
+  -webkit-app-region: no-drag;
+  flex: none;
+  display: flex;
+  margin-left: auto;
+  border: 1px solid var(--control-edge);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.view-option {
+  height: 22px;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font: inherit;
+  font-size: calc(12px * var(--text-scale));
+  cursor: pointer;
+}
+.view-option:hover { color: var(--text); }
+.view-option.on { background: rgba(255, 255, 255, 0.09); color: var(--accent-strong); }
+.view-switch + .icon-button { margin-left: 0; }
+body.simple .listings-button { display: none; }
+
 /* ---------- Item banner: the tooltip's name plate ---------- */
 
 .banner {
@@ -723,6 +748,72 @@ html, body {
 .est-yours .price { color: #8fc3ea; }
 .est-empty { color: var(--muted); padding: 6px 0 2px; }
 .est-label { color: var(--label); font-size: calc(13px * var(--text-scale)); }
+
+/* ---------- Simple view: the price first, then what it was matched on ---------- */
+
+.simple-price { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 14px 12px; }
+.simple-price .est-head { color: var(--label); font-weight: 400; }
+.simple-price .est-big { gap: 8px; color: var(--accent-strong); font-size: calc(44px * var(--text-scale)); line-height: 1.15; }
+.simple-price .est-big .cur-icon { width: 42px; height: 42px; margin: 0; }
+.simple-ends { display: grid; grid-template-columns: 1fr 1fr; width: 100%; margin: 8px 0 4px; }
+.simple-ends > div { display: flex; flex-direction: column; align-items: center; gap: 1px; cursor: help; }
+.simple-ends > div + div { border-left: 1px solid var(--line); }
+.simple-ends span:first-child { color: var(--label); font-size: calc(13px * var(--text-scale)); }
+.simple-ends .price { font-size: calc(18px * var(--text-scale)); font-weight: 600; }
+.sure { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--label); font-size: calc(13.5px * var(--text-scale)); cursor: help; }
+.sure-bars { display: inline-flex; align-items: flex-end; gap: 3px; }
+.sure-bars i { width: 5px; border-radius: 1px; background: currentColor; opacity: 0.2; }
+.sure-bars i.on { opacity: 1; }
+.sure-bars i:nth-child(1) { height: 5px; }
+.sure-bars i:nth-child(2) { height: 7px; }
+.sure-bars i:nth-child(3) { height: 9px; }
+.sure-bars i:nth-child(4) { height: 11px; }
+.sure-bars i:nth-child(5) { height: 13px; }
+.simple-price .est-floor { margin: 4px 0 0; }
+.simple-price.none { flex-direction: row; justify-content: center; gap: 14px; text-align: left; }
+.simple-price.none .est-head { padding: 0; color: var(--text); font-weight: 600; }
+.simple-art { width: 72px; height: 72px; object-fit: contain; }
+
+/* The first card hangs off the banner only when it is the item's own lines. */
+body.simple .tooltip { margin: 0; border: 1px solid var(--tooltip-edge); border-radius: 3px; }
+body.simple .content { padding-top: 10px; }
+.simple-stats { padding: 6px 4px 6px; }
+.simple-head { padding: 2px 10px 4px; color: var(--label); font-size: calc(13px * var(--text-scale)); }
+.simple-stats .tt-line { grid-template-columns: 34px minmax(0, 1fr); }
+.simple-stats .tt-text { text-align: left; font-size: calc(16.5px * var(--text-scale)); }
+.simple-stats .tt-range, .simple-stats .tt-affix-tier, .simple-stats .tt-affix::before { display: none; }
+.simple-stats:not(.open) .tt-line.selectable:not(.on):not(.kept) { display: none; }
+/* A tick box in the gutter, in place of the search highlight. */
+.simple-stats .tt-line.selectable .tt-gutter { padding: 0; }
+.simple-stats .tt-line.selectable .tt-gutter::before {
+  content: '';
+  display: block;
+  width: 17px;
+  height: 17px;
+  margin: 0 auto;
+  border: 1px solid var(--frame-hi);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.4);
+}
+.simple-stats .tt-line.on .tt-gutter::before {
+  border-color: var(--accent);
+  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%231d1406' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 15px no-repeat;
+}
+.simple-stats .tt-line.selectable:hover .tt-gutter::before { border-color: var(--accent-strong); }
+.simple-stats .tt-line.on .tt-chip, .simple-stats .tt-line.on.selectable:hover .tt-chip { background: none; box-shadow: none; }
+.simple-stats .tt-line:not(.on) .tt-text { opacity: 0.6; }
+.simple-stats .tt-more { margin: 3px 0 0 26px; }
+.button.search[hidden] { display: none; }
+
+.simple-results { min-height: 0; }
+.simple-results-head { display: flex; align-items: center; gap: 14px; margin: 0 2px 7px; color: var(--muted); font-size: calc(14px * var(--text-scale)); }
+.simple-results-head .results-count { flex: 1; }
+.simple-link { padding: 0; background: none; border: none; color: var(--gold-1); font: inherit; cursor: pointer; }
+.simple-link:hover { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 2px; }
+/* No item level column. */
+.simple-results .listing { grid-template-columns: 28px 92px minmax(0, 1fr) auto; }
+.simple-results .listing .col-num { display: none; }
+body.simple .market-more { display: none; }
 
 /* The price of each listing found, cheapest first. */
 .spread { width: 100%; height: 40px; display: block; }

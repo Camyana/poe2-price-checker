@@ -79,7 +79,8 @@ html, body { height: 100%; }
 .mod-head .pill { font-size: calc(9px * var(--text-scale)); padding: 1px 6px; }
 .pill.side { min-width: 18px; text-align: center; padding: 1px 4px; }
 .affix { font-family: var(--serif); color: var(--text); font-weight: 600; }
-.mod-level { margin-left: auto; color: var(--muted); font-size: calc(11px * var(--text-scale)); font-variant-numeric: tabular-nums; }
+.tier-word { margin-left: auto; font-size: calc(12px * var(--text-scale)); font-weight: 600; }
+.tier-word.tier-1 { box-shadow: none; }
 .mod-lines { color: var(--mod); line-height: 1.35; margin-top: 2px; }
 
 .pill.desecrated { color: #c98af0; }
@@ -145,7 +146,10 @@ html, body { height: 100%; }
 /* ---------- Abyss crafting card ---------- */
 
 .abyss { padding: 10px 12px; display: grid; gap: 8px; }
-.abyss-head { display: flex; align-items: center; gap: 6px; }
+.abyss-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.abyss.folded > :not(.abyss-head) { display: none; }
+.chevron { flex: none; width: 7px; height: 7px; margin: 0 4px 0 6px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: translateY(2px) rotate(225deg); }
+.abyss.folded .chevron { transform: translateY(-2px) rotate(45deg); }
 .abyss-title { font-family: var(--serif); font-size: calc(15px * var(--text-scale)); font-weight: 700; margin-right: auto; }
 
 .slots { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: calc(12px * var(--text-scale)); }

@@ -1,0 +1,7 @@
+/* The Simple | Advanced switch at a page's top right (view-mode.ts). The price check has its own in styles.css. */
+.view-switch { flex: none; display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+.view-switch[hidden] { display: none; }
+.view-option { padding: 6px 12px; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.view-option:hover { color: var(--text); }
+.view-option.on { background: var(--gold-soft); color: var(--gold-bright, #ffc766); }
+.view-option:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { AppConfig } from '../core/config';
 import { clampNumber, overlayBounds, type Rect } from './overlay-bounds';
 import { overlayGate } from './overlay-gate';
+import { pageQuery } from './page-query';
 import { IPC, type OverlayState } from '../shared/ipc';
 import type { WeighReport } from '../core/pricing/stat-weights';
 
@@ -113,7 +114,7 @@ export class OverlayWindow {
     win.on('blur', () => this.returnKeyboard());
     win.on('closed', () => (this.win = null));
     overlayGate.track(win);
-    this.ready = win.loadFile(join(__dirname, '../renderer/index.html'));
+    this.ready = win.loadFile(join(__dirname, '../renderer/index.html'), pageQuery());
     this.win = win;
     return win;
   }

@@ -254,6 +254,8 @@ export interface DollOptions {
   /** Smaller squares (the Compare view). */
   compact?: boolean;
   onSlot?(slot: string): void;
+  /** The slot whose card shows beside the screen, so it needs no tooltip. */
+  quiet?: string;
 }
 
 /** The equipment screen of a build. */
@@ -306,8 +308,11 @@ export function doll(opts: DollOptions): HTMLElement {
     }
     if (isTarget && opts.targetLabel) box.append(el('span', 'slot-ribbon', opts.targetLabel));
     if (filled) {
-      box.addEventListener('pointerenter', (e) => showTooltip(filled.item, e.clientX, e.clientY, label));
-      box.addEventListener('pointermove', (e) => showTooltip(filled.item, e.clientX, e.clientY, label));
+      const show = (e: PointerEvent) => {
+        if (opts.quiet !== slot) showTooltip(filled.item, e.clientX, e.clientY, label);
+      };
+      box.addEventListener('pointerenter', show);
+      box.addEventListener('pointermove', show);
       box.addEventListener('pointerleave', hideTooltip);
     } else box.title = `${label}: empty`;
     if (opts.onSlot && !box.disabled) box.addEventListener('click', () => {

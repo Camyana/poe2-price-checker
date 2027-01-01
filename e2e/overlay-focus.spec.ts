@@ -49,7 +49,7 @@ async function priceCheck(text: string): Promise<Page> {
 const focusable = () =>
   app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()
-      .find((w) => w.webContents.getURL().endsWith('/renderer/index.html'))!
+      .find((w) => w.webContents.getURL().includes('/renderer/index.html'))!
       .isFocusable(),
   );
 

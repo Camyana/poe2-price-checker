@@ -16,6 +16,7 @@ import { APPEARANCE_IPC, type AppearanceState, type ThemeAdded } from '../shared
 import type { ConfigStore } from './config-store';
 import { log } from './logger';
 import type { OverlayThemes } from './overlay-themes';
+import { pageQuery } from './page-query';
 
 /** A theme's picture (dist/renderer/themes/) as the overlays load it. */
 const themeArtUrl = (file: string): string => pathToFileURL(join(__dirname, '../renderer/themes', file)).href;
@@ -178,7 +179,7 @@ export class AppearanceWindow {
     });
     win.on('closed', () => (this.win = null));
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    void win.loadFile(join(__dirname, '../renderer/appearance/index.html'));
+    void win.loadFile(join(__dirname, '../renderer/appearance/index.html'), pageQuery());
     this.win = win;
     return win;
   }

@@ -31,6 +31,8 @@ async function launch(withPob = false): Promise<void> {
     env: {
       ...process.env,
       POE2PC_E2E: '1',
+      // The full page; Simple has a spec of its own (pob-simple.spec.ts).
+      POE2PC_POB_MODE: 'advanced',
       POE2PC_TRADE_BASE_URL: trade.url,
       POE2PC_USER_DATA: userData,
       POE2PC_FILTER_DIR: mkdtempSync(join(tmpdir(), 'poe2pc-filters-')),
@@ -258,7 +260,7 @@ test("compares a listing with a PoB build: the slot it replaces, swapped on requ
   const drawer = page.locator('#build-drawer');
   await expect(drawer).toBeVisible();
   await expect(drawer.locator('.pending-note')).toBeVisible();
-  await expect(drawer.locator('.wiz-step')).toHaveCount(2);
+  await expect(drawer.locator('.wiz-way')).toHaveCount(3);
   await expect(drawer.locator('.local-build .local-name')).toHaveText(['Rangers/Storm Ranger']);
   await shot(page, 'trade-market-wizard');
 
@@ -371,7 +373,7 @@ test('the Path of Building page: loads a build from a PoB code, shows it like Po
   await market.locator('#open-pob').click();
   const page = await appPage(app, '/pob/');
   // No build yet: it opens on Import build, and the side panel says so.
-  await expect(page.locator('.pob-tab.on')).toHaveText('Import build');
+  await expect(page.locator('.pob-tab.on')).toHaveText('Import');
   await expect(page.locator('.side-empty b')).toHaveText('No build yet');
   await pobShot(page, 'pob-import');
   const xml = readFileSync(join(root, 'test/fixtures/pob/ranger.xml'));
@@ -407,8 +409,8 @@ test('the Path of Building page: loads a build from a PoB code, shows it like Po
   await expect(pob.locator('.pob-notice.missing')).toContainText('Needs Path of Building');
 
   // Compare an item: three illustrated steps, then the paste box.
-  await pob.locator('.pob-tab', { hasText: 'Compare an item' }).click();
-  await expect(pob.locator('.tut-step h3')).toHaveText(['1Copy the item', '2Paste it here', '3See what changes']);
+  await pob.locator('.pob-tab', { hasText: 'Compare' }).click();
+  await expect(pob.locator('.tut-step h3')).toHaveText(['1Copy it in game', '2Paste it here', '3See if it\u2019s better']);
   await expect(pob.locator('.tut-step').first().locator('kbd')).toHaveText(['Ctrl', 'C']);
   await pobShot(pob, 'pob-compare-guide');
   await pob.locator('#paste-text').fill(BOOTS);

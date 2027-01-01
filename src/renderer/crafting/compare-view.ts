@@ -7,8 +7,9 @@ import { middle, modText, nextTiers, omen, percent, type Affix, type Chance, typ
 import { button, el, pressed, type Child } from './dom';
 import { affixText, icon, priceOf, priceText, stepCost } from './shared';
 
+export type Rank = 'chance' | 'cost';
 /** What it ranks by, and whether omens count: kept while the simulator is open. */
-let rank: 'chance' | 'cost' = 'chance';
+let rank: Rank = 'chance';
 let withOmens = true;
 /** The currencies whose other ways are on show. */
 const open = new Set<string>();
@@ -28,17 +29,16 @@ export interface CompareView {
 }
 
 /** What a way costs for each time it works, were it done again and again. */
-function costPerHit(way: Way): number | undefined {
+export function costPerHit(way: Way): number | undefined {
   const cost = stepCost(way.spent);
   return cost === undefined ? undefined : cost / middle(way.chance);
 }
 
-const score = (way: Way) => (rank === 'chance' ? middle(way.chance) : 1 / (costPerHit(way) ?? Infinity));
-
 /** Each currency with its best way first, best currency first. */
-function ranked(currencies: readonly CurrencyWays[]): CurrencyWays[] {
+export function ranked(currencies: readonly CurrencyWays[], by: Rank, omens: boolean): CurrencyWays[] {
+  const score = (way: Way) => (by === 'chance' ? middle(way.chance) : 1 / (costPerHit(way) ?? Infinity));
   return currencies
-    .map(({ id, ways }) => ({ id, ways: ways.filter((w) => withOmens || !w.omens.length).sort((a, b) => score(b) - score(a)) }))
+    .map(({ id, ways }) => ({ id, ways: ways.filter((w) => omens || !w.omens.length).sort((a, b) => score(b) - score(a)) }))
     .filter(({ ways }) => ways.length)
     .sort((a, b) => score(b.ways[0]!) - score(a.ways[0]!) || middle(b.ways[0]!.chance) - middle(a.ways[0]!.chance));
 }
@@ -48,7 +48,7 @@ function chanceText({ low, high }: Chance): string {
   return from === to ? to : `${from.replace('%', '')}–${to}`;
 }
 
-const oneIn = (chance: Chance) => {
+export const oneIn = (chance: Chance) => {
   const n = 1 / middle(chance);
   return n < 1.05 ? 'every time' : `${chance.low < chance.high ? 'about ' : ''}1 in ${n < 10 ? Number(n.toFixed(1)) : Math.round(n).toLocaleString('en-US')}`;
 };
@@ -110,6 +110,9 @@ function row({ id, ways }: CurrencyWays, most: number, redraw: () => void): HTML
   return el('div', 'way-open', head, ...others.map((way) => el('div', 'way-other', el('span', 'way-omens', ...(way.omens.length ? omenChips(way) : ['Without omens'])), ...figures(way))));
 }
 
+/** Why a bone's chance has two ends. */
+export const WHY_RANGE = 'Nobody knows how often the Well offers its own modifiers over ordinary ones.';
+
 const named = (id: string, way: Way) => `${id}${way.omens.length ? ` with ${way.omens.map((o) => omen(o).id).join(' and ')}` : ''}`;
 
 /** The answer in a sentence, and how sure it is. */
@@ -126,14 +129,9 @@ function answer(rows: CurrencyWays[]): HTMLElement {
     // Whether the order would be another if the Well were kinder, or less kind, than the middle.
     const at = (w: Way, end: 'low' | 'high') => (byCost ? (stepCost(w.spent) === undefined ? 0 : w.chance[end] / stepCost(w.spent)!) : w.chance[end]);
     const rival = rest.find(({ ways }) => at(ways[0]!, 'high') > at(way, 'low'));
-    lines.push(
-      el(
-        'div',
-        'answer-sure',
-        'A bone’s chance is a range, as nobody knows how often the Well offers its own modifiers over ordinary ones. ',
-        !rival ? 'This one comes first either way.' : way.chance.low < way.chance.high ? `At its low end, ${rival.id} does better.` : `At its high end, ${rival.id} does better.`,
-      ),
-    );
+    const sure = el('div', 'answer-sure', 'Bones are a range. ', !rival ? 'This one comes first either way.' : way.chance.low < way.chance.high ? `At its low end, ${rival.id} does better.` : `At its high end, ${rival.id} does better.`);
+    sure.title = WHY_RANGE;
+    lines.push(sure);
   }
   return el('div', 'answer', ...lines);
 }
@@ -152,7 +150,7 @@ export function comparison({ pool, mod, tier, result, note, pick, close, redraw 
     b.title = title;
     return b;
   };
-  const rows = ranked(result.currencies);
+  const rows = ranked(result.currencies, rank, withOmens);
   const most = Math.max(...rows.map((r) => r.ways[0]!.chance.high));
   const back = button('compare-back', close, '‹ Back');
   back.title = 'Back to the list of modifiers';

@@ -50,7 +50,7 @@ test.afterEach(async () => {
 /** Overlay window height, the screen work area, and how the page fits in it. */
 async function fit(page: Page) {
   const win = await app.evaluate(({ BrowserWindow, screen }) => {
-    const w = BrowserWindow.getAllWindows().find((b) => b.webContents.getURL().endsWith('/renderer/index.html'))!;
+    const w = BrowserWindow.getAllWindows().find((b) => b.webContents.getURL().includes('/renderer/index.html'))!;
     const bounds = w.getBounds();
     return { height: bounds.height, workArea: screen.getDisplayMatching(bounds).workArea.height };
   });

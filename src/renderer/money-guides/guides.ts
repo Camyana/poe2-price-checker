@@ -27,6 +27,7 @@ import type {
   WaystonePlan,
 } from '../../core/farming/types';
 import type { MoneyGuidesBridge, MoneyGuidesData, OpenResult, OpenWhere } from '../../shared/money-guides-ipc';
+import { viewSwitch } from '../view-mode';
 import { atlasPlanView } from './atlas-view';
 import { masterCard } from './master-view';
 
@@ -47,6 +48,14 @@ let current: string | null = localStorage.getItem('money-guides:current');
 const variants: Record<string, string> = JSON.parse(localStorage.getItem('money-guides:variants') ?? '{}');
 let openIn: OpenWhere = localStorage.getItem('money-guides:open-in') === 'app' ? 'app' : 'browser';
 let situation: string | null = null;
+
+/** Simple: farms as picture cards and short guides, steps first. Advanced: every table and search. */
+const view = viewSwitch('guides', $('view-switch'), () => {
+  if (!data) return;
+  renderMarket();
+  show(current);
+});
+const simple = () => view.mode === 'simple';
 
 // ------------------------------------------------------------------ helpers
 
@@ -90,8 +99,12 @@ function art(name: string): string | undefined {
 function icon(name: string, size: 'sm' | 'md' | 'lg' | 'xl' = 'md'): HTMLElement {
   const src = art(name);
   const frame = h(`span.icon.${size}`);
-  if (src) frame.append(h('img', { src, alt: '', loading: 'lazy', draggable: 'false' }));
-  else frame.append(h('span.icon-fallback', null, name.slice(0, 1)));
+  const initial = () => h('span.icon-fallback', null, name.slice(0, 1));
+  if (src) {
+    const img = h('img', { src, alt: '', loading: 'lazy', draggable: 'false' });
+    img.addEventListener('error', () => img.replaceWith(initial()));
+    frame.append(img);
+  } else frame.append(initial());
   return frame;
 }
 
@@ -128,14 +141,14 @@ function bar(kind: RatingKind, score: Score, withWords = true): HTMLElement {
   return h(
     `div.rating.${kind}`,
     { title: `${r.label}: ${r.words[score]}` },
-    h('span.rating-label', null, r.label),
+    h('span.rating-label', null, simple() && kind === 'investment' ? 'Cost' : r.label),
     segs,
     withWords ? h('span.rating-word', null, r.words[score]!) : null,
   );
 }
 
 function ratingBars(ratings: Ratings): HTMLElement {
-  return h('div.ratings', null, ...RATINGS.map((r) => bar(r.kind, ratings[r.kind])));
+  return h('div.ratings', null, ...RATINGS.filter((r) => !simple() || r.kind !== 'attention').map((r) => bar(r.kind, ratings[r.kind])));
 }
 
 function miniBars(ratings: Ratings, kinds: RatingKind[] = ['profit', 'investment', 'difficulty']): HTMLElement {
@@ -254,8 +267,53 @@ function tierRow(g: FarmGuide): HTMLElement {
   );
 }
 
+/** Simple: one farm as a picture card. */
+function farmCard(g: FarmGuide, variant?: string): HTMLElement {
+  const top = topDrop(g);
+  const open = () => {
+    if (variant) setVariant(g.id, variant);
+    show(g.id);
+  };
+  const extra = g.rank === 'extra';
+  return h(
+    `button.farm.r-${g.rank}`,
+    { click: open, title: g.why },
+    extra ? null : rankBadge(g.rank),
+    icon(g.icon, 'xl'),
+    h('span.farm-title', null, g.title),
+    h('span.farm-why', null, g.why),
+    extra ? null : h('span.farm-bars', null, bar('profit', g.ratings.profit), bar('difficulty', g.ratings.difficulty)),
+    top && !extra ? h('span.farm-drop', { title: `Drops ${top.name}` }, icon(top.name, 'sm'), h('span.farm-drop-name', null, top.name), price(item(top.name).value)) : null,
+  );
+}
+
+/** Simple: pick what you are, then a farm. */
+function renderPicker(): void {
+  if (!data) return;
+  const chosen = data.situations.find((s) => s.id === situation);
+  const page = h('div.page.picker');
+  const chip = (id: string | null, label: string) => h(`button.sit${id === situation ? '.on' : ''}`, { click: () => ((situation = id), renderPicker()) }, label);
+  page.append(
+    h('header.picker-head', null, h('h1', null, 'Pick a farm'), h('p.lede', null, chosen ? chosen.text : 'S makes the most money, C the least.')),
+    h('section.situations', null, chip(null, 'All farms'), ...data.situations.map((s) => chip(s.id, s.label))),
+  );
+  if (data.warning) page.append(h('div.banner.warn', null, data.warning));
+  const guide = (id: string) => data!.guides.find((g) => g.id === id);
+  if (chosen) {
+    page.append(h('div.farms', null, ...chosen.picks.flatMap((p) => (guide(p.guide) ? [farmCard(guide(p.guide)!, p.variant)] : []))));
+  } else {
+    const ranked = data.ranks.filter((r) => r.id !== 'extra').flatMap((r) => data!.guides.filter((g) => g.rank === r.id));
+    const extras = data.guides.filter((g) => g.rank === 'extra');
+    page.append(h('div.farms', null, ...ranked.map((g) => farmCard(g))));
+    if (extras.length) page.append(h('h2.picker-sub', { title: rankInfo('extra').blurb }, rankInfo('extra').name), h('div.farms', null, ...extras.map((g) => farmCard(g))));
+  }
+  main.replaceChildren(page);
+  main.scrollTop = 0;
+}
+
 function renderOverview(): void {
   if (!data) return;
+  if (simple()) return renderPicker();
   const page = h('div.page.overview');
   page.append(
     h(
@@ -450,7 +508,7 @@ function waystoneCard(w: WaystonePlan): HTMLElement {
     'div.card.way-card',
     null,
     h('div.card-head', null, icon('Waystone (Tier 15)', 'md'), h('div', null, h('span.card-kicker', null, 'Waystone'), h('strong.card-title', null, w.tier), h('span.card-sub', null, w.craft))),
-    ...(w.regex ?? []).map((r) => h('div.regex', null, h('span.regex-label', null, r.label), h('code', null, r.value), copyButton(r.value))),
+    ...(w.regex ?? []).map((r) => h('div.regex', null, h('span.regex-label', null, simple() ? `Find them in your stash: ${r.label}` : r.label), simple() ? null : h('code', null, r.value), copyButton(r.value))),
     w.biomes?.length ? h('div.chip-row', null, h('span.chip-label', null, 'Biomes'), ...w.biomes.map((b) => h('span.tag.biome', null, b))) : null,
     w.extras?.length ? h('div.chip-row', null, h('span.chip-label', null, 'Maps'), ...w.extras.map((b) => h('span.tag.extra', null, b))) : null,
   );
@@ -475,7 +533,7 @@ function tabletCard(g: FarmGuide, v: Variant, t: TabletPlan, index: number): HTM
   if (mods.childElementCount) card.append(mods);
   if (t.note) card.append(h('p.tablet-note', null, t.note));
   // The stash searches stay folded away until asked for: most visits only read the mods.
-  const searches = tabletSearches(t);
+  const searches = simple() ? [] : tabletSearches(t);
   const shelf = h('div.tablet-searches');
   shelf.hidden = true;
   for (const r of searches) {
@@ -503,7 +561,7 @@ function setupSection(g: FarmGuide, v: Variant): HTMLElement | null {
   const left: Child[] = [];
   if (v.waystone) left.push(waystoneCard(v.waystone));
   if (v.bring?.length) left.push(h('div.card.bring', null, h('span.card-kicker', null, 'Bring'), ...v.bring.map((b) => tile(b))));
-  if (v.master) left.push(masterCard(v.master));
+  if (v.master && !simple()) left.push(masterCard(v.master));
   const tablets = (v.tablets ?? []).map((t, i) => tabletCard(g, v, t, i));
   if (!left.length && !tablets.length) return null;
   if (!tablets.length) return section('setup', 'Set-up', h('div.setup-row', null, ...left));
@@ -529,6 +587,18 @@ function atlasSection(v: Variant): HTMLElement | null {
     holder.replaceChildren(atlasPlanView(plans[i]!));
   };
   plans.forEach((p, i) => tabs.append(h('button', { click: () => pick(i) }, p.tree)));
+  if (simple()) {
+    // Drawn when it is opened: the master card and trees are the hard part of a farm.
+    const fold = h('details.fold', null, h('summary', null, 'Show what to pick on the Atlas'));
+    fold.addEventListener('toggle', () => {
+      if (!fold.open || holder.childElementCount) return;
+      pick(0);
+      if (v.master) fold.append(masterCard(v.master));
+      if (plans.length > 1) fold.append(tabs);
+      fold.append(holder);
+    });
+    return section('atlas', 'Atlas trees', fold);
+  }
   pick(0);
   return section('atlas', 'Atlas trees', plans.length > 1 ? tabs : null, holder);
 }
@@ -538,7 +608,8 @@ function stepsSection(steps: GuideStep[]): HTMLElement | null {
   const list = h('ol.steps');
   for (const s of steps) {
     const li = h('li.step', null, h('p.step-text', null, s.text));
-    if (s.detail) li.append(h('p.step-detail', null, s.detail));
+    if (s.detail && simple()) li.append(h('details.step-more', null, h('summary', null, 'More'), h('p.step-detail', null, s.detail)));
+    else if (s.detail) li.append(h('p.step-detail', null, s.detail));
     if (s.action === 'open-filter-designer') li.append(h('button.btn.small', { click: () => void api.openFilterDesigner() }, 'Open the Loot filter designer'));
     const other = s.guide ? data?.guides.find((x) => x.id === s.guide) : undefined;
     if (other) li.append(h('button.btn.small', { click: () => show(other.id) }, `Open the ${other.title} guide ›`));
@@ -552,13 +623,13 @@ function lootSection(g: FarmGuide): HTMLElement {
   const [first, ...rest] = sorted;
   const jackpot = first?.jackpot ? first : undefined;
   const children: Child[] = [
-    h('p.block-note', null, 'Today\'s Currency Exchange prices. Click a tile for its offers.'),
+    h('p.block-note', null, simple() ? 'What it sells for today.' : 'Today\'s Currency Exchange prices. Click a tile for its offers.'),
     jackpot ? h('div.jackpot-row', null, tile(jackpot, true)) : null,
     h('div.tiles', null, ...(jackpot ? rest : sorted).map((i) => tile(i))),
   ];
-  if (g.combines?.length) children.push(h('h4.sub-title', null, 'Combine before you sell'), h('div.combines', null, ...g.combines.map(combineRow)));
+  if (g.combines?.length && !simple()) children.push(h('h4.sub-title', null, 'Combine before you sell'), h('div.combines', null, ...g.combines.map(combineRow)));
   if (g.buy?.length) children.push(h('h4.sub-title', null, 'What you buy'), h('div.tiles', null, ...byValue(g.buy).map((i) => tile(i))));
-  if (g.links.length) {
+  if (g.links.length && !simple()) {
     children.push(
       h('h4.sub-title', null, 'Trade searches'),
       h(
@@ -603,6 +674,7 @@ function renderGuide(g: FarmGuide, keepScroll = false): void {
   const page = h(`div.page.guide.r-${g.rank}`);
   const scroll = main.scrollTop;
 
+  if (simple()) page.append(h('button.back', { click: () => show(null) }, '‹ Farms'));
   page.append(
     h(
       'section.hero',
@@ -618,9 +690,9 @@ function renderGuide(g: FarmGuide, keepScroll = false): void {
           'div.facts',
           null,
           h('span.fact', { title: 'What the build needs' }, h('b', null, 'Build'), g.build),
-          h('span.fact', null, SPEED[g.speed]),
+          simple() ? null : h('span.fact', null, SPEED[g.speed]),
           h(`span.fact.risk-${g.risk}`, null, RISK[g.risk]),
-          h('span.fact', null, PROFIT_TYPE[g.profitType]),
+          simple() ? null : h('span.fact', null, PROFIT_TYPE[g.profitType]),
         ),
       ),
       ratingBars(v.ratings),
@@ -645,7 +717,10 @@ function renderGuide(g: FarmGuide, keepScroll = false): void {
     );
   }
 
-  const parts = [setupSection(g, v), atlasSection(v), stepsSection(v.steps), lootSection(g)];
+  // Simple: what to do first, then what to bring, what it drops, and the Atlas folded away.
+  const parts = simple()
+    ? [stepsSection(v.steps), setupSection(g, v), lootSection(g), atlasSection(v)]
+    : [setupSection(g, v), atlasSection(v), stepsSection(v.steps), lootSection(g)];
   if (g.videos?.length) parts.push(section('videos', 'Videos', h('div.videos', null, ...g.videos.map(videoCard))));
   if (g.tips.length || g.pitfalls.length) {
     parts.push(
@@ -713,7 +788,7 @@ function renderMarket(): void {
   }
   const where = $('open-in');
   where.replaceChildren();
-  if (data.market) {
+  if (data.market && !simple()) {
     where.append(
       h('span.open-in-label', null, 'Searches open in'),
       ...(['browser', 'app'] as const).map((w) =>

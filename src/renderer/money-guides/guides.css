@@ -982,3 +982,43 @@ a:hover { text-decoration: underline; }
   .atlas-body { grid-template-columns: 1fr; }
   .atlas-side { max-height: 320px; }
 }
+
+/* Simple: farms as picture cards, short guides ------------------------------------- */
+body.simple .sidebar, body.simple .market .rate, body.simple .market .updated { display: none; }
+body.simple .layout { grid-template-columns: minmax(0, 1fr); padding: 12px 22px; }
+body.simple .page { margin: 0 auto; width: 100%; }
+.picker-head { padding: 10px 2px 0; }
+.picker-head h1 { margin: 0 0 4px; font: 600 28px/1.15 var(--serif); color: #f6efe3; letter-spacing: 0.02em; }
+.picker-head .lede { font-size: 15px; }
+.picker .situations { border: none; background: none; padding: 0; gap: 8px; }
+.picker .sit { padding: 8px 18px; font-size: 14px; }
+.picker-sub { margin: 14px 2px 0; font: 600 18px/1.2 var(--serif); color: var(--gold); letter-spacing: 0.03em; }
+.farms { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+.farm {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 22px 18px 16px; border-radius: 14px; text-align: center; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--c) 26%, var(--line));
+  background: radial-gradient(260px 150px at 50% 0%, color-mix(in srgb, var(--c) 14%, transparent), transparent 75%), var(--panel);
+  transition: border-color 0.15s, transform 0.15s;
+}
+.farm:hover { border-color: var(--c); transform: translateY(-2px); }
+.farm > .rank { position: absolute; left: 12px; top: 12px; width: 32px; height: 32px; font-size: 17px; border-radius: 8px; }
+.farm .icon.xl { width: 92px; height: 92px; }
+.farm-title { font: 600 17px/1.25 var(--serif); color: #f6efe3; letter-spacing: 0.02em; }
+.farm-why { color: var(--muted); font-size: 13px; line-height: 1.45; }
+.farm-bars { display: grid; gap: 6px; margin-top: auto; padding-top: 6px; }
+.farm-bars .rating { grid-template-columns: 68px auto 60px; gap: 8px; text-align: left; }
+.farm-bars .rating-label { text-transform: none; letter-spacing: 0; font-size: 12.5px; }
+.farm-bars .seg { width: 14px; }
+.farm-drop { display: flex; align-items: center; justify-content: center; gap: 7px; max-width: 100%; padding-top: 10px; border-top: 1px solid var(--line); align-self: stretch; font-size: 13px; }
+.farm-drop-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.back { align-self: flex-start; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.04); font-size: 13.5px; }
+.back:hover { border-color: var(--gold-line); color: #fff; }
+body.simple .step { padding: 12px 10px 12px 58px; }
+body.simple .step::before { width: 34px; height: 34px; font-size: 16px; }
+body.simple .step:not(:last-child)::after { left: 25px; top: 46px; }
+body.simple .step-text { margin-top: 6px; font-size: 15.5px; }
+.step-more > summary, .fold > summary { cursor: pointer; color: var(--gold); font-size: 13px; width: fit-content; }
+.step-more > summary { margin-top: 4px; color: var(--muted); }
+.fold > summary { font-size: 14.5px; }
+.fold[open] > summary { margin-bottom: 14px; }

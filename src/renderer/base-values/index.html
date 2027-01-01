@@ -8,6 +8,7 @@
     />
     <title>Valuable bases</title>
     <link rel="stylesheet" href="bases.css" />
+    <link rel="stylesheet" href="../view-switch.css" />
   </head>
   <body>
     <header class="topbar">
@@ -17,6 +18,7 @@
       </div>
       <div id="rates" class="rates"></div>
       <button id="update" class="btn gold" title="Prices the valuable ones again now">Update prices</button>
+      <div id="view-switch"></div>
     </header>
 
     <div id="progress" class="progress" role="status" hidden>
@@ -27,9 +29,10 @@
     <div id="notice" class="notice" hidden></div>
 
     <div class="tools">
+      <p class="lead">White items worth picking up</p>
       <div id="kinds" class="seg" role="radiogroup" aria-label="Which bases"></div>
       <div id="mins" class="seg" role="radiogroup" aria-label="Worth at least"></div>
-      <input id="search" type="search" placeholder="Find a base or an item class" autocomplete="off" spellcheck="false" />
+      <input id="search" type="search" placeholder="Find a base..." autocomplete="off" spellcheck="false" />
     </div>
 
     <main class="table">

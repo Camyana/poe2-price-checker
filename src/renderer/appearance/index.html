@@ -15,15 +15,27 @@
       <img class="brand-mark" src="../dashboard/icons/appearance.png" alt="" draggable="false" />
       <div class="brand">
         <h1>Overlay appearance</h1>
-        <p>Price check, mod tiers, screen check tags and the campaign guide. Changes show at once and are saved.</p>
+        <p>How the app looks over your game.</p>
       </div>
       <span id="saved" class="saved" aria-live="polite"></span>
       <button id="reset" class="btn" type="button">Reset to defaults</button>
     </header>
     <div class="layout">
       <aside class="controls" id="controls">
+        <section class="group">
+          <h2>Pick a look</h2>
+          <div id="themes" class="themes" role="radiogroup" aria-label="Theme"></div>
+        </section>
+        <section class="group">
+          <h2>Letters</h2>
+          <div id="fonts" class="fonts" role="radiogroup" aria-label="Item text font"></div>
+        </section>
+        <section class="group">
+          <h2>Size</h2>
+          <div id="sliders" class="sliders"></div>
+        </section>
         <section class="group" id="own">
-          <h2>Your themes</h2>
+          <h2>Make your own theme</h2>
           <div id="own-themes" class="themes" role="radiogroup" aria-label="Your themes"></div>
           <div class="own-actions">
             <button id="new-theme" class="btn" type="button" title="Copies the theme you have now, for you to change">New theme</button>
@@ -33,24 +45,12 @@
           </div>
           <p id="own-note" class="hint" role="status"></p>
         </section>
-        <section class="group">
-          <h2>Built-in themes</h2>
-          <div id="themes" class="themes" role="radiogroup" aria-label="Theme"></div>
-        </section>
-        <section class="group">
-          <h2>Item text font</h2>
-          <div id="fonts" class="fonts" role="radiogroup" aria-label="Item text font"></div>
-        </section>
-        <section class="group">
-          <h2>Size and opacity</h2>
-          <div id="sliders" class="sliders"></div>
-        </section>
       </aside>
       <aside class="controls" id="editor" hidden aria-label="Edit theme"></aside>
       <main class="stage">
         <div class="stage-head">
           <span>Preview</span>
-          <span class="stage-note">Sample item. Press your price check key in game to see the real overlay.</span>
+          <span class="stage-note">This is how it looks in game.</span>
         </div>
         <div id="preview" class="preview"></div>
       </main>

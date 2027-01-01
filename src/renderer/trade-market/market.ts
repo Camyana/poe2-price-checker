@@ -26,6 +26,7 @@ import {
 import { buildWizard } from './build-wizard';
 import { CompareHost } from './compare-host';
 import { classGlyph, doll, el, glyph, hideTooltip, itemCard, showTooltip } from './doll';
+import { onMode } from './mode';
 import { $, ago, button, toast } from './ui';
 
 declare global {
@@ -122,7 +123,7 @@ function renderCurrent(): void {
   box.replaceChildren();
   const current = state?.current;
   if (!current) {
-    box.append(el('span', 'current-empty', 'Run a search on the trade site: it lands in your history.'));
+    box.append(el('span', 'current-empty', 'Search below to start'));
     return;
   }
   const text = el('div', 'current-text');
@@ -153,8 +154,8 @@ function renderBuildButton(): void {
   const text = $('build-btn-text');
   const btn = $('open-build');
   btn.classList.toggle('loaded', !!b?.view);
-  text.textContent = b?.loading ? 'Loading build...' : b?.view ? `${b.view.ascendancy ?? b.view.className} ${b.view.level}` : 'Load build';
-  btn.title = b?.view ? `Your build: ${b.view.summary} (${b.view.label})` : 'Load your Path of Building build to compare items with it';
+  text.textContent = b?.loading ? 'Loading build...' : b?.view ? `${b.view.ascendancy ?? b.view.className} ${b.view.level}` : 'Add your build';
+  btn.title = b?.view ? `Your build: ${b.view.summary} (${b.view.label})` : 'Add your build to see if an item is better than yours';
 }
 
 // ---------------------------------------------------------------- history and saved searches
@@ -204,13 +205,13 @@ function renderSide(): void {
 
   const filter = el('input', 'side-filter');
   filter.type = 'search';
-  filter.placeholder = sideTab === 'history' ? 'Filter history' : sideTab === 'saved' ? 'Filter saved searches' : 'Filter pins';
+  filter.placeholder = sideTab === 'history' ? 'Find a search' : sideTab === 'saved' ? 'Find a saved search' : 'Find an item';
   filter.value = sideFilter;
   filter.addEventListener('input', () => {
     sideFilter = filter.value;
     renderSide();
   });
-  list.append(filter);
+  if (sideTab === 'history' ? state.history.length : sideTab === 'saved' ? state.saved.length : state.pins.length) list.append(filter);
   const refocus = () => {
     const input = typing ? list.querySelector<HTMLInputElement>(`input.${typing.split(' ')[0]}`) : undefined;
     if (!input) return;
@@ -221,8 +222,8 @@ function renderSide(): void {
 
   if (sideTab === 'history') {
     const records = state.history.filter((r) => matches([r.title, ...r.details, r.league]));
-    if (!state.history.length) list.append(emptyNote('Searches you run on the trade site show up here, newest first, to run again any time.'));
-    else if (!records.length) list.append(emptyNote('Nothing in the history matches.'));
+    if (!state.history.length) list.append(emptyPicture('spyglass', 'No searches yet', 'Search on the right. It shows up here to run again.'));
+    else if (!records.length) list.append(emptyNote('Nothing found.'));
     for (const r of records) list.append(historyRow(r));
     if (state.history.length) {
       foot.append(
@@ -243,13 +244,13 @@ function renderSide(): void {
     }
   } else if (sideTab === 'saved') {
     const saved = state.saved.filter((s) => matches([s.name, s.title, ...s.details]));
-    if (!state.saved.length) list.append(emptyNote('Save a search with ☆ Save search at the top. Saved searches run again in the league on show, and Check counts new listings since last time.'));
-    else if (!saved.length) list.append(emptyNote('No saved search matches.'));
+    if (!state.saved.length) list.append(emptyPicture('done', 'Nothing saved', 'Press ☆ Save search at the top to keep one. Check then counts what is new.'));
+    else if (!saved.length) list.append(emptyNote('Nothing found.'));
     for (const s of saved) list.append(savedRow(s));
   } else {
     const pins = state.pins.filter((p) => matches([p.name ?? '', p.base, p.price ?? '', p.seller ?? '', p.note ?? '', p.from ?? '', ...p.card.mods.map((m) => m.text)]));
-    if (!state.pins.length) list.append(emptyNote('Pin a listing with its Pin button on the trade site, or an item in Compare, to come back to it here. Listings Claude finds for you land here too.'));
-    else if (!pins.length) list.append(emptyNote('No pin matches.'));
+    if (!state.pins.length) list.append(emptyPicture('price', 'No pinned items', 'Press Pin on an item you like to find it here later.'));
+    else if (!pins.length) list.append(emptyNote('Nothing found.'));
     for (const p of pins) list.append(pinRow(p));
     // The "new" marks stay a moment, then count as seen.
     if (state.pins.some((p) => p.unseen) && !seenTimer) {
@@ -363,6 +364,17 @@ function inboxNews(news: InboxNews): void {
 
 function emptyNote(text: string): HTMLElement {
   return el('p', 'side-empty', text);
+}
+
+/** An empty tab: a picture, what's missing, and how to fill it. */
+function emptyPicture(art: string, title: string, how: string): HTMLElement {
+  const box = el('div', 'side-start');
+  const img = el('img');
+  img.src = `../art/${art}.png`;
+  img.alt = '';
+  img.draggable = false;
+  box.append(img, el('b', undefined, title), el('p', undefined, how));
+  return box;
 }
 
 function historyRow(r: TradeRecordView): HTMLElement {
@@ -503,14 +515,14 @@ function renderDrawer(): void {
   const body = $('build-body');
   body.replaceChildren();
   const loaded = b.view && !showWizard;
-  $('build-title').textContent = loaded ? (b.view!.ascendancy ?? b.view!.className) : 'Bring your build';
-  $('build-sub').textContent = loaded ? `${b.view!.summary} · ${b.view!.label}` : 'Compare uses your Path of Building build';
+  $('build-title').textContent = loaded ? (b.view!.ascendancy ?? b.view!.className) : 'Your build';
+  $('build-sub').textContent = loaded ? `${b.view!.summary} · ${b.view!.label}` : '';
   $('build-refresh').hidden = !loaded || !b.view?.source;
   $('build-change').hidden = !b.view;
   $('build-change').textContent = showWizard ? 'Back to build' : 'Change build';
 
   if (pendingCompare) {
-    body.append(el('div', 'pending-note', 'Load your build and the item you picked is compared with it straight away.'));
+    body.append(el('div', 'pending-note', 'Add your build and your item is compared right away.'));
   }
   if (b.loading) {
     const loading = el('div', 'build-loading');
@@ -552,8 +564,8 @@ function loadBuild(source: BuildSource): void {
 function wizard(): HTMLElement {
   return buildWizard({
     api,
-    title: 'Compare items with your character',
-    intro: "Load your build once: its gear shows on an equipment screen, and every listing's Compare button says what it would replace and what it does to your life, resistances and attributes.",
+    title: 'Is it better than mine?',
+    intro: 'Add your build once. Then press Compare on any item to find out.',
     onLoad: loadBuild,
   });
 }
@@ -679,6 +691,8 @@ function wire(): void {
     if (cmp.open) cmp.close();
     else if (drawerOpen) closeDrawer();
   });
+  // Simple or Advanced was picked on the Path of Building page: Compare follows.
+  onMode(() => cmp.draw(true));
   api.onUpdate(apply);
   api.onNavigate(go);
   api.onInbox(inboxNews);

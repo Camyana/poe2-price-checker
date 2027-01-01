@@ -20,6 +20,7 @@ import type { PricingContext } from '../core/pricing/types';
 import type { ExchangeQuery, SearchQuery } from '../core/trade/types';
 import { MONEY_IPC, type MoneyGuidesData, type OpenResult, type OpenWhere } from '../shared/money-guides-ipc';
 import { log } from './logger';
+import { pageQuery } from './page-query';
 
 /** Every source page the guides cite: the only URLs openSource will open. */
 const SOURCE_URLS = new Set(GUIDES.flatMap((g) => g.sources.map((s) => s.url)));
@@ -99,7 +100,7 @@ export class MoneyGuides {
     win.on('closed', () => (this.win = null));
     // Links in the page open in the browser, never inside the app.
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    void win.loadFile(join(__dirname, '../renderer/money-guides/index.html'));
+    void win.loadFile(join(__dirname, '../renderer/money-guides/index.html'), pageQuery());
     this.win = win;
     return win;
   }

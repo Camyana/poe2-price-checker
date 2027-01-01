@@ -59,6 +59,10 @@ test('shows tiers, rolls and the abyss lord mod of an advanced-copied amulet', a
   await expect(mods.nth(3).locator('.pill.lord-amanamu')).toHaveText('Amanamu');
   await expect(mods.nth(3)).toHaveClass(/is-desecrated/);
 
+  // The abyss card is folded until asked for.
+  await expect(page.locator('.abyss .slots')).toBeHidden();
+  await page.locator('.abyss-head').click();
+  await expect(page.locator('.abyss .slots')).toBeVisible();
   await expect(page.locator('.abyss')).toContainText('Collarbone');
   await expect(page.locator('.abyss')).toContainText('Already desecrated');
 
@@ -79,6 +83,7 @@ test('lists what desecration can add to a plain-copied rare ring', async () => {
   await expect(page.locator('.abyss')).toContainText('Can desecrate');
   await expect(page.locator('.abyss')).toContainText('Gnawed bones only work up to item level 64');
 
+  await page.locator('.abyss-head').click();
   await page.locator('.lords-toggle').click();
   await expect(page.locator('.lord-group')).toHaveCount(3);
   await snapshot(page, 'tiers-ring');

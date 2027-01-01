@@ -37,12 +37,15 @@ test.afterEach(async () => {
   await ninja?.close();
 });
 
-/** Opens the simulator on an item, or as its key does over nothing. */
-async function craft(text?: string): Promise<Page> {
+/** Opens the simulator on an item, or as its key does over nothing, with everything there is or in the simple view it starts in. */
+async function craft(text?: string, view: 'Simple' | 'Advanced' = 'Advanced'): Promise<Page> {
   await app.evaluate((_e, t) => (globalThis as unknown as { __poe2pc: { craftText(t?: string): Promise<void> } }).__poe2pc.craftText(t), text);
   const find = () => app.windows().find((w) => w.url().includes('/crafting/'));
   await expect.poll(() => !!find(), { timeout: 15_000 }).toBe(true);
-  return find()!;
+  const page = find()!;
+  await page.locator('.view', { hasText: view }).click();
+  await expect(page.locator('.view', { hasText: view })).toHaveAttribute('aria-pressed', 'true');
+  return page;
 }
 
 async function bounds() {
@@ -55,6 +58,15 @@ async function bounds() {
 
 const orb = (page: Page, name: string) => page.locator(`[data-action="${name}"]`);
 const affixes = (page: Page) => page.locator('.affix:not(.slot)');
+/** Uses a Chaos Orb, again if it brings back the very modifier it took, as happens once in a while. */
+async function chaos(page: Page, removed: string): Promise<void> {
+  await expect(async () => {
+    await orb(page, 'Chaos Orb').click();
+    if (await page.locator(removed).count()) return;
+    await page.getByRole('button', { name: 'Undo' }).click();
+    throw new Error('The same modifier came back');
+  }).toPass({ timeout: 10_000 });
+}
 /** Waits for the window to fit its content first: a capture while it resizes fails. */
 async function shot(page: Page, name: string): Promise<void> {
   await bounds();
@@ -90,7 +102,7 @@ test('crafts on a copy of the hovered item, with the odds, the cost and undo', a
   await expect(page.locator('.spent-count')).toHaveText(['×4']);
   await expect(page.locator('.total')).toHaveText('4 ex');
 
-  await orb(page, 'Chaos Orb').click();
+  await chaos(page, '.info-change');
   await expect(affixes(page)).toHaveCount(6);
   await expect(page.locator('.info-change')).toContainText('Removed:');
   await page.locator('.family').nth(2).click();
@@ -294,6 +306,8 @@ test('compares every way to get one modifier', async () => {
   await page.getByRole('button', { name: 'One tier worse will do' }).click();
   await expect(page.locator('.compare-target')).toContainText('T2');
   await expect(page.locator('.compare-target')).toContainText('or better');
+  // On the prefixes, where the modifier it's compared for goes.
+  await page.locator('.omen-group', { hasText: 'Bone' }).getByRole('button', { name: 'Prefix' }).click();
   await orb(page, 'Ancient Jawbone').click();
   await expect(way('Well of Souls')).toBeVisible();
   await expect(way('Ancient Jawbone')).toHaveCount(0);
@@ -391,7 +405,7 @@ test('finds the cheapest path to the stats picked, and follows it', async () => 
   await expect(page.locator('.target-cost')).toBeVisible();
 });
 
-test('finds a path through a rune, and says its odds are stand-ins', async () => {
+test('finds a path through a rune, and says its cost is rough', async () => {
   test.setTimeout(90_000);
   const page = await craft(fixture('rare-boots-speed'));
   await screen(page, 'Find a path');
@@ -401,7 +415,7 @@ test('finds a path through a rune, and says its odds are stand-ins', async () =>
   await expect(page.locator('#path .slot.extra')).toHaveCount(0);
   await page.locator('.plan-find').click();
   await expect(page.locator('.plan-step', { hasText: "Uhtred's Sidereus" })).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator('.plan-warning')).toContainText('stand-in');
+  await expect(page.locator('.plan-warning')).toContainText('so the cost is rough');
   await expect(page.locator('.shopping-row', { hasText: "Artificer's Orb" })).toContainText(/×\d/);
 });
 
@@ -459,12 +473,12 @@ test('goes on searching with the window closed, and with another item on it', as
   await expect(pathTab(page, 'Path')).toHaveAttribute('aria-current', 'step');
 });
 
-test('says when a path rests on stand-in weights, and can be stopped', async () => {
+test('says when a path rests on guesses, and can be stopped', async () => {
   const page = await craft(fixture('rare-jewel-advanced'));
   await screen(page, 'Find a path');
   await page.locator('#path .family-row .want').first().click();
   await page.locator('.plan-find').click();
-  await expect(page.locator('.plan-warning')).toContainText('stand-ins', { timeout: 30_000 });
+  await expect(page.locator('.plan-warning')).toContainText('Nobody has published weights', { timeout: 30_000 });
 
   // Many at once take long enough to watch.
   await craft(fixture('rare-ring-advanced'));
@@ -480,7 +494,7 @@ test('says when a path rests on stand-in weights, and can be stopped', async () 
 
 test('keeps a craft while it is closed, and says what it can’t craft', async () => {
   let page = await craft();
-  await expect(page.locator('.message')).toHaveText('Hover an item in game and press Ctrl+T to craft on a copy of it.');
+  await expect(page.locator('.message')).toHaveText('Point at an item in game, then pressCtrlT');
   await craft(fixture('unique-body'));
   await expect(page.locator('.message')).toContainText('Unique items can’t be crafted');
   await shot(page, 'unique');
@@ -538,6 +552,160 @@ test('has a size slider of its own, remembered', async () => {
   await expect.poll(bounds).toMatchObject({ x: before.x, width: before.width });
   // Its height was measured at another zoom, so it may be rounded otherwise.
   expect(Math.abs((await bounds()).height - before.height)).toBeLessThanOrEqual(3);
+});
+
+// ---------------------------------------------------------------- the simple view
+
+test('opens in the simple view: orbs in words, and what a click would do shown on the item', async () => {
+  const page = await craft(fixture('rare-ring-advanced'), 'Simple');
+  const simple = page.locator('#simple');
+  await expect(page.locator('#sim')).toBeHidden();
+  await expect(page.locator('.mode')).toHaveText(['Try it', 'Plan it']);
+  await expect(simple.locator('.item-base')).toHaveText('Sapphire Ring');
+  const stats = simple.locator('.s-affix:not(.s-empty)');
+  await expect(stats).toHaveCount(2);
+  await expect(simple.locator('.s-empty')).toHaveCount(4);
+  await expect(orb(page, 'Exalted Orb')).toContainText('Add a stat');
+  await expect(orb(page, 'Exalted Orb')).toHaveClass(/next/);
+  await shot(page, 'simple');
+  // The window is as tall as its content.
+  expect(await page.evaluate(() => [document.getElementById('app')!.scrollHeight - window.innerHeight, document.documentElement.scrollWidth - window.innerWidth])).toEqual([0, 0]);
+
+  await orb(page, 'Exalted Orb').hover();
+  await expect(simple.locator('.would-add')).toHaveCount(2);
+  await expect(simple.locator('.s-list .s-title')).toHaveText('Adds one of these');
+  await expect(simple.locator('.s-row').first()).toContainText('%');
+  await orb(page, 'Orb of Annulment').hover();
+  await expect(simple.locator('.would-go')).toHaveText([/82.*50%/, /35%.*50%/]);
+  await shot(page, 'simple-remove');
+  await orb(page, 'Vaal Orb').hover();
+  await expect(simple.locator('.s-fate')).toHaveCount(4);
+  // One that doesn't work on it says why, in plain words, and does nothing.
+  await orb(page, 'Orb of Transmutation').hover();
+  await expect(simple.locator('.s-about')).toContainText('Only for white items');
+  await orb(page, 'Orb of Transmutation').click({ force: true });
+  await expect(stats).toHaveCount(2);
+
+  await orb(page, 'Exalted Orb').click();
+  await expect(stats).toHaveCount(3);
+  await expect(simple.locator('.s-happened .came')).toHaveCount(1);
+  await expect(simple.locator('.s-spent')).toHaveText('Spent1 ex');
+  await chaos(page, '.s-happened .went');
+  await expect(simple.locator('.s-happened .went')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(stats).toHaveCount(2);
+
+  // Stronger orbs take the place of the plain ones.
+  await page.getByRole('button', { name: 'Perfect', exact: true }).click();
+  await orb(page, 'Perfect Exalted Orb').hover();
+  await expect(simple.locator('.s-about')).toContainText('No stats under level 50');
+  await page.getByRole('button', { name: 'Start fresh' }).click();
+  await expect(stats).toHaveCount(0);
+  await expect(orb(page, 'Perfect Orb of Transmutation')).toHaveClass(/next/);
+  await page.getByRole('button', { name: 'My item' }).click();
+  await expect(stats).toHaveCount(2);
+
+  // The craft goes on in the full view, and back; the view is remembered.
+  await orb(page, 'Perfect Exalted Orb').click();
+  await page.locator('.view', { hasText: 'Advanced' }).click();
+  await expect(affixes(page)).toHaveCount(3);
+  await expect(simple).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem('crafting.view'))).toBe('advanced');
+  await page.locator('.view', { hasText: 'Simple' }).click();
+  await expect(stats).toHaveCount(3);
+});
+
+test('shows the best ways to a stat simply, and tries one', async () => {
+  const page = await craft(fixture('rare-ring-advanced'), 'Simple');
+  const simple = page.locator('#simple');
+  await simple.locator('.s-row', { hasText: /^Mana\d/ }).click();
+  const ways = simple.locator('.s-way');
+  await expect(simple.locator('.s-title')).toContainText('Mana');
+  await expect(ways).toHaveCount(5);
+  await expect(simple.locator('.s-want-text')).toHaveText('+(165-179) to maximum Mana');
+  await simple.locator('.s-more').click();
+  expect(await ways.count()).toBeGreaterThan(5);
+  await simple.getByRole('button', { name: 'Good', exact: true }).click();
+  await expect(simple.locator('.s-want-text')).not.toHaveText('+(165-179) to maximum Mana');
+  await expect(simple.getByRole('button', { name: 'Good', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await shot(page, 'simple-ways');
+  const chance = async () => simple.locator('.s-way-luck b').allTextContents();
+  const lucky = await chance();
+  await simple.getByRole('button', { name: 'Cheapest first' }).click();
+  expect(await chance()).not.toEqual(lucky);
+
+  // A way brings its omens, on that one use only.
+  await simple.getByRole('button', { name: 'Luckiest first' }).click();
+  await simple.locator('.s-more').click();
+  await simple.locator('[data-way$="Collarbone"]').first().getByRole('button', { name: 'Try' }).click();
+  await simple.locator('.s-affix', { hasText: 'Reveal' }).click();
+  await expect(simple.locator('.s-offer')).toHaveCount(3);
+  await shot(page, 'simple-well');
+  await simple.locator('.s-offer').first().click();
+  await expect(simple.locator('.s-affix.tone-desecrated:not(.hidden-mod)')).toHaveCount(1);
+  await expect(ways.first()).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(ways).toHaveCount(0);
+
+  // Nothing more can be done with a corrupted one but to start over.
+  await orb(page, 'Vaal Orb').click();
+  await expect(simple.locator('.s-title')).toContainText('It’s corrupted');
+  await simple.getByRole('button', { name: 'Try a white one' }).click();
+  await expect(orb(page, 'Orb of Transmutation')).toHaveClass(/next/);
+});
+
+test('plans an item in pictures: pick, see the cost, craft it', async () => {
+  test.setTimeout(90_000);
+  const page = await craft(fixture('rare-boots-speed'), 'Simple');
+  await page.locator('.mode', { hasText: 'Plan it' }).click();
+  const simple = page.locator('#simple');
+  const tile = (name: string) => simple.locator('.s-stat').filter({ has: page.locator('.s-name', { hasText: new RegExp(`^${name}$`) }) });
+  await expect(simple.locator('.s-big')).toHaveAttribute('aria-disabled', 'true');
+  await expect(simple.locator('.s-group.picks .s-stat').first()).toHaveText('Movement Speed');
+  await tile('Movement Speed').click();
+  await tile('Fire Resistance').click();
+  await tile('Life').click();
+  await expect(simple.locator('.s-want')).toHaveCount(3);
+  // Good at first; the bars ask for more or less.
+  const speed = simple.locator('.s-want', { hasText: 'Movement Speed' });
+  await expect(speed.locator('[aria-pressed="true"]')).toHaveAttribute('aria-label', 'Good Movement Speed');
+  const least = await speed.locator('b').textContent();
+  await speed.getByRole('button', { name: 'Best Movement Speed' }).click();
+  await expect(speed.locator('b')).not.toHaveText(least!);
+  await speed.getByRole('button', { name: 'Any Movement Speed' }).click();
+  await simple.getByRole('button', { name: 'Leave out Life' }).click();
+  await expect(tile('Life')).toHaveAttribute('aria-pressed', 'false');
+  await shot(page, 'simple-plan');
+
+  await simple.getByRole('button', { name: 'Find the cheapest way' }).click();
+  await expect(simple.locator('.s-stop')).toHaveText([/^Lucky/, /^Usual/, /^Unlucky/], { timeout: 60_000 });
+  await expect(simple.locator('.s-frame').last()).toContainText('Start over');
+  await expect(simple.locator('.s-buy')).not.toHaveCount(0);
+  await shot(page, 'simple-cost');
+
+  // One orb at a time, on a practice item.
+  await simple.getByRole('button', { name: 'Start crafting' }).click();
+  await expect(simple.locator('.s-say-name')).toContainText('Orb');
+  await expect(simple.locator('.s-check.not-yet')).toHaveCount(2);
+  await simple.getByRole('button', { name: 'Use it' }).click();
+  await expect(simple.locator('.s-affix:not(.s-want):not(.s-empty)')).not.toHaveCount(0);
+  await shot(page, 'simple-craft');
+  const skip = simple.getByRole('button', { name: 'Skip to a finished one' });
+  const again = simple.getByRole('button', { name: 'New item' });
+  if (!(await skip.isVisible())) await again.click();
+  await skip.click();
+  await expect(simple.locator('.s-say-title')).toHaveText('Done!', { timeout: 15_000 });
+  await expect(simple.locator('.s-want.has')).toHaveCount(2);
+
+  // The item from the game goes along with it, and the full view has the same plan.
+  const own = fixture('rare-boots-speed');
+  await craft(fixture('rare-ring-advanced'), 'Simple');
+  await craft(own, 'Simple');
+  await expect(simple.locator('.s-tally')).toContainText('Your item');
+  await page.locator('.view', { hasText: 'Advanced' }).click();
+  await expect(page.locator('.want-row')).toHaveCount(2);
+  await expect(page.locator('.follow-head')).toContainText('Your item');
 });
 
 test('takes Ctrl+T only while the game is in front', async () => {

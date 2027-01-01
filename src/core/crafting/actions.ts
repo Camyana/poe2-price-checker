@@ -645,7 +645,7 @@ export function takeWellChoice(item: CraftItem, choice: Affix): CraftItem {
 
 // ---------- Forgemarks ----------
 
-const FORGEMARKS: [ItemKind[], [string, string, string] | [string]][] = [
+export const FORGEMARKS: [ItemKind[], [string, string, string] | [string]][] = [
   [['weapon', 'quiver'], ['Crimson Iron', 'Sanguine Iron', 'Sovereign Iron']],
   [['armour', 'belt'], ['Scarlet Hide', 'Incurable Hide', 'Undying Hide']],
   [['ring', 'amulet'], ['Vermilion Gold', 'Auric Gold', 'Eternal Gold']],

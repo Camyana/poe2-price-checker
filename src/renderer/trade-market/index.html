@@ -27,21 +27,22 @@
         <button id="reload" class="icon-btn" title="Reload" aria-label="Reload">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6" /><path d="M13 2.5v3h-3" /></svg>
         </button>
-        <button id="home" class="icon-btn" title="New search" aria-label="New search">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5 8 3l5.5 4.5" /><path d="M4 6.5V13h8V6.5" /></svg>
+        <button id="home" class="btn ghost new-search" title="Start a new search">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2" /><path d="m10.2 10.2 3.3 3.3" /></svg>
+          New search
         </button>
       </div>
 
       <div id="current" class="current" aria-live="polite">
-        <span class="current-empty">Run a search on the trade site: it lands in your history.</span>
+        <span class="current-empty">Search below to start</span>
       </div>
 
       <div class="actions">
         <button id="toggle-side" class="btn ghost" aria-pressed="true" title="History, saved searches and pins">History <span id="side-badge" class="side-badge" hidden></span></button>
         <button id="open-pob" class="btn ghost" title="Your build on the Path of Building page: paste an item there to compare it">Path of Building</button>
-        <button id="open-build" class="btn build-btn" title="Your Path of Building build">
+        <button id="open-build" class="btn build-btn" title="Add your build to see if an item is better than yours">
           <span class="build-btn-mark" aria-hidden="true"></span>
-          <span id="build-btn-text">Load build</span>
+          <span id="build-btn-text">Add your build</span>
         </button>
         <button id="open-browser" class="icon-btn" title="Open this page in your browser" aria-label="Open in browser">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 3h4v4" /><path d="M13 3 7.5 8.5" /><path d="M11 9.5V13H3V5h3.5" /></svg>

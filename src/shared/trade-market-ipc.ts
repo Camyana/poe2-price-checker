@@ -15,6 +15,7 @@ import type { ItemSocket } from '../core/pob/item-sockets';
 import type { JewelData } from '../core/pob/jewel-maker';
 import type { modTone, PlayerKind, VerdictTone } from '../core/pob/players';
 import type { PobPassives, TreeLayout, TreePoints } from '../core/pob/tree';
+import type { Vitals } from '../core/pob/vitals';
 import type { SavedCheck, TradeKind } from '../core/trade-market/records';
 
 export const TM_IPC = {
@@ -309,6 +310,8 @@ export interface BuildView {
   stats: { label: string; value: string }[];
   /** The build's numbers in groups, as PoB's side panel lists them (the Path of Building page). */
   sheet: StatGroup[];
+  /** The few numbers the simple view draws; none until PoB has worked the build out (poe.ninja's builds come without totals). */
+  vitals?: Vitals;
   /** What it was loaded from, to load it again (a poe.ninja character changes as it's played). */
   source?: BuildSource;
   /** The passives taken on its tree (the Path of Building page's Passive tree tab). */
@@ -327,10 +330,22 @@ export interface BuildState {
   skills?: SkillOption[];
   /** The skills Compare shows sheet DPS for (SkillOption ids). */
   picked: string[];
+  /** The build's damage: the hardest hitting part of its main skill's group, as PoB works it out. */
+  damage?: BuildDamage;
   /** The build's skills with every gem, off ones too, once Path of Building read the build. */
   gems?: GemsView;
   /** What was changed in the app: its gems and what it wears. None when nothing was. */
   edits?: BuildEditsView;
+}
+
+/** The number a build's damage goes by. */
+export interface BuildDamage {
+  /** The skill (SkillOption id). */
+  id: string;
+  name: string;
+  /** The part of the skill that does it ("Explosion"). */
+  part?: string;
+  dps: number;
 }
 
 /** How the app's Path of Building (PoE2) engine is doing. */
@@ -723,6 +738,8 @@ export interface BuildEditsView {
   sheet?: SheetState;
   /** Path of Building is reading the changed build: the numbers are the last ones. */
   working?: boolean;
+  /** The numbers of the build as imported (BuildView.vitals are with the changes). */
+  own?: Vitals;
 }
 
 /** The build's skills with their gems. A gem's `icon` is an image URL here. */

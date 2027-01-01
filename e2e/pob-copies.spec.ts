@@ -82,6 +82,8 @@ async function openSkills(shipped: string, userData: string): Promise<Page> {
     env: {
       ...process.env,
       POE2PC_E2E: '1',
+      // The full page; Simple has a spec of its own (pob-simple.spec.ts).
+      POE2PC_POB_MODE: 'advanced',
       POE2PC_TRADE_BASE_URL: trade.url,
       POE2PC_USER_DATA: userData,
       POE2PC_FILTER_DIR: mkdtempSync(join(tmpdir(), 'poe2pc-filters-')),

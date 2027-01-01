@@ -43,6 +43,7 @@ import {
   specialMods,
   targetFrom,
   toggleOmen,
+  WELL,
   wellChoices,
   type ActionTab,
   type Affix,
@@ -192,6 +193,13 @@ function openWell(): void {
     choices = wellChoices(session!.context(omens), Math.random);
     rerolled = false;
   }
+  render();
+}
+
+/** Draws the Well's offers again, once. */
+function reroll(): void {
+  choices = wellChoices(session!.context(omens), Math.random);
+  rerolled = true;
   render();
 }
 
@@ -359,15 +367,7 @@ function wellView(): HTMLElement {
     ),
     !choices!.length && el('div', 'empty', 'Nothing can roll on this item.'),
     echoes &&
-      button(
-        'link',
-        () => {
-          choices = wellChoices(session!.context(omens), Math.random);
-          rerolled = true;
-          render();
-        },
-        'Reroll the choices (Omen of Abyssal Echoes)',
-      ),
+      button('link', reroll, 'Reroll (Omen of Abyssal Echoes)'),
   );
 }
 
@@ -406,7 +406,7 @@ function runesView(actions: CraftAction[]): HTMLElement {
     'runes',
     el('div', 'socket-line', socketRow(item()) ?? el('span', 'empty-note', 'No sockets yet'), actionButton(orb, 'chip-button add-socket', icon(ADDS_SOCKET), sockets ? 'Add another' : 'Add a socket')),
     el('div', 'essences', ...runes.map((r) => actionButton(r, 'essence', icon(r.id), el('span', 'essence-text', el('span', 'essence-name', r.id), el('span', 'essence-mod', runeEffect(r)))))),
-    el('div', 'pane-note', 'A rune that lets new modifiers roll adds them to the list on the right. Runes for resistances, damage and the like don’t change what can be crafted, so they’re not here.'),
+    el('div', 'pane-note', 'Only the runes that change what can roll.'),
   );
 }
 
@@ -451,7 +451,7 @@ function renderInfo(): void {
   const action = marking ?? focused;
   if (!action) {
     info.replaceChildren(
-      changeLine() ?? el('div', 'info-text', 'Click a currency to use it on this copy of your item. Point at one to see what it does and the chance of every modifier. In the list, the bars beside a modifier compare every way to get it, and + sets it by hand. Click a modifier on the item to change it.'),
+      changeLine() ?? el('div', 'info-text', 'Click a currency to use it on the copy. Point at one for its odds.'),
     );
     return;
   }
@@ -725,8 +725,8 @@ const allGuesses = () => pool().mods.every((m) => m.guess);
 
 const weightNote = () =>
   allGuesses()
-    ? 'Nobody has published weights for this kind of item. These are stand-ins from other gear, so treat the chances as rough.'
-    : 'Weights are the community’s estimates; the game keeps the real ones to itself. ~ marks a stand-in.';
+    ? 'Nobody has published weights for these, so the odds are rough.'
+    : 'Weights are the community’s estimates. ~ is a guess.';
 
 /** What a chance in the list is the chance of. */
 function chanceLabel(action: CraftAction, scenarios: Scenario[]): string {
@@ -856,6 +856,76 @@ export function craftTools(): HTMLElement[] {
 
 let onRender: () => void = () => {};
 
+/** Draws the same craft in the simple view (simple-craft.ts), in place of this file's own panels. */
+let simple: (() => void) | undefined;
+
+/** Hands the screen to the simple view, or takes it back. The craft goes on; omens don't, as the simple view doesn't show them. */
+export function showSimple(draw: (() => void) | undefined): void {
+  if (!!simple !== !!draw) {
+    omens = new Set();
+    focused = marking = place = comparing = undefined;
+    editingBase = false;
+  }
+  simple = draw;
+}
+
+/** The craft, for the simple view: what it shows, and what it can do. */
+export const craft = {
+  get session(): CraftSession {
+    return session!;
+  },
+  /** The item as it was hovered. */
+  get original(): CraftItem {
+    return original!;
+  },
+  get item(): CraftItem {
+    return item();
+  },
+  get latest(): Step | undefined {
+    return latest;
+  },
+  /** What the Well of Souls offers, while it's open. */
+  get choices(): readonly Affix[] | undefined {
+    return choices;
+  },
+  /** Whether the Well's offers can still be drawn again. */
+  get canReroll(): boolean {
+    return omens.has('boneReroll') && !rerolled;
+  },
+  context: (with_: ReadonlySet<OmenId> = new Set()) => session!.context(with_),
+  ways: (mod: CraftMod) => compareWays(pools, item(), targetFrom(pool(), mod)),
+  /** Uses a currency with these omens; a Forgemark or Bloodvial is reforged right after. */
+  use(id: string, with_: readonly OmenId[] = [], mark?: Affix): void {
+    if (id === WELL) return openWell();
+    const all = [...ORBS, ...essenceActions(pool()), ...boneActions(item().itemClass), ...forgeActions(pool(), item().itemClass)];
+    const action = all.find((a) => a.id === id);
+    if (!action) return;
+    omens = new Set(with_);
+    choices = undefined;
+    const reason = session!.use(action, omens, mark);
+    const bench = mark && !reason && all.find((a) => a.free);
+    if (bench) session!.use(bench, omens);
+    // Only the omen for the Well is used later.
+    omens = new Set(with_.filter((o) => o === 'boneReroll'));
+    if (!reason) latest = session!.last;
+    render();
+  },
+  openWell,
+  closeWell(): void {
+    choices = undefined;
+    render();
+  },
+  pick(choice: Affix): void {
+    pickChoice(choice);
+    omens = new Set();
+  },
+  reroll,
+  goTo,
+  restart,
+  blank: () => restart(blankItem(original!)),
+  render: () => render(),
+};
+
 /** What the frame does whenever this screen was drawn, and to size the window. */
 export function connectCraft(on: { render(): void; fit(): void }): void {
   onRender = on.render;
@@ -863,6 +933,11 @@ export function connectCraft(on: { render(): void; fit(): void }): void {
 }
 
 function render(): void {
+  if (simple) {
+    simple();
+    onRender();
+    return fit();
+  }
   // Which currencies there are depends on the item, so find the focused one again.
   focused = focused && tabActions().find((a) => a.id === focused!.id);
   panel.classList.toggle('editing', typeof place === 'object');

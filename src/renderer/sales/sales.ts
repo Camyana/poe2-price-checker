@@ -11,6 +11,7 @@ import type { Price } from '../../core/pricing/types';
 import type { SaleEvent, SaleEventKind } from '../../core/sales/ledger';
 import { RECHECK_CHOICES, SCAN_CHOICES, type SalesSettings } from '../../core/sales/schedule';
 import type { SaleDetail, SaleItemView, SalesBridge, SalesView } from '../../shared/sales-ipc';
+import { viewSwitch } from '../view-mode';
 
 declare global {
   interface Window {
@@ -29,6 +30,10 @@ type ColKey = 'item' | 'tab' | 'price' | 'cheapest' | 'expected' | 'gap' | 'simi
  * to beat, the default) or the expected sale price.
  */
 type Basis = 'cheapest' | 'expected';
+
+/** Simple shows each item as a card with a verdict in words; Advanced the table that sorts (view-mode.ts). */
+const mode = viewSwitch('sales', document.getElementById('view-switch')!, () => render());
+const simple = () => mode.mode === 'simple';
 
 let data: SalesView | undefined;
 let view: View = (localStorage.getItem('sales:view') as View) || 'items';
@@ -347,6 +352,7 @@ function renderTop(): void {
 
   const actions = $('actions');
   actions.replaceChildren();
+  $('view-switch').hidden = !data?.account || editingAccount;
   if (!data?.account) return;
   const scan = data.scan;
   const scanTip = scan.running
@@ -357,23 +363,26 @@ function renderTop(): void {
       `button.act${scan.running ? '.busy' : ''}${scan.error ? '.bad' : ''}`,
       { title: scanTip, click: () => void api.scan() },
       scan.running ? h('span.spin') : icon('scan'),
+      h('span', null, 'Refresh'),
     ),
   );
   const listed = data.items.filter((i) => i.goneAt === undefined && !isSkipped(i.location.tab));
   const unpriced = listed.filter((i) => !i.valuation || i.valuation.error).length;
   const where = data.settings.skipTabs.length ? ' in the tabs you picked' : '';
-  const b = h('button.act', { title: `Price check the ${unpriced} item${unpriced === 1 ? '' : 's'} not checked yet${where}, now`, click: () => void api.checkUnpriced().then(() => toast('Checking unpriced items')) }, icon('bolt'));
+  const b = h('button.act', { title: `Price check the ${unpriced} item${unpriced === 1 ? '' : 's'} not checked yet${where}, now`, click: () => void api.checkUnpriced().then(() => toast('Checking unpriced items')) }, icon('bolt'), h('span', null, simple() ? 'Check prices' : 'Check new'));
   if (unpriced) b.append(h('span.badge', null, String(unpriced)));
   else b.setAttribute('disabled', '');
-  actions.append(b);
-  actions.append(
+  // Simple has one button: the items not checked yet, or all of them again.
+  if (!simple() || unpriced) actions.append(b);
+  if (!simple() || !unpriced) actions.append(
     h(
       'button.act',
       { title: `Price check all ${listed.length} items${where} again`, click: () => void api.checkAll().then(() => toast('Checking every item again')) },
       icon('all'),
+      h('span', null, simple() ? 'Check prices' : 'Check all'),
     ),
   );
-  actions.append(h(`button.act${settingsOpen ? '.on' : ''}`, { id: 'open-settings', title: 'Price check settings', click: toggleSettings }, icon('sliders')));
+  actions.append(h(`button.act${settingsOpen ? '.on' : ''}`, { id: 'open-settings', title: 'Price check settings', click: toggleSettings }, icon('sliders'), h('span', null, 'Settings')));
 }
 
 function setView(next: View): void {
@@ -385,8 +394,8 @@ function setView(next: View): void {
 
 // ------------------------------------------------------------------ stats strip
 
-function stat(ic: string, value: Child, tip: string, cls = ''): HTMLElement {
-  return h(`div.stat${cls ? `.${cls}` : ''}`, { title: tip }, icon(ic), h('span.stat-v', null, value));
+function stat(ic: string, value: Child, label: string, tip: string, cls = ''): HTMLElement {
+  return h(`div.stat${cls ? `.${cls}` : ''}`, { title: tip }, icon(ic), h('span.stat-v', null, value), h('span.stat-l', null, label));
 }
 
 function renderStats(): void {
@@ -402,17 +411,17 @@ function renderStats(): void {
   const under = gaps.filter((g) => g?.verdict === 'under').length;
   const fair = gaps.filter((g) => g?.verdict === 'fair').length;
   box.append(
-    stat('box', String(listed.length), 'Items on sale'),
-    stat('tag', money(fromExalted(asking)), 'Total asking price'),
-    stat('floor', money(fromExalted(total(cheap, cheapestEx))), `The cheapest other listings for ${cheap.length} of your items, added up`, basis === 'cheapest' ? 'basis' : 'alt'),
-    stat('scale', money(fromExalted(total(expect, expectedEx))), `The expected sale prices of ${expect.length} of your items, added up`, basis === 'expected' ? 'basis' : 'alt'),
+    stat('box', String(listed.length), 'on sale', 'Items on sale'),
+    stat('tag', money(fromExalted(asking)), 'you ask', 'Total asking price'),
+    simple() ? '' : stat('floor', money(fromExalted(total(cheap, cheapestEx))), 'cheapest', `The cheapest other listings for ${cheap.length} of your items, added up`, basis === 'cheapest' ? 'basis' : 'alt'),
+    simple() ? '' : stat('scale', money(fromExalted(total(expect, expectedEx))), 'expected', `The expected sale prices of ${expect.length} of your items, added up`, basis === 'expected' ? 'basis' : 'alt'),
     h('div.sep'),
-    stat('up', String(over), VERDICT_TIP[basis].over, 'over'),
-    stat('check', String(fair), VERDICT_TIP[basis].fair, 'fair'),
-    stat('down', String(under), VERDICT_TIP[basis].under, 'under'),
+    stat('up', String(over), 'too high', VERDICT_TIP[basis].over, 'over'),
+    stat('check', String(fair), 'good price', VERDICT_TIP[basis].fair, 'fair'),
+    stat('down', String(under), 'could ask more', VERDICT_TIP[basis].under, 'under'),
   );
   if (data.queue.tonight) {
-    box.append(h('div.sep'), stat(waitIcon(), String(data.queue.tonight), `Waiting for a price check${fromTime()}`, 'night'));
+    box.append(h('div.sep'), stat(waitIcon(), String(data.queue.tonight), 'to check', `Waiting for a price check${fromTime()}`, 'night'));
   }
 
   const banner = $('banner');
@@ -631,7 +640,7 @@ function toolbar(count: number): HTMLElement {
   bar.append(h('label.findbox', null, icon('search', 'dim'), input));
   bar.append(h('span.t-count', { title: 'Items shown' }, String(count)));
   bar.append(h('span.spacer'));
-  bar.append(basisSwitch());
+  if (!simple()) bar.append(basisSwitch());
   return bar;
 }
 
@@ -684,15 +693,42 @@ function renderItems(main: HTMLElement): void {
       : (data?.items ?? []).filter((i) => i.goneAt === undefined && (!place || i.location.tab === place) && matches(i));
   main.append(toolbar(items.length));
   if (!items.length) {
-    if (place === GONE) main.append(empty('gone', 'Nothing gone'));
-    else main.append(empty('box', data?.scan.running ? 'Looking at your listings…' : query ? 'No match' : 'Nothing on sale'));
+    if (place === GONE) main.append(empty('Nothing sold or taken down yet'));
+    else main.append(empty(data?.scan.running ? 'Looking at your listings…' : query ? 'No match' : 'Nothing on sale'));
     return;
   }
-  main.append(table(items));
+  main.append(simple() ? cards(items) : table(items));
 }
 
-function empty(ic: string, text: string): HTMLElement {
-  return h('div.empty', null, icon(ic), h('span', null, text));
+function empty(text: string): HTMLElement {
+  return h('div.empty', null, h('img', { src: '../art/empty.png', alt: '', draggable: 'false' }), h('span', null, text));
+}
+
+// ------------------------------------------------------------------ Simple: a card each
+
+const VERDICT_WORD: Record<Verdict, string> = { over: 'Too high', fair: 'Good price', under: 'Could ask more' };
+/** The ones worth a look first: asking too much, then too little. */
+const VERDICT_ORDER: (Verdict | undefined)[] = ['over', 'under', 'fair', undefined];
+
+function cards(items: SaleItemView[]): HTMLElement {
+  const rank = (i: SaleItemView) => VERDICT_ORDER.indexOf(gap(i)?.verdict);
+  const sorted = [...items].sort((a, b) => rank(a) - rank(b) || (b.priceExalted ?? 0) - (a.priceExalted ?? 0));
+  return h('div.sale-cards', null, ...sorted.map(saleCard));
+}
+
+/** The item's picture, what you ask, what others ask, and what that means. */
+function saleCard(item: SaleItemView): HTMLElement {
+  const name = item.name ?? item.baseType;
+  const g = gap(item);
+  const verdict = item.goneAt !== undefined ? h('div.verdict', null, `Gone ${ago(item.goneAt)} ago`) : g ? h(`div.verdict.${g.verdict}`, { title: VERDICT_TIP[basis][g.verdict] }, VERDICT_WORD[g.verdict]) : h('div.verdict', null, item.few ? 'Too few to compare' : item.valuation && !item.valuation.error ? 'No others on sale' : 'Not checked yet');
+  return h(
+    `button.row.sale-card${openId === item.id ? '.on' : ''}${item.goneAt !== undefined ? '.gone' : ''}`,
+    { type: 'button', 'data-id': item.id, click: () => openDrawer(item.id) },
+    art(item.icon, name, 'lg'),
+    h(`span.nm.${rarityClass(item.rarity)}`, { title: name }, name),
+    h('div.sale-prices', null, h('div', null, h('span.dim', null, 'You ask'), money(item.priceShown ?? item.price)), h('div', null, h('span.dim', null, 'Others ask'), basis === 'cheapest' ? cheapestSlot(item) : expectedSlot(item))),
+    verdict,
+  );
 }
 
 // ------------------------------------------------------------------ changes view
@@ -770,7 +806,7 @@ function renderChanges(main: HTMLElement): void {
 
   const shown = log.filter((e) => !kindFilter || e.kind === kindFilter);
   if (!shown.length) {
-    main.append(empty('list', 'No changes yet'));
+    main.append(empty('No changes yet'));
     return;
   }
   const list = h('div.timeline');
@@ -1199,10 +1235,11 @@ function renderSetup(main: HTMLElement): void {
     h(
       'div.setup',
       null,
-      h('span.setup-mark'),
+      h('img.setup-art', { src: '../dashboard/icons/sales.png', alt: '', draggable: 'false' }),
       h('div.setup-title', null, 'My Sales'),
+      h('div.setup-line', null, 'What you have on sale, and if the price is right.'),
       h('div.setup-row', null, icon('user', 'dim'), input, h('button.btn.gold', { click: () => void save() }, 'Start')),
-      h('div.setup-hint', null, 'Your trade account, as the trade site shows it'),
+      h('div.setup-hint', null, 'Your account name on the trade site, with its number'),
     ),
   );
   setTimeout(() => input.focus(), 0);

@@ -69,7 +69,7 @@ const USUAL_COST = 5;
 const BARS = 30;
 const SHOWN = 0.97;
 
-interface Found {
+export interface Found {
   route: Route;
   model: PlanModel;
   steps: RouteStep[];
@@ -88,7 +88,7 @@ interface Blue {
 }
 
 /** What's wanted on one kind of item, and what came of it. */
-interface Plan {
+export interface Plan {
   /** White. */
   base: CraftItem;
   wanted: CraftMod[];
@@ -103,7 +103,7 @@ interface Plan {
   note: string;
 }
 
-type Page = 'stats' | 'path' | 'follow';
+export type Page = 'stats' | 'path' | 'follow';
 const PAGES: [Page, string, string][] = [
   ['stats', 'Stats', 'Pick what the item should have'],
   ['path', 'Path', 'The cheapest way to it'],
@@ -128,14 +128,16 @@ function unsold(runes: string[]): string | undefined {
 }
 
 export class PathScreen {
-  private plan: Plan | undefined;
+  /** Draws it in the simple view (simple-plan.ts), in place of this file's own panels. */
+  simple: { draw(screen: PathScreen): void; progress(screen: PathScreen): void } | undefined;
+  plan: Plan | undefined;
   /** By kind of item. */
   private readonly plans = new Map<string, Plan>();
   /** The item from the game. */
-  private item: CraftItem | undefined;
-  private page: Page = 'stats';
+  item: CraftItem | undefined;
+  page: Page = 'stats';
   /** The search that's running. It goes on with another item on the screen, and with the window closed. */
-  private job: { plan: Plan; worker: Worker; progress?: PlanProgress } | undefined;
+  job: { plan: Plan; worker: Worker; progress?: PlanProgress } | undefined;
   /** The tiers that show, and the steps that show when they're for. */
   private readonly open = new Set<string>();
 
@@ -175,23 +177,23 @@ export class PathScreen {
     if (this.page !== 'stats') this.page = 'stats';
   }
 
-  private stop(plan: Plan): void {
+  stop(plan: Plan): void {
     if (this.job?.plan !== plan) return;
     this.job.worker.terminate();
     this.job = undefined;
   }
 
   /** How far the search for the item on the screen is, while there is one. */
-  private get progress(): PlanProgress | undefined {
+  get progress(): PlanProgress | undefined {
     return this.job?.plan === this.plan ? this.job?.progress : undefined;
   }
 
-  private get pool(): ItemPool {
+  get pool(): ItemPool {
     return bundledCraftPools().pool(this.plan!.base.pool);
   }
 
   /** With what every rune would let it roll. */
-  private get everything(): ItemPool {
+  get everything(): ItemPool {
     return withRunes(this.pool, [...this.pool.runes.keys()]);
   }
 
@@ -199,22 +201,22 @@ export class PathScreen {
 
   private readonly others = (mod: CraftMod) => this.plan!.wanted.filter((m) => modKey(m) !== modKey(mod));
 
-  private get usual(): Record<Side, number> {
+  get usual(): Record<Side, number> {
     return affixLimits(this.plan!.base, 'Rare');
   }
 
   /** The runes the wanted stats need. */
-  private runes(mods: readonly CraftMod[] = this.plan!.wanted): string[] {
+  runes(mods: readonly CraftMod[] = this.plan!.wanted): string[] {
     return runesNeeded(this.pool, mods, this.usual.S);
   }
 
   /** How many can go on a side at all, with a rune for it. */
-  private room(side: Side): number {
+  room(side: Side): number {
     const more = side === 'S' && runesFor(this.pool, this.plan!.base).some((r) => r.id === EXTRA_SUFFIX);
     return this.usual[side] + (more ? 1 : 0);
   }
 
-  private cantWant(mod: CraftMod): string | null {
+  cantWant(mod: CraftMod): string | null {
     const { base } = this.plan!;
     const { pool } = this;
     const others = this.others(mod);
@@ -239,18 +241,18 @@ export class PathScreen {
     return null;
   }
 
-  private readonly wants = (mod: CraftMod) => this.plan!.wanted.includes(mod);
+  readonly wants = (mod: CraftMod) => this.plan!.wanted.includes(mod);
 
-  private toggle(mod: CraftMod): void {
+  toggle(mod: CraftMod): void {
     const { wanted } = this.plan!;
     this.want(this.wants(mod) ? wanted.filter((m) => m !== mod) : [...this.others(mod), mod]);
   }
 
-  private replace(old: CraftMod, mod: CraftMod | undefined): void {
+  replace(old: CraftMod, mod: CraftMod | undefined): void {
     this.want(this.plan!.wanted.flatMap((m) => (m !== old ? [m] : mod ? [mod] : [])));
   }
 
-  private want(wanted: CraftMod[]): void {
+  want(wanted: CraftMod[]): void {
     this.changed();
     const plan = this.plan!;
     const { blue } = plan;
@@ -267,7 +269,7 @@ export class PathScreen {
   }
 
   /** Starts from the other kind of base, with a first guess at what a blue one has: your item's modifiers, or the rarest stat. */
-  private startFrom(blue: boolean): void {
+  startFrom(blue: boolean): void {
     const plan = this.plan!;
     if (!!plan.blue === blue) return;
     const { found, base, wanted } = plan;
@@ -292,7 +294,7 @@ export class PathScreen {
     this.render();
   }
 
-  private get basePrice(): number {
+  get basePrice(): number {
     return this.plan!.prices[this.plan!.blue ? 'blue' : 'white'];
   }
 
@@ -310,13 +312,13 @@ export class PathScreen {
   }
 
   /** The hovered item's modifiers that can be aimed for. */
-  private onItem(): CraftMod[] {
+  onItem(): CraftMod[] {
     const { mods, desecrated } = this.everything;
     const known = new Set([...mods.map((m) => m.mod), ...desecrated, ...essenceMods(this.everything).map(([, m]) => m)]);
     return (this.item?.affixes ?? []).map((a) => a.mod).filter((m): m is CraftMod => !!m && known.has(m));
   }
 
-  private takeItem(): void {
+  takeItem(): void {
     const before = this.plan!.wanted;
     this.plan!.wanted = [];
     for (const mod of this.onItem()) if (!this.cantWant(mod)) this.plan!.wanted.push(mod);
@@ -327,7 +329,7 @@ export class PathScreen {
 
   // ---------------------------------------------------------------- the search
 
-  private search(): void {
+  search(): void {
     this.changed();
     const plan = this.plan!;
     const { pool, basePrice } = this;
@@ -346,7 +348,9 @@ export class PathScreen {
       if (answer.kind === 'progress') {
         this.job.progress = answer.progress;
         // Only the figures: drawing it all again would take the Stop button from under the pointer.
-        if (plan === this.plan) this.host.steps.querySelector('.plan-so-far')?.replaceWith(this.soFar());
+        if (plan !== this.plan) return;
+        if (this.simple) this.simple.progress(this);
+        else this.host.steps.querySelector('.plan-so-far')?.replaceWith(this.soFar());
         return;
       }
       if (answer.kind === 'played') {
@@ -391,6 +395,10 @@ export class PathScreen {
 
   render(): void {
     if (!this.plan) return;
+    if (this.simple) {
+      this.simple.draw(this);
+      return this.host.rendered();
+    }
     const scrolls = new Map([...this.host.steps.querySelectorAll<HTMLElement>('[data-scroll]')].map((n) => [n.dataset.scroll!, n.scrollTop]));
     this.host.target.replaceChildren(this.target());
     this.host.steps.replaceChildren(this.tabs(), this.body());
@@ -406,7 +414,8 @@ export class PathScreen {
       'nav',
       'path-tabs',
       ...PAGES.map(([id, name, what], i) => {
-        const b = button('path-tab', () => ((this.page = id), this.render()), el('span', 'path-number', String(i + 1)), el('span', 'path-name', name), el('span', 'path-what', what));
+        const b = button('path-tab', () => ((this.page = id), this.render()), el('span', 'path-number', String(i + 1)), el('span', 'path-name', name));
+        b.title = what;
         b.setAttribute('aria-current', this.page === id ? 'step' : 'false');
         b.disabled = !can[id];
         return b;
@@ -698,14 +707,14 @@ export class PathScreen {
       'path-empty plan-progress',
       this.soFar(),
       el('div', 'plan-bar'),
-      el('div', 'plan-small', this.plan!.wanted.length >= SLOW ? 'With this many stats it can take a minute.' : 'Weighing every currency against every item it can lead to.'),
+      el('div', 'plan-small', this.plan!.wanted.length >= SLOW ? 'This can take a minute.' : 'Trying every currency.'),
     );
   }
 
   private path(found: Found): HTMLElement {
     if (!document.hidden) found.seen = true;
     const follow = button('chip-button primary', () => ((this.page = 'follow'), this.render()), 'Follow it step by step');
-    const left = el('div', 'path-steps', el('div', 'path-head', el('span', 'pane-title', 'What to do'), follow), ...found.steps.map((s) => this.step(found, s)), el('div', 'plan-small', 'Click a step to see on which items. Follow always tells what comes next.'));
+    const left = el('div', 'path-steps', el('div', 'path-head', el('span', 'pane-title', 'What to do'), follow), ...found.steps.map((s) => this.step(found, s)), el('div', 'plan-small', 'Click a step to see when.'));
     left.dataset.scroll = 'path';
     const right = el('div', 'path-facts', this.summary(found), this.spread(found), this.shopping(found), ...this.basis(found));
     right.dataset.scroll = 'facts';
@@ -725,12 +734,13 @@ export class PathScreen {
   }
 
   /** How much the cost swings from one finished item to the next. */
-  private spread({ played, route }: Found): HTMLElement {
+  private spread(found: Found): HTMLElement {
+    const { played, route } = found;
     const title = el('div', 'omens-title', 'What it can cost you');
     if (!played && this.job?.plan === this.plan) return el('div', 'cost-spread', title, el('div', 'plan-small', 'Simulating it a few thousand times…'));
     // Too few finished to tell, or stopped for another search: with many bases in it the cost is spread like this anyway.
     if (!played?.costs.length) {
-      const [half, most] = [route.cost * Math.LN2, route.cost * Math.LN10];
+      const { half, most } = this.spreadOf(found);
       return el('div', 'cost-spread', title, this.spreadText(half, most, route.cost));
     }
     const { costs, tries } = played;
@@ -765,42 +775,60 @@ export class PathScreen {
       readout,
       chart,
       el('div', 'chart-axis', el('span', '', '0'), el('span', '', priceText(top))),
-      el('div', 'plan-small', `Simulated on ${tries.toLocaleString('en-US')} bases. The brighter half finishes under the middle; the last 3 in 100 cost more than fits here.`),
+      el('div', 'plan-small', `Simulated on ${tries.toLocaleString('en-US')} bases`),
     );
+  }
+
+  /** What one, five and nine in ten finished items stay under. */
+  spreadOf({ played, route }: Found): { low: number; half: number; most: number } {
+    if (!played?.costs.length) return { low: route.cost * -Math.log(0.9), half: route.cost * Math.LN2, most: route.cost * Math.LN10 };
+    return { low: played.costs[Math.floor(played.costs.length * 0.1)]!, half: played.half, most: played.most };
   }
 
   private spreadText(half: number, most: number, like: number): HTMLElement {
     return el('div', 'plan-spread', `Half finish under ${priceText(half, like)}, 9 in 10 under ${priceText(most, like)}`);
   }
 
-  private shopping({ route, basePrice, model }: Found): HTMLElement {
+  /** What one finished item takes on average, dearest first. */
+  bill({ route, basePrice }: Found): { name: string; uses: number; count: string; cost: number }[] {
     const amount = (n: number) => (n >= 10 ? Math.round(n).toLocaleString('en-US') : String(Number(n.toFixed(1))));
-    const rows = route.uses
+    return route.uses
       .filter(([, count]) => count >= 0.05)
-      .map(([name, count]) => ({ name, count, cost: count * (name === BASE ? basePrice : (knownPrices()[name] ?? 0)) }))
+      .map(([name, count]) => ({ name, uses: count, count: amount(count), cost: count * (name === BASE ? basePrice : (knownPrices()[name] ?? 0)) }))
       .sort((a, b) => b.cost - a.cost);
+  }
+
+  private shopping(found: Found): HTMLElement {
+    const { model } = found;
     return el(
       'div',
       'shopping',
       el('div', 'omens-title', 'One finished item takes, on average'),
-      ...rows.map(({ name, count, cost }) =>
-        el('div', 'shopping-row', icon(name), el('span', 'shopping-name', name === BASE ? baseName(model.base) : name), el('span', 'spent-count', `×${amount(count)}`), el('span', 'shopping-cost', cost ? priceText(cost) : '')),
+      ...this.bill(found).map(({ name, count, cost }) =>
+        el('div', 'shopping-row', icon(name), el('span', 'shopping-name', name === BASE ? baseName(model.base) : name), el('span', 'spent-count', `×${count}`), el('span', 'shopping-cost', cost ? priceText(cost) : '')),
       ),
     );
   }
 
+  /** The wanted stats nobody has published a weight for, and whether that's so for the whole kind of item. */
+  standIns(): { all: boolean; guessed: CraftMod[] } {
+    const { mods } = this.pool;
+    return {
+      all: mods.every((m) => m.guess),
+      guessed: this.plan!.wanted.filter((w) => w.rune || mods.some((m) => m.guess && modKey(m.mod) === modKey(w) && m.mod.level >= w.level)),
+    };
+  }
+
   /** What the figures rest on: weights nobody published, and what's assumed. */
   private basis({ basePrice, route }: Found): HTMLElement[] {
-    const { base, wanted } = this.plan!;
-    const { mods } = this.pool;
-    const all = mods.every((m) => m.guess);
-    const guessed = wanted.filter((w) => w.rune || mods.some((m) => m.guess && modKey(m.mod) === modKey(w) && m.mod.level >= w.level));
+    const { base } = this.plan!;
+    const { all, guessed } = this.standIns();
     const bones = new Set(boneActions(base.itemClass).map((b) => b.id));
     const usesBones = route.uses.some(([name, count]) => bones.has(name) && count >= 0.05);
     const warning = all
-      ? 'Nobody has published weights for this kind of item. These are stand-ins from other gear, so treat the cost and the odds as rough.'
+      ? 'Nobody has published weights for these, so the cost is rough.'
       : guessed.length
-        ? `Nobody has published how often ${guessed.map((m) => statName(modText(m))).join(' or ')} rolls. It’s a stand-in, so treat the cost and the odds as rough.`
+        ? `Nobody has published how often ${guessed.map((m) => statName(modText(m))).join(' or ')} rolls, so the cost is rough.`
         : '';
     return [
       ...(warning ? [el('div', 'plan-warning', warning)] : []),
@@ -808,8 +836,8 @@ export class PathScreen {
         'div',
         'plan-small',
         `At ${basePrice ? priceText(basePrice) : 'nothing'} for a base and the market’s prices now.`,
-        usesBones && ' It uses bones: how often the Well of Souls offers desecrated-only modifiers is assumed.',
-        route.upTo !== undefined && ` There are too many ways to make this to check them all, so it left out anything dearer than ${priceText(route.upTo)} a time.`,
+        usesBones && ' What the Well of Souls offers is assumed.',
+        route.upTo !== undefined && ` Too many ways to check them all: it skipped anything over ${priceText(route.upTo)} a time.`,
       ),
     ];
   }

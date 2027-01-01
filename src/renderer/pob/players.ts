@@ -5,11 +5,17 @@
  * slot" shows how far each rare is from the best it could roll. poe.ninja's
  * builds page opens inside the tab when the player asks for it, and main reads
  * the lists on it (src/main/players-like-you.ts, which works everything out).
+ *
+ * In Simple the tab is called Upgrades: what's missing as cards, a picture,
+ * what it adds and its price each, best first; the side panel (the group,
+ * the skill measured) waits behind "Who are they?".
  */
 import type { WebviewTag } from 'electron';
 import { andList, percent, roomHeadline, shortDps, whole, type PlayerKind } from '../../core/pob/players';
 import type { PlayersGroupKind, PlayersGroupView, PlayersOpen, PlayersRow, PlayersSlotView, PlayersStatLine, PlayersView, TradeMarketBridge } from '../../shared/trade-market-ipc';
 import { el } from '../trade-market/doll';
+import { icon } from '../trade-market/icons';
+import { isSimple } from '../trade-market/mode';
 import { button, toast } from '../trade-market/ui';
 
 export interface PlayersPageHost {
@@ -18,6 +24,8 @@ export interface PlayersPageHost {
   importBuild(): void;
   /** Opens a poe.ninja page for the player to copy their build on, and loads it; false when it has to be asked again first. */
   loadBuild(url: string): boolean;
+  /** Opens the trade site on a unique by its name, or a lineage gem. */
+  findOnTrade(name: string, gem: boolean): void;
 }
 
 type Fight = 'boss' | 'map';
@@ -54,6 +62,9 @@ export class PlayersPage {
   private sort: Fight = 'boss';
   private fight: Fight = 'map';
   private changing = false;
+  /** Simple: the side panel is open, and everything tried is shown, not only what helps. */
+  private details = false;
+  private rest = false;
   /** The group being put together in "Change group". */
   private draft: { minDps?: number; weapons?: string; leftOut?: string[] } = {};
   private frame?: WebviewTag;
@@ -93,6 +104,13 @@ export class PlayersPage {
     this.closeWeb();
   }
 
+  /** Simple or Advanced was picked: everything is drawn again. */
+  modeChanged(): void {
+    this.drawnSide = this.drawnMain = '';
+    this.details = this.rest = false;
+    if (this.onShow) this.draw();
+  }
+
   /** The build, its skills or Path of Building itself changed (`now` says how it is). */
   stateChanged(now: string): void {
     if (!this.onShow || now === this.asked) return;
@@ -121,13 +139,14 @@ export class PlayersPage {
     const v = this.view;
     if (!v) return;
     const { page: _page, seq: _seq, rows: _rows, slots: _slots, progress: _p, slotProgress: _s, ...rest } = v;
+    this.root.classList.toggle('no-side', isSimple() && !this.details);
     const side = JSON.stringify([rest, this.changing, this.draft, !!this.frame]);
     if (side !== this.drawnSide) {
       this.drawnSide = side;
       this.redraw(this.side, () => this.drawSide(v));
     }
     this.drawWebBar(v);
-    const main = JSON.stringify([{ ...v, seq: 0, page: 0 }, this.screen, this.kind, this.sort, this.fight]);
+    const main = JSON.stringify([{ ...v, seq: 0, page: 0 }, this.screen, this.kind, this.sort, this.fight, this.details, this.rest]);
     if (main !== this.drawnMain) {
       this.drawnMain = main;
       this.redraw(this.main, () => this.drawMain(v));
@@ -324,7 +343,14 @@ export class PlayersPage {
     say.append(el('span', 'pl-dot'), el('span', undefined, page?.message ?? 'Opening poe.ninja...'));
     const buttons = el('div', 'pl-bar-buttons');
     if (page?.step === 'read') {
-      if (this.frameKind === 'ahead' && v.ahead?.minDps && !v.everyone) buttons.append(this.btn('Read everyone too', 'btn', () => void this.openWeb({ kind: 'everyone' }), 'The same build at any DPS, for the marks on the bars'));
+      // In Simple there's one thing to do next, so it's done.
+      if (isSimple() && this.frameKind === 'ahead') {
+        const read = this.frame;
+        setTimeout(() => {
+          if (this.frame === read) this.closeWeb();
+        }, 900);
+      }
+      if (!isSimple() && this.frameKind === 'ahead' && v.ahead?.minDps && !v.everyone) buttons.append(this.btn('Read everyone too', 'btn', () => void this.openWeb({ kind: 'everyone' }), 'The same build at any DPS, for the marks on the bars'));
       buttons.append(this.btn('See what they run', 'btn gold', () => this.closeWeb()));
     } else if (page?.step === 'character' || page?.step === 'name') {
       const who = page.character;
@@ -340,11 +366,11 @@ export class PlayersPage {
   // ------------------------------------------------------------ the main area
 
   private drawMain(v: PlayersView): (HTMLElement | undefined)[] {
-    if (v.state === 'no-build') return [this.blank('Load your build first', 'Bring your character from poe.ninja, a Path of Building code or Path of Building on this PC. Then see what players of the same build run.', this.mineButton(v, 'btn gold'), this.btn('Import a build', 'btn', () => this.host.importBuild()))];
+    if (v.state === 'no-build') return [this.blank('Load your build first', 'Then see what players of the same build wear.', this.mineButton(v, 'btn gold'), this.btn('Import a build', 'btn', () => this.host.importBuild()))];
     if (v.state === 'engine') return [this.blank('One moment', v.message ?? '')];
     const tabs = el('nav', 'pl-tabs');
     tabs.setAttribute('aria-label', 'Players like you');
-    for (const [id, text] of [['run', 'What they run'], ['stats', 'Best stats by slot']] as [Screen, string][]) {
+    for (const [id, text] of (isSimple() ? [['run', 'What they wear'], ['stats', 'Best stats']] : [['run', 'What they run'], ['stats', 'Best stats by slot']]) as [Screen, string][]) {
       const b = this.btn(text, `pl-tab${this.screen === id ? ' on' : ''}`, () => {
         this.screen = id;
         this.keep();
@@ -356,6 +382,7 @@ export class PlayersPage {
       tabs.append(b);
     }
     const trouble = v.message ? el('p', 'pl-trouble', v.message) : undefined;
+    if (isSimple()) return [v.ahead || this.screen === 'stats' ? tabs : undefined, trouble, ...(this.screen === 'run' ? this.simpleRun(v) : this.statsScreen(v))];
     return [tabs, trouble, ...(this.screen === 'run' ? this.runScreen(v) : this.statsScreen(v))];
   }
 
@@ -367,7 +394,8 @@ export class PlayersPage {
 
   private head(title: string, text: string): HTMLElement {
     const head = el('header', 'pane-head pl-head');
-    head.append(el('h2', undefined, title), el('p', undefined, text));
+    head.append(el('h2', undefined, title));
+    if (text) head.append(el('p', undefined, text));
     return head;
   }
 
@@ -397,9 +425,93 @@ export class PlayersPage {
     const fill = el('i');
     fill.style.width = `${Math.round(((p.done + 0.5) / p.total) * 100)}%`;
     bar.append(fill);
-    box.append(bar, el('span', 'muted', `Path of Building is trying ${what} ${p.done + 1} of ${p.total} on your build`));
+    box.append(bar, el('span', 'muted', isSimple() ? `Trying each on your build: ${p.done + 1} of ${p.total}` : `Path of Building is trying ${what} ${p.done + 1} of ${p.total} on your build`));
     return box;
   }
+
+  // ------------------------------------------------------------ Simple: what they wear, as cards
+
+  private simpleRun(v: PlayersView): (HTMLElement | undefined)[] {
+    if (!v.ahead) {
+      const box = el('div', 'pl-blank up-start');
+      const pic = el('div', 'up-start-pic');
+      pic.append(icon('people'), icon('up'), icon('sword'));
+      const go = this.btn('Show me', 'btn gold pl-start', () => void this.openWeb({ kind: 'ahead' }));
+      box.append(pic, el('h2', undefined, 'What do stronger players wear?'), el('p', undefined, `poe.ninja opens here with ${v.who?.skill ?? ''} ${v.who?.className ?? ''}s who do more damage than you. The app tries what they wear on your build.`), go);
+      return [box];
+    }
+    const strip = el('div', 'up-group');
+    const words = el('span');
+    words.append('Compared with ', el('b', undefined, `${count(v.ahead.players)} player${v.ahead.players === 1 ? '' : 's'}`), v.ahead.minDps ? ' stronger than you' : ' of your build');
+    strip.append(icon('people'), words, this.btn(this.details ? 'Hide' : 'Who are they?', 'link', () => {
+      this.details = !this.details;
+      this.draw();
+    }));
+    if (v.ahead.players < FEW) strip.append(el('span', 'pl-warn', 'Too few to go by: pick a wider group.'));
+    const gain = (r: PlayersRow) => r[this.sort] ?? (r.waiting ? -1000 : -2000);
+    const byGain = [...v.rows].sort((a, b) => gain(b) - gain(a) || b.ahead - a.ahead);
+    const good = byGain.filter((r) => !r.waiting && gain(r) >= 1);
+    const others = byGain.filter((r) => !good.includes(r));
+    const waiting = v.rows.some((r) => r.waiting);
+    const top = el('div', 'up-top');
+    top.append(strip, this.fights('For', this.sort, (f) => (this.sort = f)));
+    const out: (HTMLElement | undefined)[] = [top, this.progressLine(v.progress, 'thing')];
+    if (good.length) {
+      const grid = el('div', 'up-cards');
+      for (const r of good) grid.append(this.upgradeCard(r));
+      out.push(grid);
+    } else if (!waiting) out.push(el('p', 'pl-none', v.rows.length ? 'Nothing they wear beats yours for damage.' : 'You already have everything they commonly use.'));
+    if (others.length && !waiting) {
+      out.push(
+        this.btn(this.rest ? 'Hide the rest' : `Popular, but no gain for you (${others.length})`, 'link up-rest', () => {
+          this.rest = !this.rest;
+          this.draw();
+        }),
+      );
+      if (this.rest) {
+        const grid = el('div', 'up-cards small');
+        for (const r of others) grid.append(this.upgradeCard(r));
+        out.push(grid);
+      }
+    }
+    return out;
+  }
+
+  /** One thing they have and the build doesn't: its picture, what it adds, what it costs, how many use it. */
+  private upgradeCard(r: PlayersRow): HTMLElement {
+    const card = el('article', `up-card kind-${r.kind}`);
+    card.dataset.name = r.name;
+    if (r.note) card.title = r.note;
+    const pic = el('span', 'up-pic');
+    if (r.icon) {
+      const img = el('img');
+      img.src = r.icon;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.addEventListener('error', () => img.replaceWith(icon('gem')));
+      pic.append(img);
+    } else pic.append(icon(r.kind === 'anoint' ? 'rune' : 'gem'));
+    const n = r[this.sort];
+    const tone = r.waiting ? 'wait' : n === undefined ? 'none' : n >= 1 ? 'up' : n <= -1 ? 'down' : 'flat';
+    card.append(pic, el('span', `up-gain ${tone}`, r.waiting ? '\u2026' : n === undefined ? 'Not tried' : tone === 'flat' ? 'No change' : `${percent(n)} damage`));
+    card.append(el('b', `up-name pl-kind-${r.kind}`, r.name), el('small', 'up-kind', r.label));
+    const facts = el('div', 'up-facts');
+    const price = el('span', 'up-price');
+    price.append(icon('coins'), r.price ?? 'No price');
+    const use = el('span', 'up-use');
+    use.title = `${whole(r.ahead)}% of the players you're compared with use it`;
+    use.append(icon('people'), `${whole(r.ahead)}%`);
+    facts.append(price, use);
+    card.append(facts);
+    if (r.kind === 'unique' || r.kind === 'jewel' || r.kind === 'lineage') {
+      const find = this.btn('Find on trade', 'btn small', () => this.host.findOnTrade(r.name, r.kind === 'lineage'));
+      find.dataset.key = `find-${r.name}`;
+      card.append(find);
+    }
+    return card;
+  }
+
+  // ------------------------------------------------------------ what they run, as a table
 
   private runScreen(v: PlayersView): (HTMLElement | undefined)[] {
     if (!v.ahead) {
@@ -408,14 +520,14 @@ export class PlayersPage {
       return [
         this.blank(
           'See what players ahead of you run',
-          `poe.ninja\u2019s builds page opens right here, set to ${v.who?.skill ?? ''} ${v.who?.className ?? ''}s${from}. The app reads the lists on it, then Path of Building tries what you don\u2019t have on your own build.`,
+          `poe.ninja opens here, set to ${v.who?.skill ?? ''} ${v.who?.className ?? ''}s${from}. What you don\u2019t have is then tried on your build.`,
           start,
         ),
       ];
     }
     const s = v.standard;
     const have = s?.of ? `You already have ${s.have} of the ${s.of} uniques that 30% or more of them use. ` : '';
-    const out: (HTMLElement | undefined)[] = [this.head('What they run that you don\u2019t', `${have}Each thing you\u2019re missing was tried on your build in Path of Building, so you see what\u2019s popular beside what\u2019s good for you.`)];
+    const out: (HTMLElement | undefined)[] = [this.head('What they run that you don\u2019t', `${have}Each was tried on your build.`)];
     out.push(this.progressLine(v.progress, 'thing'));
     const tools = el('div', 'pl-tools');
     const chips = el('div', 'pl-chips');
@@ -538,13 +650,13 @@ export class PlayersPage {
     const working = slots.some((s) => s.waiting);
     const title = known.length && !working ? roomHeadline(known.map((s) => ({ label: s.label, room: Math.max(s.boss!.room, s.map!.room) }))) : 'The best stats for each slot';
     const out: (HTMLElement | undefined)[] = [
-      this.head(title, `Path of Building tried the stats each slot can roll on your build, then put the best ones together. Numbers are ${v.measured ?? 'your skill'}, with a middle roll of the top tier.`),
+      this.head(title, isSimple() ? '' : `Path of Building tried every stat each slot can roll. Numbers are ${v.measured ?? 'your skill'}, with a middle roll of the top tier.`),
       this.progressLine(v.slotProgress, 'slot'),
     ];
     if (!slots.length) return out;
     const tools = el('div', 'pl-tools end');
     tools.append(
-      this.fights('Best stats for', f, (n) => (this.fight = n)),
+      this.fights(isSimple() ? 'For' : 'Best stats for', f, (n) => (this.fight = n)),
     );
     out.push(tools);
     const room = (s: PlayersSlotView) => (s.boss && s.map ? Math.max(s.boss.room, s.map.room) : 0);
@@ -596,7 +708,7 @@ export class PlayersPage {
     const now = s[f]!;
     const gain = el('p', 'pl-room');
     const [first, second] = f === 'map' ? [`${percent(s.map.room)} in maps`, `${percent(s.boss.room)} on bosses`] : [`${percent(s.boss.room)} on bosses`, `${percent(s.map.room)} in maps`];
-    gain.append(el('b', undefined, `${first}, ${second}`), ' to gain');
+    gain.append(el('b', undefined, isSimple() ? `${percent(s[f]!.room)} damage` : `${first}, ${second}`), ' to gain');
     const bar = el('span', 'pl-havebar');
     bar.setAttribute('aria-hidden', 'true');
     const fill = el('i');
@@ -605,11 +717,12 @@ export class PlayersPage {
     const ends = el('div', 'pl-ends muted');
     ends.append(el('span', undefined, `Yours gives ${percent(now.yours)}`), el('span', undefined, `Best gives ${percent(now.best)}`));
     card.append(gain, bar, ends);
-    const lines = s.lines?.[f] ?? [];
+    const lines = (s.lines?.[f] ?? []).slice(0, isSimple() ? 4 : undefined);
     const top = Math.max(1, ...lines.map((l) => l.gain));
     const list = el('ul', 'pl-stats');
     for (const l of lines) list.append(this.stat(l, top));
-    card.append(list, el('p', 'pl-card-foot', s.foot?.[f] ?? ''));
+    card.append(list);
+    if (!isSimple()) card.append(el('p', 'pl-card-foot', s.foot?.[f] ?? ''));
     if (lines.length) {
       const find = this.btn('Find one on trade', 'btn gold small', () => void this.findOne(s.slot), 'Opens the Trade market with these stats: at least half of them');
       find.dataset.key = `trade-${s.slot}`;

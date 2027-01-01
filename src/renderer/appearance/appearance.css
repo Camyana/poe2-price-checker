@@ -116,7 +116,6 @@ body.ready { opacity: 1; transition: opacity 0.12s; }
   box-shadow: 0 0 0 1px var(--ui-gold-line) inset;
 }
 .theme-name, .font-name { font-weight: 600; padding: 0 2px; }
-.theme-blurb, .font-blurb { color: var(--ui-muted); font-size: 11.5px; line-height: 1.3; padding: 0 2px; }
 
 /* The theme's own colours, from its variables (set on .swatch by appearance.ts). */
 .swatch {
@@ -153,6 +152,7 @@ body.ready { opacity: 1; transition: opacity 0.12s; }
 [hidden] { display: none !important; }
 .own-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 #own-themes:not([hidden]) + .own-actions { margin-top: 8px; }
+#own.has-themes { order: -1; }
 .hint { margin: 6px 0 0; color: var(--ui-muted); font-size: 11.5px; }
 .hint:empty { display: none; }
 #own-note { color: #f1c76b; }
@@ -258,7 +258,8 @@ body.ready { opacity: 1; transition: opacity 0.12s; }
   cursor: pointer;
 }
 .nudge:hover { border-color: var(--ui-gold-line); }
-.slider .hint { margin: 4px 0 0; color: var(--ui-muted); font-size: 11.5px; }
+/* The slider's tooltip says it; kept for screen readers. */
+.slider .hint { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---------- Preview stage ---------- */
 

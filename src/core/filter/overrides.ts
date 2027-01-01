@@ -1,7 +1,7 @@
 import { blocks, type FilterBlock, type FilterDocument, type FilterNode, type RawChunk } from './document';
-import { addCustomRule, deleteCustomRule, isCustomRule, type RuleSpec } from './custom-rules';
+import { addCustomRule, deleteCustomRule, isCustomRule, RARITIES, readRuleSpec, updateCustomRule, type RuleSpec } from './custom-rules';
 import { levelledGem } from './gem-names';
-import { parentTierOf } from './parent-tiers';
+import { parentTierOf, type ParentTier } from './parent-tiers';
 import { classItem, oneItemClasses } from './tiers';
 
 /**
@@ -17,6 +17,10 @@ import { classItem, oneItemClasses } from './tiers';
  * They are custom rules (custom-rules.ts), so the rule builder can edit or
  * delete them too. The tier lists are left alone: taking an override away
  * gives the item back the look its tier gives it.
+ *
+ * Uniques share their base's name with ordinary drops of it (Forgotten By
+ * Time is a unique Expedition Tablet), so each has an override of its own:
+ * "Rarity Unique" for the unique, the other rarities for the base.
  */
 
 export const OVERRIDES_TYPE = 'overrides';
@@ -52,16 +56,28 @@ export function overrideItem(block: FilterBlock): string | undefined {
   return classItem(block);
 }
 
-/** The override for an item, if it has one. */
-export function overrideFor(doc: FilterDocument, name: string): FilterBlock | undefined {
-  const own = levelledGem(name)?.name ?? name;
-  return overrides(doc).find((b) => overrideItem(b) === own);
+/** Whether an override is for the uniques on its base, not for the base's ordinary drops. */
+function forUniques(block: FilterBlock): boolean {
+  const { rarity } = readRuleSpec(block);
+  return rarity.length === 1 && rarity[0] === 'Unique';
 }
 
-/** The items that have an override, top to bottom. */
-export function overriddenItems(doc: FilterDocument): string[] {
+/** Whether an override says nothing about rarity, as all did before 31 Dec 2026: it takes its base's uniques along. */
+export function takesUniquesAlong(block: FilterBlock): boolean {
+  return isOverride(block) && !readRuleSpec(block).rarity.length;
+}
+
+/** The override for an item (or for every unique on that base), if it has one. */
+export function overrideFor(doc: FilterDocument, name: string, unique = false): FilterBlock | undefined {
+  const own = levelledGem(name)?.name ?? name;
+  return overrides(doc).find((b) => overrideItem(b) === own && forUniques(b) === unique);
+}
+
+/** The items (or the unique bases) that have an override, top to bottom. */
+export function overriddenItems(doc: FilterDocument, unique = false): string[] {
   const out: string[] = [];
   for (const b of overrides(doc)) {
+    if (forUniques(b) !== unique) continue;
     const item = overrideItem(b);
     if (item && !out.includes(item)) out.push(item);
   }
@@ -95,8 +111,8 @@ function removeBanner(doc: FilterDocument): void {
 }
 
 /** Takes an item's override out, and the section's banner with the last one. */
-export function removeOverride(doc: FilterDocument, name: string): boolean {
-  const old = overrideFor(doc, name);
+export function removeOverride(doc: FilterDocument, name: string, unique = false): boolean {
+  const old = overrideFor(doc, name, unique);
   if (!old) return false;
   deleteCustomRule(doc, old);
   if (!overrides(doc).length) removeBanner(doc);
@@ -104,12 +120,30 @@ export function removeOverride(doc: FilterDocument, name: string): boolean {
   return true;
 }
 
+const ORDINARY = RARITIES.filter((r) => r !== 'Unique');
+
+/** Keeps an override off its base's uniques, which then drop as the filter has them. */
+export function leaveUniquesOut(block: FilterBlock): void {
+  updateCustomRule(block, { ...readRuleSpec(block), rarity: [...ORDINARY] });
+}
+
+export interface OverrideLook {
+  /** The rule whose look the item gets. */
+  block: FilterBlock;
+  hide: boolean;
+  /** The tier it was picked as, when the look's rule doesn't say. */
+  letter?: ParentTier;
+  /** For a base uniques come on: whether this is for the uniques, or for everything but them. */
+  rarity?: 'unique' | 'ordinary';
+}
+
 /**
  * Gives an item its own look, copied from `look.block` (or hidden), as an
  * override at the top of the filter. Replaces the item's old override.
  */
-export function setOverride(doc: FilterDocument, name: string, look: { block: FilterBlock; hide: boolean }): FilterBlock {
-  const old = overrideFor(doc, name);
+export function setOverride(doc: FilterDocument, name: string, look: OverrideLook): FilterBlock {
+  const unique = look.rarity === 'unique';
+  const old = overrideFor(doc, name, unique);
   const kept = overrides(doc).filter((b) => b !== old);
   let before: FilterBlock | undefined;
   if (old) {
@@ -120,14 +154,17 @@ export function setOverride(doc: FilterDocument, name: string, look: { block: Fi
   } else {
     const all = blocks(doc);
     before = kept.length ? all[all.indexOf(kept[kept.length - 1]!) + 1] : all[0];
+    // An override of the base that takes its uniques along has to come after theirs.
+    const wide = unique ? overrideFor(doc, name) : undefined;
+    if (wide && takesUniquesAlong(wide)) before = wide;
   }
   const label = levelledGem(name)?.name ?? name;
   const spec: RuleSpec = {
-    name: label,
+    name: unique ? `Unique ${label}` : label,
     type: OVERRIDES_TYPE,
-    parent: look.hide ? undefined : parentTierOf(look.block),
+    parent: look.hide ? undefined : (look.letter ?? parentTierOf(look.block)),
     visibility: look.hide ? 'Hide' : 'Show',
-    rarity: [],
+    rarity: unique ? ['Unique'] : look.rarity === 'ordinary' ? [...ORDINARY] : [],
     ...itemSpec(name),
   };
   const tier = addCustomRule(doc, spec, before, look.block);

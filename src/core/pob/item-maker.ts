@@ -6,6 +6,7 @@
  * with, the app's item reader shows, and PoB itself can paste. Jewels have
  * their own maker (jewel-maker.ts).
  */
+import { STAT_KINDS, statKind } from './stat-kinds';
 import {
   clampRoll,
   parseUnique,
@@ -654,6 +655,9 @@ function limitChange(line: string): { prefix: number; suffix: number } | undefin
 }
 
 /** A checked, indexed copy of what PoB offers, with the maker's rules. */
+/** A plain rune, with no word in front of its name, is the second of them. */
+const RUNE_RANKS = ['Lesser', '', 'Greater', 'Perfect'];
+
 export class ItemMaker {
   private readonly basesById = new Map<string, MakerBase>();
   private readonly basesByName = new Map<string, MakerBase[]>();
@@ -940,6 +944,13 @@ export class ItemMaker {
     return undefined;
   }
 
+  /** The same item as a rare, with a name when it has none; a flask or charm can't be one. */
+  asRare(item: MadeItem): MadeItem {
+    const base = this.base(item.base);
+    if (!base || base.type === 'Flask' || base.type === 'Charm') return { ...item, rarity: 'Magic' };
+    return { ...item, rarity: 'Rare', name: item.name || gearName(base.type) };
+  }
+
   /** The state a modifier has just by where it comes from. */
   ownState(mod: MakerMod, family?: ModFamily): ModState | undefined {
     if (mod.source === 'desecrated') return 'desecrated';
@@ -986,6 +997,27 @@ export class ItemMaker {
       return this.data.runes.filter((r) => names.has(r.name));
     }
     return this.data.runes.filter((r) => this.runeFits(base, r.name) && (item.rarity !== 'Unique' || r.unique));
+  }
+
+  /**
+   * The runes worth showing first: of "Lesser Iron Rune", "Iron Rune" and
+   * "Greater Iron Rune" only the best, without the ones a character can only
+   * have one of, sorted by what they do.
+   */
+  bestRunes(item: MadeItem, runes: readonly MakerRune[]): MakerRune[] {
+    const base = this.base(item.base);
+    if (!base) return [];
+    const best = new Map<string, { rune: MakerRune; rank: number }>();
+    for (const rune of runes) {
+      if (rune.limit) continue;
+      const m = /^(Lesser|Greater|Perfect) (.+)$/.exec(rune.name);
+      const rank = m ? RUNE_RANKS.indexOf(m[1]!) : 1;
+      const family = m?.[2] ?? rune.name;
+      if (rank >= (best.get(family)?.rank ?? -1)) best.set(family, { rune, rank });
+    }
+    const kinds = STAT_KINDS.map((k) => k.id);
+    const kind = (r: MakerRune) => kinds.indexOf(statKind(this.runeLines(base, r.name)));
+    return [...best.values()].map((x) => x.rune).sort((a, b) => kind(a) - kind(b) || b.level - a.level || a.name.localeCompare(b.name));
   }
 
   // ---------------------------------------------------------- item text

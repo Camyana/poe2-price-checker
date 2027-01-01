@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
 import { startNinja, type UniqueLine } from './mock-ninja';
 import { appPage } from './app-page';
+import { openRailPage } from './designer-pages';
 
 // "Gamble": bases worth an Orb of Chance, and the price from which they show in the filter.
 const root = join(__dirname, '..');
@@ -74,7 +75,7 @@ const row = (page: Page, base: string) => page.locator(`.gm-row[data-gamble="${b
 async function openGamble(page: Page): Promise<void> {
   await expect(page.locator('#s-wizard, .s-tile').first()).toBeVisible();
   if (await page.locator('#s-wiz-close').isVisible()) await page.locator('#s-wiz-close').click();
-  await page.locator('.s-rail-btn[data-page="gamble"]').click();
+  await openRailPage(page, 'gamble');
   await expect(page.locator('.gm-row[data-gamble]').first()).toBeVisible();
 }
 
@@ -138,7 +139,7 @@ test('simple: the gambles ranked by value with their chances, and a price that p
   // Home shows the count; off again, the filter is as it was.
   await page.locator('.s-rail-btn[data-page="home"]').click();
   await expect(page.locator('.s-tile[data-page="gamble"], .s-tile', { hasText: 'Gamble' }).first()).toContainText('6 bases');
-  await page.locator('.s-rail-btn[data-page="gamble"]').click();
+  await openRailPage(page, 'gamble');
   await page.locator('#gamble-filter .slider').click();
   await expect(page.locator('#gamble-state')).toContainText('at this price');
   await page.locator('#save').click();

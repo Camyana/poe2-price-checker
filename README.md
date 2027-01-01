@@ -242,6 +242,26 @@ If the app is already running, launching it again opens the dashboard. Run
 the command again after moving the folder, and `npm run uninstall-shortcut`
 removes it.
 
+### Simple and Advanced
+
+The price check, currency exchange, valuable bases, My sales, money making
+guides and loot filter designer open in **Simple**: pictures first, few words,
+and only what a new player needs. **Simple** and **Advanced** sit side by side
+at the top right: Advanced brings every filter, table and tool. Each page
+remembers what you picked last. In Simple:
+
+- **Price check**: the price in large numbers and how sure it is, the stats it
+  was matched on, and the cheapest few on sale. Click a stat to leave it out
+  and press **Check again**.
+- **Currency exchange**: picture tiles, the most traded first.
+- **Valuable bases**: a card per base with its picture and price.
+- **My sales**: a card per item: what you ask, what others ask, and **Too
+  high**, **Good price** or **Could ask more**.
+- **Money making guides**: a card per farm; pick what fits you, then follow the
+  numbered steps. What to take on the Atlas is folded at the end.
+
+The sections below describe the Advanced views.
+
 ### Dashboard
 
 The dashboard opens every time the app starts, and comes back up if you start
@@ -250,9 +270,11 @@ the app again while it runs. After closing it, click the tray icon, press
 **Apps**, which open inside the same window so there is only ever one window
 up (currency exchange, loot filter designer, money making guides, My
 sales and Map history), and **Settings**: **Keybinds**, **Overlay appearance** and
-**General** (see [Settings](#settings)). The price check, screen check and
-campaign guide work over the game with their keys, all listed on the
-Keybinds page. Hover a tile for what it does. **Collapse** at the foot of
+**General** (see [Settings](#settings)). The price check, screen check, mod
+tiers, crafting and campaign guide work over the game: **In game** on the
+dashboard shows each as a picture with its key, and clicking one explains it.
+The same pictures welcome you the first time (Dashboard > **General** >
+**Welcome tour** shows them again). Hover a tile for what it does. **Collapse** at the foot of
 the list shrinks it to each tile's icon and **Expand** brings the names
 back; it stays the way you leave it, also after a restart, and opening a
 page never changes it. **Dashboard** at the
@@ -321,7 +343,8 @@ pick a filter (or download NeverSink's into the game folder if there is none),
 pick your class, pick bases to chase, pick how much loot to show, then save
 and load it in game
 (Options, Game, Item Filter, plus a **Reload in game** button). After
-that a rail on the left has ten pages: **Home**, **Loot** (seven bars with
+that a rail on the left has ten pages (**Chase**, **Gamble**, **Prices** and
+**Voice** sit behind **More**, and on Home): **Home**, **Loot** (seven bars with
 the part of the game each suits; hover one to see which tiers S to E it
 starts hiding and a pile of typical campaign or map drops run through the
 filter at that level, `src/core/filter/loot-preview.ts`), **Class** (class
@@ -329,8 +352,9 @@ tiles with the game's class portraits, loaded from the PoE2 wiki; gear under
 "My gear"), **Chase** (chase bases, below), **Gamble** (bases worth
 an Orb of Chance, below), **Items** (search an item or a
 unique, then click the look you want: S to E or Hide; uniques below),
-**Prices** (one button re-tiers currency by poe.ninja prices, and the price
-each tier S to D needs, in ex, chaos or div; E takes what is cheaper than D,
+**Prices** (one button re-tiers currency by poe.ninja prices, and under
+**Choose what counts as valuable** the price each tier S to D needs, in ex,
+chaos or div; E takes what is cheaper than D,
 and a Hide tier hides what is cheaper than its price; shared with the
 Currency tab, where Hide's price is E's minimum. Each tier shows how its
 currency drops: the label, beam, map icon and sound, named after the most
@@ -408,13 +432,11 @@ name, base or both ("Headhunter", "heavy belt", "Headhunter Heavy Belt"), on
 the **Items** page and in Advanced's search. A loot filter can't see a
 unique's name, only that it is a unique and its base, so every unique on one
 base drops with the same look: Headhunter, Waistgate and Zerphi's Genesis are
-all a unique Heavy Belt. A unique shows the rule that catches a unique of its
-base (in a map, the filter run top to bottom at the loot level it is at), the
-other uniques on that base with their poe.ninja prices, and the base's unique
-tiers to pick from; picking one moves the base, so it moves every unique on
-it. A rule above the unique tiers that catches the base anyway (one naming
-the base for every rarity) is named, and so is NeverSink's unknown-item
-warning when no tier names the base. In Advanced a unique opens its base's
+all a unique Heavy Belt. A unique shows how a unique of its base drops (in a
+map, the filter run top to bottom at the loot level it is at), the same tiers
+to pick from as any item (see "Your overrides"), and the other uniques on that
+base with their poe.ninja prices, which a pick changes with it. It says so
+when NeverSink's unknown-item warning catches the base. In Advanced a unique opens its base's
 item view set to Unique, with the tier picker in the side panel. Code:
 `src/core/filter/unique-search.ts`.
 
@@ -423,7 +445,8 @@ unique under the rule it drops by, in filter order: Tier 1, Tier 2, the mixed
 tiers and so on, with any rule above the tiers that catches a base first.
 Each tier says how many uniques and bases it holds and its priciest unique;
 open one to see its uniques, priciest first, and pick one to change its tier.
-A unique's page links to the rest of its tier ("See all 35 uniques there").
+A unique's page links to the rest of its default tier ("See all 35 uniques in
+its default tier").
 In Advanced, each rule of the Uniques list has a folded "35 uniques drop
 here" under its bases.
 
@@ -658,11 +681,17 @@ item sits in a tier whose price it doesn't reach). Uncut gems
 as they are. The lock keeps an item where it is. **Update every x hours** does
 all this by itself (above).
 
-**Your overrides.** A look picked for one item on Simple mode's Items page is
-kept as a rule of its own at the very top of the filter, so no tier or
-strictness below can beat it; taking it away gives the item back its tier's
-look. Uncut gems are listed there by level (Uncut Skill Gem, Level 18), so
-each level can be shown, hidden or styled by itself.
+**Your overrides.** Simple mode's Items page offers the same choice for every
+item and unique: **S** to **E**, **Hide**, or **Default**, which is where the
+filter itself has it ("B tier by default" under its name). Each letter shows
+the look that tier has for that kind of item. A pick is kept as a rule of its
+own at the very top of the filter, so no tier or strictness below can beat it;
+the filter's own rules are left alone, so **Default** always takes the item
+back. Uncut gems are listed there by level (Uncut Skill Gem, Level 18), so each
+level can be shown, hidden or styled by itself. A unique is picked by its base
+(a filter can't see its name), apart from the base's ordinary drops: hiding
+Expedition Tablets leaves the unique one showing. Code:
+`src/core/filter/item-tiers.ts`, `src/core/filter/overrides.ts`.
 
 ### Money making guides
 
@@ -757,11 +786,25 @@ these on top:
 
 ### Path of Building (work in progress)
 
-Pick **Path of Building** on the dashboard (**WIP** too). It shows the build
-loaded in the Trade market laid out like PoB, as pictures: the totals down
+Pick **Path of Building** on the dashboard (**WIP** too). It opens in
+**Simple**, and **Advanced**, top right, brings the whole page with every
+number and tool. Both show the same build and the same changes.
+
+Simple has five tabs. **My build** is your character at a glance: damage a
+second, life, energy shield, mana and resistances as pictures, your gear, and
+what to fix first. Click an item to change it or to find one like it on the
+trade site; stats are **Low**, **Okay**, **Good** or **Best** instead of tiers
+and rolls. **Skills** shows each skill with its gems: click one to see what
+beats it, best first. **Passives** is the tree: click a passive to see if it's
+better. **Try an item** answers "is it better?" for an item you copied in game:
+better, worse, about the same or a trade-off, with your damage and toughness
+before and after. **Upgrades** shows what stronger players of your build wear
+that would help you, as cards with the gain and the price.
+
+Advanced is laid out like PoB, as pictures: the totals down
 the side, then **Items**, **Create item**, **Skills**, **Passive tree**,
-**Compare an item** (paste an item to see what it would change), **Players like
-you** and **Import build**. On **Skills**, click any gem to swap it: every support that fits is
+**Compare** (paste an item to see what it would change), **Players like
+you** and **Import**. On **Skills**, click any gem to swap it: every support that fits is
 listed with what it does to the skill's DPS, best first. You can add supports and whole
 skills, set a gem's level, quality and corruption, turn it off or take it
 out, and **What your changes do** shows your build before and after. On the
@@ -1040,13 +1083,14 @@ Ctrl+Alt+C (the advanced copy, which names each affix and its tier) and shows a
 panel beside the cursor:
 
 - Every explicit mod with its tier (**T1** is best) out of the tiers that base
-  can roll, the roll range of that tier, and how high your roll sits in it.
+  can roll, the same in a word (Best, Great, Good, Weak), the roll range of
+  that tier, and how high your roll sits in it.
   **All N tiers** opens the full ladder; tiers your item level can't reach are
   dimmed, and tiers below mod level 40 (which an Ancient bone never rolls) are
   struck through.
 - Desecrated mods are highlighted, with the abyss lord (Amanamu, Ulaman,
   Kurgal) for the lord-only ones.
-- An **Abyss crafting** card: which bone fits (Jawbone, Rib, Collarbone,
+- An **Abyss crafting** card (click it to open; it stays the way you leave it): which bone fits (Jawbone, Rib, Collarbone,
   Cranium), whether the item can be desecrated and why not, open prefixes and
   suffixes, bone rules, and every abyss lord mod that can roll on this base,
   grouped by lord with the omen that forces it.
@@ -1178,9 +1222,23 @@ are community-tested numbers from Early Access and may change in 1.0.
 ### Crafting simulator
 
 Hover a Normal, Magic or Rare item in game and press **Ctrl+T**. An overlay
-opens beside your inventory with two screens, switched at the top: **Craft**,
-where you try currencies on a copy of the item, and **Find a path**, which works
-out the cheapest way to make the item you want. Nothing happens to the real one.
+opens beside your inventory. Nothing in it happens to the real item.
+
+It opens in the **Simple** view, in pictures and few words:
+
+- **Try it:** use orbs on a copy of your item. Each orb says what it does
+  ("Add a stat", "Swap a stat"); point at one and the item shows what would
+  change, with the chance of every stat beside it. Bars show how good each stat
+  is. Click a stat in the list for the best ways to get it, and **Try** one.
+- **Plan it:** pick the stats you want from pictures, as **Any**, **Good** or
+  **Best**, and see what the item costs to make on a lucky, a usual and an
+  unlucky day. Then it tells you one orb at a time what to use, on a practice
+  item or your own.
+
+**Advanced**, at the top right, brings up everything there is, with the same
+item and the same plan. Its two screens are **Craft**, where you try every
+currency, and **Find a path**, which works out the cheapest way to make the item
+you want. The simulator opens the way you left it.
 
 **Craft** is three see-through panels: the currencies, the item with what it can
 roll, and the history.
@@ -1349,10 +1407,10 @@ owns says **Taken by another app**. While the page waits for a key, the app
 lets go of its hotkeys so the key reaches it. The campaign guide's row also
 shows or hides the guide.
 
-**General.** Dashboard > **General** shows the game log (`Client.txt`) the
-dashboard and campaign guide read, with **Change...** to pick another,
-signing in to pathofexile.com, and the settings file with **Open** and
-**Reload**.
+**General.** Dashboard > **General** shows whether the game's log
+(`Client.txt`), which the dashboard and campaign guide read, was found, with
+**Change...** to pick another, signing in to pathofexile.com, the welcome tour,
+and under **Advanced** the settings file with **Open** and **Reload**.
 
 **Overlay appearance.** Dashboard or tray menu > **Overlay appearance** opens a page
 with a preview where you pick how every overlay looks (price check, mod

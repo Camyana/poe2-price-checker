@@ -127,19 +127,20 @@ test('is off until set up, then notes each map and its valuable drops', async ()
   ]);
   await page.getByRole('button', { name: 'Turn on' }).click();
 
-  await expect(page.locator('#settings-view .view-head .note')).toHaveText('On');
+  await expect(page.locator('.maps-on')).toHaveText('On');
   await expect(page.locator('.maps-status')).toHaveText('Waiting for a map.');
   expect(config()).toMatchObject({ enabled: true, setUp: true, minValue: 2, extraItems: ["Kulemak's Invitation", 'Divine Orb'], filterTier: true, record: false });
   // The watch list: everything worth 2 div or more, the filter's S tier and the two named.
   const watching = () =>
     app.evaluate(() => (globalThis as unknown as { __poe2pc: { mapsState(): { watching: number } } }).__poe2pc.mapsState().watching);
   await expect.poll(watching, { timeout: 15_000 }).toBeGreaterThan(2);
-  await expect(page.locator('.maps-head > p.muted')).toContainText(/Watching for \d+ items: worth 2 div or more, the S tier of E2E and 2 named\./);
+  await expect(page.locator('.maps-watching')).toHaveText(/Watching for \d+ items/);
+  await expect(page.locator('.maps-watching')).toHaveAttribute('title', 'Drops worth 2 div or more, the S tier of E2E and 2 named');
 
   // Into a map: the screen shows a Divine Orb's label, an Exalted Orb (cheap, but S tier in the
   // filter), a chat line and an item that isn't watched.
   append(area(Date.now(), 'MapSavannah', 79, 111, 'Savannah'));
-  await expect(page.locator('.maps-status')).toContainText('In Savannah, reading the screen every 2 s.', { timeout: 10_000 });
+  await expect(page.locator('.maps-status')).toContainText('In Savannah.', { timeout: 10_000 });
   await readScreen(['DIVINE ORB', 'EXALTED ORB', '#Trader: WTS DIVINE ORB', 'ORB OF AUGMENTATION']);
   // The library lists it, picked, with its drops as highlights.
   const row = page.locator('.lib-item').first();
@@ -181,8 +182,8 @@ test('is off until set up, then notes each map and its valuable drops', async ()
     timeout: 10_000,
   }).toEqual(['Savannah', 'Crimson Shores']);
 
-  await page.getByRole('button', { name: 'Turn off' }).click();
-  await expect(page.locator('#settings-view .view-head .note')).toHaveText('Off');
+  await page.locator('.maps-on').click();
+  await expect(page.locator('.maps-on')).toHaveText('Off');
   await expect(page.locator('.maps-status')).toHaveText('Off.');
   expect(config().enabled).toBe(false);
 });

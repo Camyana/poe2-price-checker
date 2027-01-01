@@ -98,7 +98,7 @@ export function buildChanges(b: BuildState, part: BuildEditPart, o: ChangesOptio
   }
   out.push(tools);
   if (!edits || !counts.all) {
-    out.push(el('p', 'muted change-none', 'Nothing is changed: this is your build as you imported it.'));
+    out.push(el('p', 'muted change-none', 'Nothing changed yet.'));
     return out;
   }
   if (counts.gems) {
@@ -117,7 +117,7 @@ export function buildChanges(b: BuildState, part: BuildEditPart, o: ChangesOptio
   const head = el('h3', undefined, counts.gems && counts.items ? 'What all of it does together' : 'What it does');
   if (edits.working) head.append(el('span', 'spinner'));
   effect.append(head);
-  const panel = sheetPanel(edits.sheet ?? { state: 'working' }, { engine: b.engine, ...(b.skills ? { skills: b.skills } : {}), picked: b.picked }, {
+  const panel = sheetPanel(edits.sheet ?? { state: 'working' }, b, {
     onSlot: () => undefined,
     onClose: () => undefined,
     onPickSkills: o.pickSkills,

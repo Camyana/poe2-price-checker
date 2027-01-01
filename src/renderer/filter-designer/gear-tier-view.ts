@@ -83,7 +83,7 @@ export function gearTierCard(host: ChaseHost): HTMLElement | null {
   return h(
     'div',
     { class: 'gt', id: 'gear-tiers' },
-    h('div', {}, h('h2', { class: 'gt-title' }, 'Tiered gear'), h('div', { class: 'ch-hint' }, 'Unidentified gear the game marks with a tier. Switch a tier off to hide it in maps; chase bases above still show.')),
+    h('div', {}, h('h2', { class: 'gt-title' }, 'Tiered gear'), h('div', { class: 'ch-hint' }, 'Tier 5 is the best. Switch a tier off to hide it in maps.')),
     h('div', { class: 'ch-list' }, ...tiers.map(row)),
   );
 }

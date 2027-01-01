@@ -8,37 +8,40 @@ import { keyLabel } from './hotkey-menu';
 
 export type HotkeyId = keyof AppConfig['hotkeys'];
 
-/** 'game': works over the game. 'window': opens one of the app's windows. */
-export type KeybindGroup = 'game' | 'window';
+/** 'game': works over the game. 'window': opens one of the app's pages. 'more': extra keys few players change. */
+export type KeybindGroup = 'game' | 'window' | 'more';
 
 export const KEYBIND_GROUPS: { id: KeybindGroup; name: string }[] = [
   { id: 'game', name: 'In game' },
-  { id: 'window', name: 'Windows' },
+  { id: 'window', name: 'This window' },
+  { id: 'more', name: 'More keys' },
 ];
 
 interface KeybindDef {
   id: HotkeyId;
   group: KeybindGroup;
   name: string;
-  /** One short line, shown as the row's tooltip. */
+  /** What it does, in a few words: under the name. */
   hint: string;
+  /** Anything else worth knowing: the row's tooltip. */
+  note?: string;
 }
 
 /** Every hotkey, in the order the page lists them. */
 export const KEYBINDS: readonly KeybindDef[] = [
-  { id: 'priceCheck', group: 'game', name: 'Price check', hint: 'Hover an item in game and press it.' },
-  { id: 'tierCheck', group: 'game', name: 'Mod tiers', hint: 'Hover an item: the tier of each mod.' },
-  { id: 'craftSim', group: 'game', name: 'Crafting simulator', hint: 'Hover an item: craft on a copy of it. The game also reads Ctrl+T as a skill slot.' },
-  { id: 'screenCheck', group: 'game', name: 'Screen check', hint: 'Prices on a reward list, tiers on a reveal screen, a hovered map\'s biomes.' },
-  { id: 'revealCheck', group: 'game', name: 'Screen check, second key', hint: 'Does the same as Screen check.' },
-  { id: 'guideToggle', group: 'game', name: 'Campaign guide', hint: 'Shows or hides the guide by the minimap.' },
-  { id: 'guideNext', group: 'game', name: 'Guide: next step', hint: 'Moves the campaign guide one step on.' },
-  { id: 'guidePrev', group: 'game', name: 'Guide: previous step', hint: 'Moves the campaign guide one step back.' },
-  { id: 'closeOverlay', group: 'game', name: 'Close an overlay', hint: 'Only taken while an overlay is open.' },
-  { id: 'dashboard', group: 'window', name: 'Dashboard', hint: 'Opens this window, or minimises it.' },
-  { id: 'currencyExchange', group: 'window', name: 'Currency exchange', hint: 'Opens the currency exchange lookup.' },
-  { id: 'filterDesigner', group: 'window', name: 'Loot filter designer', hint: 'Plain Ctrl+F is only taken while the game or this app is in front.' },
-  { id: 'moneyGuides', group: 'window', name: 'Money making guides', hint: 'While a price check shows, Ctrl+O opens its trade search instead.' },
+  { id: 'priceCheck', group: 'game', name: 'Price check', hint: 'What the item under your mouse sells for' },
+  { id: 'screenCheck', group: 'game', name: 'Screen check', hint: 'Best pick on a reward list, map or temple' },
+  { id: 'craftSim', group: 'game', name: 'Crafting simulator', hint: 'Try crafts on a copy of an item', note: 'The game also reads Ctrl+T as a skill slot.' },
+  { id: 'tierCheck', group: 'game', name: 'Mod tiers', hint: 'How good each stat on an item is' },
+  { id: 'guideToggle', group: 'game', name: 'Campaign guide', hint: 'Your next step, by the minimap' },
+  { id: 'dashboard', group: 'window', name: 'Dashboard', hint: 'Opens this window, or hides it' },
+  { id: 'filterDesigner', group: 'window', name: 'Loot filter designer', hint: 'Choose which drops you see', note: 'Plain Ctrl+F is only taken while the game or this app is in front.' },
+  { id: 'moneyGuides', group: 'window', name: 'Money making guides', hint: 'Farms that pay well', note: 'While a price check shows, Ctrl+O opens its trade search instead.' },
+  { id: 'currencyExchange', group: 'window', name: 'Currency exchange', hint: 'What a currency is worth' },
+  { id: 'closeOverlay', group: 'more', name: 'Close an overlay', hint: 'Only while one is open' },
+  { id: 'revealCheck', group: 'more', name: 'Screen check, second key', hint: 'The same as Screen check' },
+  { id: 'guideNext', group: 'more', name: 'Guide: next step', hint: 'Moves the campaign guide on' },
+  { id: 'guidePrev', group: 'more', name: 'Guide: previous step', hint: 'Moves the campaign guide back' },
 ];
 
 const IDS = new Set<string>(KEYBINDS.map((k) => k.id));
@@ -52,6 +55,7 @@ export interface KeybindRow {
   group: KeybindGroup;
   name: string;
   hint: string;
+  note?: string;
   /** The Electron accelerator, '' when the key is off. */
   accelerator: string;
   /** As the player reads it ("Ctrl+E"), '' when off. */

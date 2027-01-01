@@ -106,8 +106,8 @@ button { cursor: pointer; }
 
 .actions { display: flex; gap: 6px; }
 .act {
-  position: relative; width: 36px; height: 34px;
-  display: inline-flex; align-items: center; justify-content: center;
+  position: relative; height: 34px; padding: 0 12px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap;
   border-radius: 8px; border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.04);
   color: var(--text);
 }
@@ -129,6 +129,7 @@ button { cursor: pointer; }
 .stat { display: inline-flex; align-items: center; gap: 7px; font-size: 15px; }
 .stat .ic { width: 17px; height: 17px; color: var(--muted); }
 .stat-v { font-variant-numeric: tabular-nums; }
+.stat-l { color: var(--muted); font-size: 13px; }
 .stat.over .ic, .stat.over .stat-v { color: var(--over); }
 .stat.under .ic, .stat.under .stat-v { color: var(--under); }
 .stat.fair .ic, .stat.fair .stat-v { color: var(--fair); }
@@ -497,7 +498,8 @@ label.set-row { cursor: pointer; }
 
 /* Setup -------------------------------------------------------------------------------------------- */
 .setup { margin: 14vh auto 0; display: flex; flex-direction: column; align-items: center; gap: 16px; }
-.setup-mark { width: 44px; height: 44px; transform: rotate(45deg); border: 3px solid var(--gold); box-shadow: 0 0 26px rgba(240, 169, 59, 0.45); margin-bottom: 8px; }
+.setup-art { width: 112px; height: 112px; object-fit: contain; }
+.setup-line { margin-top: -8px; color: var(--text); font-size: 15px; }
 .setup-title { font: 600 26px/1 var(--serif); color: var(--gold); letter-spacing: 0.05em; }
 .setup-row { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: rgba(0, 0, 0, 0.35); }
 .setup-row:focus-within { border-color: var(--gold-line); }
@@ -505,7 +507,28 @@ label.set-row { cursor: pointer; }
 .setup-hint { color: var(--muted); font-size: 12px; }
 
 .empty { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 90px; color: var(--faint); font-size: 14px; }
+.empty img { width: 96px; height: 96px; object-fit: contain; opacity: 0.85; }
 .empty .ic { width: 40px; height: 40px; stroke-width: 1.2; }
+
+/* Simple view: a card per item ----------------------------------------------------------------- */
+.sale-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; padding: 2px; }
+.sale-card {
+  display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0;
+  padding: 16px 12px 12px; border: 1px solid var(--line); border-radius: 12px;
+  background: linear-gradient(180deg, rgba(240, 169, 59, 0.05), transparent 60%), rgba(20, 19, 23, 0.8); color: var(--text);
+}
+.sale-card:hover { border-color: var(--line-strong); }
+.sale-card.on { border-color: var(--gold); }
+.sale-card.gone { opacity: 0.6; }
+.sale-card .nm { max-width: 100%; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.sale-prices { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+.sale-prices > div { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 17px; }
+.sale-prices > div + div { border-left: 1px solid var(--line); }
+.sale-prices .dim { font-size: 12px; }
+.verdict { width: 100%; padding: 5px 0; border-radius: 7px; background: rgba(255, 255, 255, 0.04); color: var(--muted); font-size: 13px; font-weight: 600; text-align: center; }
+.verdict.over { color: var(--over); background: rgba(255, 138, 107, 0.13); }
+.verdict.under { color: var(--under); background: rgba(108, 196, 255, 0.13); }
+.verdict.fair { color: var(--fair); background: rgba(123, 216, 143, 0.13); }
 
 /* Queue dock ----------------------------------------------------------------------------------------- */
 .dock {
@@ -541,4 +564,13 @@ label.set-row { cursor: pointer; }
   body.drawer-open .layout { grid-template-columns: 0 minmax(0, 1fr) 380px; }
   body.drawer-open .side { display: none; }
   .stats { gap: 14px; }
+  /* The Simple | Advanced switch stays in view: in Advanced the buttons go to their icons. */
+  body.advanced .act > span:not(.spin, .badge) { display: none; }
+}
+@media (max-width: 960px) {
+  .topbar { gap: 8px; padding-inline: 10px; }
+  .brand-name { display: none; }
+  .who { min-width: 60px; flex-shrink: 1; }
+  .act { padding: 0 9px; }
+  body.advanced .layout { grid-template-columns: 170px minmax(0, 1fr) 0; }
 }

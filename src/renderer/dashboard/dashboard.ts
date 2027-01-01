@@ -1,20 +1,23 @@
 /**
- * The dashboard window: feature tiles on the left, this play session's
- * stats on the right, or a settings page (Keybinds, General). Talks to main through window.dashboard
+ * The dashboard window: feature tiles on the left; on the right the in-game
+ * tools as pictures (how-to.ts) over this play session's stats, or a
+ * settings page (Keybinds, General). Talks to main through window.dashboard
  * (src/shared/dashboard-ipc.ts). Main sends fresh state every few seconds
  * and on new log lines; the clocks tick here in between.
  */
 import { classArt, classArtCss } from '../../core/class-art';
 import { FEATURE_GROUPS, isViewId, tileIcon, waystoneArt, type FeatureId, type FeatureTile, type ViewId } from '../../core/dashboard';
 import { gbPerHour, RECORD_PRESETS, recordPreset } from '../../core/maps';
+import { inGameTools } from '../../core/in-game-tools';
 import { formatAmount, priceIn, UNIT_SHORT } from '../../core/pricing/exchange-lookup';
-import { KEYBIND_GROUPS, type KeybindRow } from '../../core/keybinds';
+import { KEYBIND_GROUPS, type HotkeyId, type KeybindRow } from '../../core/keybinds';
 import { formatApprox, formatClock, formatDuration, formatTimeOfDay, formatXp } from '../../core/session/format';
 import { xpToNext } from '../../core/session/xp';
 import type { CharacterStats, SessionSnapshot, SessionStats, ZoneKind } from '../../core/session';
 import type { UpdateBanner } from '../../core/update-status';
 import type { DashboardBridge, DashboardState, MapsPreview, MapsSettings, MapsState } from '../../shared/dashboard-ipc';
 import { el, makeButton } from './dom';
+import { artImage, closeHowTo, needsWelcome, openHowTo, toolCards } from './how-to';
 import { MapLibrary } from './map-library';
 import { MontagePanel } from './montage-panel';
 
@@ -34,14 +37,21 @@ let tilesKey = '';
 let charactersKey = '';
 let settingsKey = '';
 let updateKey = '';
+let toolsKey = '';
+/** The welcome has been looked at this run (shown or not). */
+let welcomed = false;
 /** Art URLs that didn't load (offline, or the trade site moved them): they aren't asked for again. */
 const failedArt = new Set<string>();
 
 // ---------------------------------------------------------------- helpers
 
-/** A number with its label; `tip` explains it on hover. */
-function stat(label: string, value: string, tip?: string, sub?: string): HTMLElement {
+/** A number with its label; `tip` explains it on hover, `icon` stands by it. */
+function stat(label: string, value: string, tip?: string, sub?: string, icon?: keyof typeof LINE_ICONS): HTMLElement {
   const box = el('div', 'stat');
+  if (icon) {
+    box.classList.add('with-icon');
+    box.append(lineIcon(icon, 22));
+  }
   box.append(el('span', 'stat-label', label), el('span', 'stat-value', value));
   if (sub) box.append(el('span', 'stat-sub', sub));
   if (tip) box.title = tip;
@@ -157,7 +167,51 @@ function tileButton(t: FeatureTile, active: boolean): HTMLButtonElement {
   return tile;
 }
 
+// ---------------------------------------------------------------- in-game tools
+
+/** The tools that have a key, as the Keybinds page has them now. */
+function currentTools(s: DashboardState): ReturnType<typeof inGameTools> {
+  return inGameTools(Object.fromEntries(s.keybinds.map((k) => [k.id, k.accelerator])) as Record<HotkeyId, string>);
+}
+
+/** The how-to on a tool, or the welcome without one. */
+function showHowTo(start?: string): void {
+  if (!state) return;
+  openHowTo({
+    tools: currentTools(state),
+    tiles: state.tiles,
+    ...(start ? { start } : {}),
+    launch: (id) => void api.launch(id).then(apply),
+  });
+}
+
+function renderTools(s: DashboardState): void {
+  const tools = currentTools(s);
+  const key = JSON.stringify(tools);
+  if (key === toolsKey) return;
+  toolsKey = key;
+  $('tools').replaceChildren(...toolCards(tools, showHowTo));
+  $('tools-card').hidden = !tools.length;
+}
+
 // ---------------------------------------------------------------- session
+
+/** Nothing played yet, or no log to read it from: a picture and what to do, in place of empty cards. */
+function renderNoSession(): void {
+  const s = state!;
+  const box = $('no-session');
+  const missing = !s.logPath;
+  const text = el('div', 'no-session-text');
+  if (s.loading) text.append(el('strong', undefined, "Reading the game's log..."));
+  else if (missing) {
+    text.append(
+      el('strong', undefined, 'Where is Path of Exile 2?'),
+      el('span', undefined, 'Pick Client.txt in the logs folder of the game.'),
+      makeButton('Find it...', chooseLog, 'btn primary'),
+    );
+  } else text.append(el('strong', undefined, 'Play Path of Exile 2'), el('span', undefined, 'Your time, maps and levels show up here.'));
+  box.replaceChildren(artImage('camp', 'no-session-art'), text);
+}
 
 /** Milliseconds since the state arrived, while the game runs. */
 function live(): number {
@@ -173,29 +227,20 @@ function renderGamePill(snap: SessionSnapshot): void {
 
 function renderSession(snap: SessionSnapshot): void {
   const s = snap.session;
+  $('no-session').hidden = !!s;
+  $('session-card').hidden = !s;
+  $('maps-card').hidden = !s;
+  $('character-card').hidden = !s && !snap.character;
+  if (!s) {
+    renderNoSession();
+    return;
+  }
   const extra = live();
   const button = $<HTMLButtonElement>('new-session');
   const note = $('session-note');
   const clock = $('clock');
   const label = $('clock-label');
-  $('session-title').textContent = snap.running || !s ? 'This session' : 'Last session';
-  if (!s) {
-    button.hidden = true;
-    note.textContent = '';
-    clock.textContent = '0:00';
-    clock.className = 'clock off';
-    if (state && !state.logPath) {
-      label.replaceChildren('Client.txt not found. ', makeButton('Choose it...', chooseLog, 'link'));
-    } else {
-      label.textContent = state?.loading ? 'Reading the game\'s log...' : 'No play sessions in the log yet.';
-    }
-    $('zone').replaceChildren();
-    $('stats').replaceChildren();
-    $('zone-bar').replaceChildren();
-    $('zone-legend').replaceChildren();
-    $('today').replaceChildren();
-    return;
-  }
+  $('session-title').textContent = snap.running ? 'This session' : 'Last session';
   button.hidden = !snap.running;
   button.textContent = s.reset ? 'Count from launch' : 'New session';
   button.title = s.reset
@@ -214,11 +259,14 @@ function renderSession(snap: SessionSnapshot): void {
   const ticking = snap.running && !s.afkNow && !!s.zone ? extra : 0;
   const maps = s.maps.length;
   $('stats').replaceChildren(
-    stat('Active play', formatDuration(s.activeMs + ticking), 'Time in zones, not AFK'),
-    stat('AFK', formatDuration(s.afkMs + (s.afkNow ? extra : 0))),
-    stat('Maps', String(maps), undefined, s.mapsPerHour ? `${s.mapsPerHour.toFixed(1)} an hour` : undefined),
-    stat('Average map', s.avgMapMs ? formatDuration(s.avgMapMs) : '-', 'Over finished maps'),
-    stat('Deaths', String(s.deaths)),
+    stat('Maps', String(maps), undefined, undefined, 'map'),
+    stat('Average map', s.avgMapMs ? formatDuration(s.avgMapMs) : '-', 'Over finished maps', undefined, 'clock'),
+    stat('Deaths', String(s.deaths), undefined, undefined, 'skull'),
+  );
+  $('stats-more').replaceChildren(
+    stat('Playing', formatDuration(s.activeMs + ticking), 'Time in zones, not away from the keyboard'),
+    stat('Away', formatDuration(s.afkMs + (s.afkNow ? extra : 0)), 'Away from the keyboard (AFK)'),
+    stat('Maps an hour', s.mapsPerHour ? s.mapsPerHour.toFixed(1) : '-'),
   );
 
   const kinds = (Object.keys(ZONE_LABELS) as ZoneKind[]).filter((k) => s.zones[k] > 0 || (s.zone?.kind === k && extra > 0));
@@ -301,7 +349,7 @@ function setClassArt(characterClass: string | undefined): void {
   const backdrop = $('char-backdrop');
   const art = classArt(characterClass);
   const wanted = art && !failedArt.has(art.url) ? art : undefined;
-  const key = wanted ? `${wanted.url}#${wanted.col},${wanted.row}` : '';
+  const key = wanted?.url ?? '';
   if (key === portraitUrl) return;
   portraitUrl = key;
   portraitReady = false;
@@ -351,13 +399,7 @@ function renderCharacter(snap: SessionSnapshot): void {
   const c = snap.character;
   setClassArt(c?.characterClass);
   if (!c) {
-    body.replaceChildren(
-      el(
-        'p',
-        'empty',
-        state?.loading ? 'Reading the game\'s log...' : 'Your character shows here after its next level-up.',
-      ),
-    );
+    body.replaceChildren(el('p', 'empty', state?.loading ? "Reading the game's log..." : 'Shows after your next level-up.'));
     return;
   }
   const extra = snap.running && snap.session && !snap.session.afkNow && snap.session.zone ? live() : 0;
@@ -373,7 +415,7 @@ function renderCharacter(snap: SessionSnapshot): void {
       el(
         'p',
         'guess-note',
-        'A guess from the zones you played. Pick your character above if it\'s wrong.',
+        'Not you? Pick your character above.',
       ),
     );
   }
@@ -406,7 +448,7 @@ function renderCharacter(snap: SessionSnapshot): void {
     );
     parts.push(stats);
   } else if (c.xpPerHour && c.stale && c.sinceLevelMs !== undefined && c.levelMs !== undefined) {
-    const note = el('p', 'empty', 'No estimate: longer than a level takes since the last one. Back at the next level-up.');
+    const note = el('p', 'empty', 'XP per hour is back at your next level-up.');
     note.title =
       `${formatApprox(c.sinceLevelMs)} of play since level ${c.level}, and a level has been taking about ${formatApprox(c.levelMs)}, ` +
       'so some of that play was likely on another character.';
@@ -419,7 +461,7 @@ function renderCharacter(snap: SessionSnapshot): void {
     );
     parts.push(stats);
   } else {
-    parts.push(el('p', 'empty', 'XP per hour shows after two level-ups in a row.'));
+    parts.push(el('p', 'empty', 'XP per hour shows after two level-ups.'));
   }
   body.replaceChildren(...parts);
 }
@@ -513,6 +555,13 @@ const LINE_ICONS = {
   right: ['M7.5 4.5L13 10l-5.5 5.5'],
   notes: ['M5 3.5h10v13H5z', 'M7.5 7h5', 'M7.5 10h5', 'M7.5 13h3'],
   video: ['M3 5.5h10v9H3z', 'M13 9l4-2.5v7L13 11'],
+  map: ['M3 5.5l4.5-2 5 2 4.5-2v11l-4.5 2-5-2-4.5 2z', 'M7.5 3.5v11', 'M12.5 5.5v11'],
+  skull: ['M10 3a6 6 0 0 0-6 6c0 2.2 1 3.6 2.5 4.6V16h7v-2.4C15 12.6 16 11.2 16 9a6 6 0 0 0-6-6z', 'M7.7 9.5h.01', 'M12.3 9.5h.01', 'M9 16v-1.500', 'M11 16v-1.500'],
+  sign: ['M10 3v14', 'M4.500 5h9l2.500 2-2.500 2h-9z', 'M7.500 17h5'],
+  link: ['M8.500 11.500l3-3', 'M9.500 6.500l1.600-1.600a3 3 0 0 1 4.200 4.200L13.700 10.700', 'M10.500 13.500l-1.600 1.600a3 3 0 0 1-4.200-4.200L6.300 9.300'],
+  person: ['M10 3.500a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M4 16.500c.6-3 3-4.500 6-4.500s5.400 1.500 6 4.500'],
+  file: ['M5.500 3h6l3 3v11h-9z', 'M11.500 3v3h3'],
+  gear: ['M10 7.200a2.800 2.800 0 1 0 0 5.600 2.800 2.800 0 0 0 0-5.600z', 'M10 3v2.200M10 14.800V17M3 10h2.200M14.800 10H17M5.050 5.050l1.550 1.550M13.400 13.400l1.550 1.550M14.950 5.050L13.400 6.600M6.600 13.400l-1.550 1.550'],
   clock: ['M10 3.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z', 'M10 6.5V10l2.5 1.5'],
   gem: ['M6 4h8l3 4-7 8.5L3 8z', 'M3 8h14', 'M8 4L7 8l3 8.5', 'M12 4l1 4-3 8.5'],
   scissors: ['M6 6.5a2 2 0 1 0 0-.01', 'M6 15.5a2 2 0 1 0 0-.01', 'M7.6 7.5L16 14', 'M7.6 14.5L16 8'],
@@ -1028,23 +1077,31 @@ function valueText(divine: number, rates: MapsState['rates']): string {
 
 function historyPage(m: MapsState): HTMLElement[] {
   const head = el('div', 'view-head');
-  head.append(...pageHeading('maps', 'Map history'), el('span', `note ${m.enabled ? 'on' : ''}`, m.enabled ? 'On' : 'Off'));
+  const on = el('label', 'toggle maps-on');
+  const box = el('input');
+  box.type = 'checkbox';
+  box.checked = m.enabled;
+  box.setAttribute('aria-label', 'Map history');
+  box.addEventListener('change', () => void api.mapsEnable(box.checked).then(apply));
+  on.append(box, el('span', 'track'), el('span', 'toggle-text', m.enabled ? 'On' : 'Off'));
+  head.append(...pageHeading('maps', 'Map history'), on);
   const tools = el('span', 'view-tools');
   tools.append(
-    makeButton(m.enabled ? 'Turn off' : 'Turn on', () => void api.mapsEnable(!m.enabled).then(apply)),
     recordingButton(),
     montageButton(m),
-    makeButton('Set up again...', () => startWizard(m)),
-    makeButton('Open folder', () => void api.mapsFolder('open').then(apply)),
+    makeButton('Set up', () => startWizard(m)),
+    makeButton('Folder', () => void api.mapsFolder('open').then(apply)),
   );
   head.append(tools);
-  const status = el('p', 'maps-status', m.status);
   const what = [`worth ${formatAmount(m.settings.minValue)} ${UNIT_SHORT[m.settings.minUnit]} or more`];
   if (m.filter?.name && !m.filter.problem) what.push(`the S tier of ${m.filter.name}`);
   if (m.settings.extraItems.length) what.push(`${m.settings.extraItems.length} named`);
   const list = what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what[what.length - 1]}` : what[0];
-  const watching = el('p', 'muted', `Watching for ${m.watching} items: ${list}.`);
-  const parts: HTMLElement[] = [head, status, watching];
+  const line = el('p', 'maps-line');
+  const watching = el('span', 'maps-watching', `Watching for ${m.watching} items`);
+  watching.title = `Drops ${list}`;
+  line.append(el('span', 'maps-status', m.status), watching);
+  const parts: HTMLElement[] = [head, line];
   if (m.filter?.problem) parts.push(el('p', 'bad', `Your filter's S tier isn't noted: ${m.filter.problem}`));
   if (recordingOpen) parts.push(recordingPanel(m));
   if (montageOpen) parts.push(montage.render(m));
@@ -1136,21 +1193,48 @@ function keybindsPage(s: DashboardState): HTMLElement[] {
   return [
     head,
     ...KEYBIND_GROUPS.map((g) => {
+      const rows = s.keybinds.filter((k) => k.group === g.id).map((k) => keybindRow(k, s));
+      if (g.id === 'more') return foldCard('binds', g.id, g.name, rows);
       const card = el('section', 'card binds');
       card.dataset.group = g.id;
       const cardHead = el('div', 'card-head');
       cardHead.append(el('h2', undefined, g.name));
-      card.append(cardHead, ...s.keybinds.filter((k) => k.group === g.id).map((k) => keybindRow(k, s)));
+      card.append(cardHead, ...rows);
       return card;
     }),
   ];
 }
 
+/** The settings pages' folded cards the player opened, so a redraw leaves them open. */
+const openFolds = new Set<string>();
+
+/** A card for what few players need, closed until its heading is pressed. */
+function foldCard(cls: string, id: string, name: string, children: HTMLElement[]): HTMLElement {
+  const card = el('details', `card fold ${cls}`);
+  card.dataset.group = id;
+  card.open = openFolds.has(id);
+  card.append(el('summary', undefined, name), ...children);
+  card.addEventListener('toggle', () => (card.open ? openFolds.add(id) : openFolds.delete(id)));
+  return card;
+}
+
+/** The picture by a key: a tool's own, or the page it opens; none for the extra keys. */
+function bindPicture(id: HotkeyId): HTMLElement {
+  const tool = state && currentTools(state).find((t) => t.id === id);
+  if (tool) return artImage(tool.art, 'bind-art');
+  if (id === 'dashboard') return artImage('home', 'bind-art', true);
+  if (id === 'currencyExchange' || id === 'filterDesigner' || id === 'moneyGuides') return artImage(id, 'bind-art', true);
+  return el('span', 'bind-art');
+}
+
 function keybindRow(k: KeybindRow, s: DashboardState): HTMLElement {
   const row = el('div', 'bind');
   row.dataset.key = k.id;
-  row.title = k.hint;
-  const name = el('span', 'bind-name', k.name);
+  if (k.note) row.title = k.note;
+  const name = el('span', 'bind-name');
+  const text = el('span', 'bind-text');
+  text.append(el('strong', undefined, k.name), el('span', 'bind-hint', k.hint));
+  name.append(bindPicture(k.id), text);
   row.append(name);
   // The guide is the one overlay that stays up, so its row can show or hide it too.
   if (k.id === 'guideToggle') {
@@ -1215,34 +1299,37 @@ function generalPage(s: DashboardState): HTMLElement[] {
   head.append(...pageHeading('general', 'General'));
   const card = el('section', 'card general');
   card.append(
-    setting('log', 'Game log', s.logPath ?? 'Client.txt not found', !s.logPath, makeButton(s.logPath ? 'Change...' : 'Choose...', chooseLog)),
-    setting(
-      'account',
-      'pathofexile.com',
-      s.signedIn ? 'Signed in' : 'Not signed in',
-      false,
+    setting('log', 'link', 'Path of Exile 2', s.logPath ? 'Connected' : 'Not found', s.logPath ? 'ok' : 'bad', s.logPath ?? "Client.txt, in the game's logs folder", [
+      makeButton(s.logPath ? 'Change...' : 'Find it...', chooseLog),
+    ]),
+    setting('account', 'person', 'pathofexile.com', s.signedIn ? 'Signed in' : 'Not signed in', s.signedIn ? 'ok' : '', '', [
       makeButton(s.signedIn ? 'Sign out' : 'Sign in...', () => void api.account().then(apply)),
-    ),
-    setting(
-      'file',
-      'Settings file',
-      s.settingsPath,
-      false,
-      makeButton('Open', () => void api.settingsFile('open').then(apply)),
-      makeButton('Reload', () => void api.settingsFile('reload').then(apply)),
-    ),
+    ]),
+    setting('tour', 'sign', 'Welcome tour', 'How everything works', '', '', [makeButton('Show', () => showHowTo())]),
   );
-  return [head, card];
+  const file = setting('file', 'file', 'Settings file', s.settingsPath, '', s.settingsPath, [
+    makeButton('Open', () => void api.settingsFile('open').then(apply)),
+    makeButton('Reload', () => void api.settingsFile('reload').then(apply)),
+  ]);
+  return [head, card, foldCard('general', 'advanced', 'Advanced', [file])];
 }
 
-function setting(id: string, name: string, value: string, bad: boolean, ...actions: HTMLElement[]): HTMLElement {
+function setting(
+  id: string,
+  icon: keyof typeof LINE_ICONS,
+  name: string,
+  value: string,
+  tone: 'ok' | 'bad' | '',
+  tip: string,
+  actions: HTMLElement[],
+): HTMLElement {
   const row = el('div', 'setting');
   row.dataset.setting = id;
-  const val = el('span', `setting-value${bad ? ' bad' : ''}`, value);
-  val.title = value;
+  const val = el('span', `setting-value ${tone}`.trim(), value);
+  if (tip) val.title = tip;
   const tools = el('span', 'setting-tools');
   tools.append(...actions);
-  row.append(el('span', 'setting-name', name), val, tools);
+  row.append(lineIcon(icon, 20), el('span', 'setting-name', name), val, tools);
   return row;
 }
 
@@ -1310,6 +1397,11 @@ function render(): void {
   if (view) renderSettings(view);
   // An app's page or a settings page covers the dashboard: nothing more to draw under it.
   if (paged) return;
+  if (!welcomed) {
+    welcomed = true;
+    if (needsWelcome()) showHowTo();
+  }
+  renderTools(state);
   renderSession(snap);
   renderCharacterPicker(snap, state.picked);
   renderCharacter(snap);
@@ -1365,6 +1457,8 @@ new ResizeObserver(() => reportArea()).observe($('page-area'));
  * page's storage, so it holds between runs.
  */
 const RAIL_KEY = 'dashboard.railCollapsed';
+/** The session card's More, open or not, kept the same way. */
+const MORE_KEY = 'dashboard.sessionMore';
 
 function railCollapsed(): boolean {
   try {
@@ -1393,6 +1487,20 @@ function setRail(collapsed: boolean): void {
 
 $('rail-toggle').addEventListener('click', () => setRail(!document.body.classList.contains('collapsed')));
 setRail(railCollapsed());
+
+const more = $<HTMLDetailsElement>('session-more');
+try {
+  more.open = localStorage.getItem(MORE_KEY) === '1';
+} catch {
+  // No storage: closed.
+}
+more.addEventListener('toggle', () => {
+  try {
+    localStorage.setItem(MORE_KEY, more.open ? '1' : '0');
+  } catch {
+    // No storage: it still works for this run.
+  }
+});
 window.setInterval(() => {
   if (state?.snapshot.running && state.page === 'home') render();
 }, 1000);

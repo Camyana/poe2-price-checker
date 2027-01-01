@@ -316,14 +316,14 @@ describe('dashboard feature tiles', () => {
     const launchable = new Set<FeatureId>(['filterDesigner', 'moneyGuides', 'sales', 'appearance']);
     const tiles = featureTiles(DEFAULT_CONFIG.hotkeys, { launchable });
     expect(tiles.map((t) => [t.group, t.name, t.key])).toEqual([
-      ['app', 'Trade market', ''],
-      ['app', 'Path of Building', ''],
-      ['app', 'Currency exchange', 'F9'],
-      ['app', 'Valuable bases', ''],
-      ['app', 'Loot filter designer', 'Ctrl+F'],
-      ['app', 'Money making guides', 'Ctrl+O'],
-      ['app', 'My sales', ''],
-      ['app', 'Map history', ''],
+      ['loot', 'Loot filter designer', 'Ctrl+F'],
+      ['loot', 'Money making guides', 'Ctrl+O'],
+      ['loot', 'Map history', ''],
+      ['trade', 'Currency exchange', 'F9'],
+      ['trade', 'Trade market', ''],
+      ['trade', 'My sales', ''],
+      ['trade', 'Valuable bases', ''],
+      ['build', 'Path of Building', ''],
       ['settings', 'Keybinds', ''],
       ['settings', 'Overlay appearance', ''],
       ['settings', 'General', ''],
@@ -381,13 +381,11 @@ describe('dashboard feature tiles', () => {
 
 describe('class art', () => {
   it('finds the painting for every class and ascendancy the log names', () => {
-    expect(classArt('Infiltrator')).toEqual({ url: `${CLASS_ART_BASE}background-shadow.webp`, cols: 2, rows: 2, col: 0, row: 1 });
-    expect(classArt('Shadow')).toMatchObject({ col: 0, row: 0 });
-    expect(classArt(' gemling legionnaire ')?.url).toBe(`${CLASS_ART_BASE}background-mercenary.webp`);
-    // The witch sheet is three cells wide.
-    expect(classArt('Lich')).toMatchObject({ cols: 3, rows: 2, col: 0, row: 1 });
-    expect(classArt('Abyssal Lich')).toMatchObject({ col: 1, row: 1 });
-    expect(classArt('Blood Mage')).toMatchObject({ col: 2, row: 0 });
+    expect(classArt('Infiltrator')).toEqual({ url: `${CLASS_ART_BASE}ShadowInfiltratorAscendancy.webp` });
+    expect(classArt('Shadow')?.url).toBe(`${CLASS_ART_BASE}ShadowBaseIllustration.webp`);
+    expect(classArt(' gemling legionnaire ')?.url).toBe(`${CLASS_ART_BASE}GemlingAscendancy.webp`);
+    // A class with no painting of its own shows an ascendancy's.
+    expect(classArt('Witch')).toEqual(classArt('Infernalist'));
     for (const name of ['Master at Arms', 'Spirit Walker', 'Oracle', 'Disciple of Varashta', 'Acolyte of Chayula', 'Smith of Kitava']) {
       expect(classArt(name), name).toBeDefined();
     }
@@ -395,13 +393,9 @@ describe('class art', () => {
     expect(classArt(undefined)).toBeUndefined();
   });
 
-  it('crops a sheet to one cell with CSS', () => {
-    expect(classArtCss(classArt('Infiltrator')!)).toEqual({ size: '200% 200%', position: '0% 100%' });
-    expect(classArtCss(classArt('Abyssal Lich')!)).toEqual({ size: '300% 200%', position: '50% 100%' });
-    // Zoomed in on the middle of the bottom-left cell of a 2 x 2 sheet.
-    const zoomed = classArtCss(classArt('Infiltrator')!, 1.5);
-    expect(zoomed.size).toBe('300% 300%');
-    // The cell's middle (25%, 75% of the sheet) lands in the box's middle: offset = 0.5 - 0.25 * 3 = -0.25 box widths.
-    expect(zoomed.position).toBe('12.5% 87.5%');
+  it('zooms in on the middle with CSS', () => {
+    const art = classArt('Infiltrator')!;
+    expect(classArtCss(art)).toEqual({ size: '100% 100%', position: '50% 50%' });
+    expect(classArtCss(art, 1.35)).toEqual({ size: '135% 135%', position: '50% 50%' });
   });
 });

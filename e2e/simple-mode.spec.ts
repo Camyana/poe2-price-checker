@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
 import { startNinja } from './mock-ninja';
 import { appPage } from './app-page';
+import { openRailPage } from './designer-pages';
 
 // The designer's simple mode: setup wizard, Home, Loot, Class, Items, Prices and Sounds.
 const root = join(__dirname, '..');
@@ -329,6 +330,7 @@ test('setup fits a small window with many filters: the list scrolls, the buttons
   await shot(page, 'simple-wizard-many-filters-small');
   // Outside the wizard, the rail is taller than the window: it scrolls, and so does the page.
   await page.keyboard.press('Escape');
+  await page.locator('#s-rail-more').click();
   const fits = await page.evaluate(() => {
     const simple = document.querySelector('.simple')!.getBoundingClientRect();
     const pageEl = document.querySelector('.s-page')!;
@@ -373,14 +375,14 @@ test('loot and class pages, and the switch to the full editor and back', async (
   await expect(page.locator('.s-class.active')).toHaveCount(0);
 
   // Advanced shows the full editor on the same filter, with the edits; Simple comes back.
-  await page.locator('#mode-toggle').click();
+  await page.locator('#mode-toggle .view-option:not(.on)').click();
   await expect(page.locator('body')).toHaveClass(/mode-advanced/);
   await expect(page.locator('.layout')).toBeVisible();
   await expect(page.locator('#simple')).toBeHidden();
   await expect(page.locator('#dirty')).toHaveText('Unsaved changes');
   await page.locator('#build-view').click();
   await expect(page.locator('#bx-level-name')).toHaveText('Soft');
-  await page.locator('#mode-toggle').click();
+  await page.locator('#mode-toggle .view-option:not(.on)').click();
   await expect(page.locator('body')).toHaveClass(/mode-simple/);
   await expect(page.locator('.s-chip[data-gear="bows"]')).toHaveClass(/active/);
 
@@ -388,6 +390,9 @@ test('loot and class pages, and the switch to the full editor and back', async (
   await expect(page.locator('#save')).toHaveText('Saved');
   expect(saved()).toContain('# TYPE:     0-SOFT');
 });
+
+/** What the Items page offers for every item, in this order. */
+const TIERS = ['s', 'a', 'b', 'c', 'd', 'e', 'hide', 'default'];
 
 test('items: search, pick a look, hide it: picks are overrides at the top, listed with a reset', async () => {
   test.skip(!!realFilter, 'Assertions target the bundled fixture.');
@@ -399,17 +404,17 @@ test('items: search, pick a look, hide it: picks are overrides at the top, liste
   await page.locator('#s-search').fill('chaos');
   await page.locator('.s-result[data-item="Chaos Orb"]').click();
   await expect(page.locator('#s-item-name')).toHaveText('Chaos Orb');
-  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'b');
-  // A tier the filter switches off isn't offered; Hide is.
-  await expect(page.locator('.s-look[data-look="a"]')).toHaveCount(0);
-  await expect(page.locator('.s-look[data-look="hide"]')).toHaveCount(1);
-  await expect(page.locator('#s-override-note')).not.toHaveClass(/\bon\b/);
+  // The same tiers for every item, on its default until one is picked.
+  expect(await page.locator('.s-look').evaluateAll((tiles) => tiles.map((t) => (t as HTMLElement).dataset.look))).toEqual(TIERS);
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'default');
+  await expect(page.locator('#s-item-default')).toContainText('B tier by default');
   await shot(page, 'simple-items-fixture');
 
   await page.locator('.s-look[data-look="s"]').click();
   await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 's');
-  await expect(page.locator('#status')).toContainText('Chaos Orb now looks like S');
-  await expect(page.locator('#s-override-note')).toContainText('The filter alone would give it B');
+  await expect(page.locator('#status')).toContainText('Chaos Orb is now S tier');
+  // The default stays known, whatever is picked.
+  await expect(page.locator('#s-item-default')).toContainText('B tier by default');
   await page.locator('.s-look[data-look="hide"]').click();
   await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'hide');
   await page.locator('#save').click();
@@ -430,9 +435,9 @@ test('items: search, pick a look, hide it: picks are overrides at the top, liste
   await expect(page.locator('.s-override-row')).toHaveAttribute('data-override', 'Chaos Orb');
   await shot(page, 'simple-items-overrides');
   await page.locator('.s-override-row .s-override-reset').click();
-  await expect(page.locator('#status')).toContainText("Chaos Orb is back to the filter's look");
+  await expect(page.locator('#status')).toContainText('Chaos Orb is back to its default');
   await expect(page.locator('.s-override-row')).toHaveCount(0);
-  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'b');
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'default');
   await page.locator('#save').click();
   await expect(page.locator('#save')).toHaveText('Saved');
   text = saved().replace(/\r\n/g, '\n');
@@ -448,10 +453,9 @@ test('items: an uncut gem level gets an override of its own, and hides', async (
   await page.locator('#s-search').fill('skill gem 18');
   await page.locator(`.s-result[data-item="${gem}"]`).click();
   await expect(page.locator('#s-item-name')).toHaveText(gem);
-  // Its own list's looks (not the currency tiers), the filter's levelling look picked.
-  await expect(page.locator('.s-look')).toHaveCount(5);
-  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'rule-skillgemprogression18');
-  await expect(page.locator('#s-gem-note')).toHaveText('Only level 18 changes.');
+  // The same tiers as any item, though the filter cuts gems up by level.
+  expect(await page.locator('.s-look').evaluateAll((tiles) => tiles.map((t) => (t as HTMLElement).dataset.look))).toEqual(TIERS);
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'default');
 
   await page.locator('.s-look[data-look="hide"]').click();
   await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'hide');
@@ -463,9 +467,9 @@ test('items: an uncut gem level gets an override of its own, and hides', async (
   expect(text).toContain('Hide # $type->overrides $tier->custom1 Uncut Skill Gem (Level 18)\n\tBaseType "Uncut Skill Gem"\n\tGemLevel 18\n');
   expect(text).not.toMatch(/BaseType[^\n]*\(Level 18\)/);
 
-  // Back to the filter's own look: the override goes again.
-  await page.locator('.s-look[data-look="rule-skillgemprogression18"]').click();
-  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'rule-skillgemprogression18');
+  // Back to its default: the override goes again.
+  await page.locator('.s-look[data-look="default"]').click();
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'default');
   await page.locator('#save').click();
   await expect(page.locator('#save')).toHaveText('Saved');
   text = saved().replace(/\r\n/g, '\n');
@@ -499,7 +503,7 @@ test('items: a filter that names a gem level in a tier is repaired on open', asy
 test('prices: re-tier currency by today\'s prices', async () => {
   test.skip(!!realFilter, 'Assertions target the bundled fixture.');
   const page = await openSimple(join(fixtures, 'currency-tiers.filter'));
-  await page.locator('.s-rail-btn[data-page="prices"]').click();
+  await openRailPage(page, 'prices');
   await expect(page.locator('#s-price-count')).toHaveText(/^\d+$/);
   const n = Number(await page.locator('#s-price-count').textContent());
   expect(n).toBeGreaterThan(3);
@@ -512,7 +516,7 @@ test('prices: re-tier currency by today\'s prices', async () => {
   await page.locator('.s-rail-btn[data-page="home"]').click();
   await expect(page.locator('.s-tile[data-page="prices"] .s-tile-value')).toHaveText('Up to date');
   // "All prices" opens the full Currency tab.
-  await page.locator('.s-rail-btn[data-page="prices"]').click();
+  await openRailPage(page, 'prices');
   await page.locator('#s-price-all').click();
   await expect(page.locator('.tiers-head h1')).toHaveText('Currency');
 });
@@ -549,12 +553,55 @@ const UNIQUE_TIERS_FILTER = [
   '',
 ].join('\r\n');
 
+test('items: a unique and its base each have their own pick, and their default to go back to', async () => {
+  test.skip(!!realFilter, 'Assertions target the bundled fixture.');
+  const fixture = join(mkdtempSync(join(tmpdir(), 'poe2pc-uniques-')), 'uniques.filter');
+  writeFileSync(fixture, UNIQUE_TIERS_FILTER);
+  const page = await openSimple(fixture);
+  await page.locator('.s-rail-btn[data-page="items"]').click();
+  await page.locator('#s-search').fill('redbeak');
+  await page.locator('.s-result-unique[data-unique$="|Shortsword"]').click();
+  expect(await page.locator('.s-look').evaluateAll((tiles) => tiles.map((t) => (t as HTMLElement).dataset.look))).toEqual(TIERS);
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'default');
+  await expect(page.locator('#s-item-default')).toContainText('B tier by default');
+  await page.locator('.s-look[data-look="s"]').click();
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 's');
+  await expect(page.locator('#s-item-default')).toContainText('B tier by default');
+  await shot(page, 'simple-items-unique');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  let text = saved();
+  expect(text).toMatch(/^Show # \$type->overrides \$tier->custom1 !custom_s Unique Shortsword\r\n\tBaseType == "Shortsword"\r\n\tRarity Unique\r\n/m);
+  // It stays in its own tier: the pick is on top.
+  expect(text).toContain('\tBaseType == "Ancient Mail" "Lamellar Mail" "Runemastered Shortsword" "Shortsword"\r\n');
+
+  // Its base is a pick of its own, which leaves the unique alone.
+  await page.locator('#s-search').fill('shortsword');
+  await page.locator('.s-result[data-item="Shortsword"]').click();
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'default');
+  await page.locator('.s-look[data-look="hide"]').click();
+  await page.locator('#s-search').fill('');
+  await expect(page.locator('.s-override-row')).toHaveCount(2);
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  text = saved();
+  expect(text).toMatch(/^Hide # \$type->overrides \$tier->custom2 Shortsword\r\n\tBaseType == "Shortsword"\r\n\tRarity Normal Magic Rare\r\n/m);
+
+  await page.locator('.s-override-row .s-override-reset').first().click();
+  await page.locator('.s-override-row .s-override-reset').first().click();
+  await expect(page.locator('#s-overrides')).toHaveCount(0);
+  await expect(page.locator('.s-look.active')).toHaveAttribute('data-look', 'default');
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toHaveText('Saved');
+  expect(saved()).not.toContain('overrides');
+});
+
 test('prices: update unique tiers by poe.ninja prices', async () => {
   test.skip(!!realFilter, 'Assertions target the bundled fixture.');
   const fixture = join(mkdtempSync(join(tmpdir(), 'poe2pc-uniques-')), 'uniques.filter');
   writeFileSync(fixture, UNIQUE_TIERS_FILTER);
   const page = await openSimple(fixture);
-  await page.locator('.s-rail-btn[data-page="prices"]').click();
+  await openRailPage(page, 'prices');
   await expect(page.locator('#s-unique-count')).toHaveText('2');
   const rows = page.locator('#s-unique-list .s-unique-row');
   await expect(rows).toHaveCount(2);
@@ -581,9 +628,10 @@ test('prices: update unique tiers by poe.ninja prices', async () => {
 test('prices: tier prices S to D and a Hide tier, in ex, chaos or div, shared with the Currency tab', async () => {
   test.skip(!!realFilter, 'Assertions target the bundled fixture.');
   const page = await openSimple(join(fixtures, 'currency-tiers.filter'));
-  await page.locator('.s-rail-btn[data-page="prices"]').click();
+  await openRailPage(page, 'prices');
   const tile = (k: string) => page.locator(`.s-tierprice[data-tier="${k}"]`);
   const amount = (k: string) => page.locator(`.s-tierprice-amount[data-tier="${k}"]`);
+  await page.locator('#s-tierprices-fold > summary').click();
   // S to E, then Hide. E has no price of its own: it takes what is cheaper than D.
   await expect(page.locator('#s-tierprices .s-tierprice')).toHaveCount(7);
   await expect(page.locator('#s-tierprices .s-tierprice').last()).toHaveAttribute('data-tier', 'hide');
@@ -655,7 +703,7 @@ test('prices: tier prices S to D and a Hide tier, in ex, chaos or div, shared wi
   await expect(page.locator('#cx-min-s')).toHaveValue('20');
   await expect(page.locator('#cx-unit-s')).toHaveValue('exalted');
   await expect(page.locator('#cx-min-e')).toHaveValue('0.1');
-  await page.locator('#mode-toggle').click();
+  await page.locator('#mode-toggle .view-option:not(.on)').click();
   await expect(page.locator('body')).toHaveClass(/mode-simple/);
 
   // Update moves cheap items into their list's Hide rule.
@@ -834,7 +882,7 @@ test('sounds: an item and a unique with their own sound, added from a file', asy
   await expect(page.locator('#item-sound .item-sound-name')).toHaveText('air horn');
   await page.locator('#s-looks .s-look[data-look="hide"]').click();
   await expect(page.locator('#item-sound .sound-warn')).toHaveText('The filter hides it, so its sound won\'t play.');
-  await page.locator('#s-override-reset').click();
+  await page.locator('#s-looks .s-look[data-look="default"]').click();
   await expect(page.locator('#item-sound .sound-warn')).toHaveCount(0);
 
   // Sounds page: a game sound for a unique, found by its name and set for its base.
@@ -872,7 +920,7 @@ test('advanced: own sound files in the tier panel, a rule and an item', async ()
   const page = await openSimple(join(fixtures, 'currency-tiers.filter'));
   addPlayerSounds();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await page.locator('#mode-toggle').click();
+  await page.locator('#mode-toggle .view-option:not(.on)').click();
   const tier = page.locator('#tier-overrides');
   const picker = page.locator('#sound-picker');
   await tier.locator('.sound-choose').click();
@@ -968,7 +1016,7 @@ test('setup: a Voice step switches spoken names on and picks the voice for every
 test('voice volume: one in-game volume on every spoken rule, set on the Voice page or in Advanced', async () => {
   test.skip(!!realFilter, 'Assertions target the bundled fixture.');
   const page = await openSimple(join(fixtures, 'currency-tiers.filter'), makeVoices());
-  await page.locator('.s-rail-btn[data-page="voice"]').click();
+  await openRailPage(page, 'voice');
   await page.locator('#save').click();
   await expect(page.locator('#save')).toHaveText('Saved');
   // Not set: the spoken rules play at their tier's volume, as before.
@@ -996,7 +1044,7 @@ test('voice volume: one in-game volume on every spoken rule, set on the Voice pa
   await expect.poll(() => page.evaluate(() => (window as any).__designerPreview.lastClipVolume)).toBe(150);
 
   // Advanced: the same volume on the Spoken names page; 200 there rewrites the rules.
-  await page.locator('#mode-toggle').click();
+  await page.locator('#mode-toggle .view-option:not(.on)').click();
   await page.locator('#tts-view').click();
   const adv = page.locator('#tts-voice-volume');
   await expect(adv).toHaveValue('150');
@@ -1007,7 +1055,7 @@ test('voice volume: one in-game volume on every spoken rule, set on the Voice pa
   expect(saved()).not.toContain('" 150');
 
   // Back in Simple: 200 there too. Names off: no voice volume to set.
-  await page.locator('#mode-toggle').click();
+  await page.locator('#mode-toggle .view-option:not(.on)').click();
   await expect(slider).toHaveValue('200');
   await page.locator('label.switch:has(#s-voice-on)').click();
   await expect(page.locator('#s-voice-on')).not.toBeChecked();
@@ -1017,7 +1065,7 @@ test('voice volume: one in-game volume on every spoken rule, set on the Voice pa
 test('voice scale: Sample speaks only the sample, Full every clip, the same in Advanced; TTS boxes per tier on the Sounds page', async () => {
   test.skip(!!realFilter, 'Assertions target the bundled fixture.');
   const page = await openSimple(join(fixtures, 'currency-tiers.filter'), makeVoices());
-  await page.locator('.s-rail-btn[data-page="voice"]').click();
+  await openRailPage(page, 'voice');
   const scale = page.locator('#s-voice-scale');
   await expect(scale.locator('.s-seg-btn.active')).toHaveAttribute('data-scale', 'full');
   await expect(page.locator('#s-voice-on-state')).toHaveText('2 items · Arena Announcer');
@@ -1040,7 +1088,7 @@ test('voice scale: Sample speaks only the sample, Full every clip, the same in A
   expect(settings.scale).toBeUndefined();
 
   // Advanced shows the same scale beside the voice; Full there brings every clip back.
-  await page.locator('#mode-toggle').click();
+  await page.locator('#mode-toggle .view-option:not(.on)').click();
   const top = page.locator('#tts-scale');
   await expect(top).toBeVisible();
   await expect(top.locator('.s-seg-btn.active')).toHaveAttribute('data-scale', 'sample');
@@ -1057,7 +1105,7 @@ test('voice scale: Sample speaks only the sample, Full every clip, the same in A
   await expect(top).toBeVisible();
 
   // Back in Simple: Full on the Voice page too.
-  await page.locator('#mode-toggle').click();
+  await page.locator('#mode-toggle .view-option:not(.on)').click();
   await expect(scale.locator('.s-seg-btn.active')).toHaveAttribute('data-scale', 'full');
   settings = JSON.parse(readFileSync(join(userData, 'filter-designer', 'tts-settings.json'), 'utf8'));
   expect(settings.scaleFor).toEqual({ 'My filter.filter': 'full' });
@@ -1070,7 +1118,7 @@ test('voice scale: Sample speaks only the sample, Full every clip, the same in A
   await boxS.uncheck();
   await expect(boxS).not.toBeChecked();
   await expect(page.locator('.s-sound-tts[data-tier="s"]')).not.toHaveClass(/\bon\b/);
-  await page.locator('.s-rail-btn[data-page="voice"]').click();
+  await openRailPage(page, 'voice');
   await expect(page.locator('.s-voice-tier[data-tier="s"]')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#s-voice-on-state')).toHaveText('0 items · Arena Announcer');
   await page.locator('.s-voice-tier[data-tier="s"]').click();
@@ -1081,7 +1129,7 @@ test('voice scale: Sample speaks only the sample, Full every clip, the same in A
   await page.locator('label.switch:has(#s-tts)').click();
   await expect(page.locator('#s-tts')).not.toBeChecked();
   await expect(page.locator('.s-sound-tts')).toHaveCount(0);
-  await page.locator('.s-rail-btn[data-page="voice"]').click();
+  await openRailPage(page, 'voice');
   await expect(scale).toHaveCount(0);
 });
 
@@ -1089,7 +1137,7 @@ test('voice page: names on and off, a voice for this filter, tiers that speak, a
   test.skip(!!realFilter, 'Assertions target the bundled fixture.');
   const page = await openSimple(join(fixtures, 'currency-tiers.filter'), makeVoices());
   await expect(page.locator('.s-tile[data-page="voice"] .s-tile-value')).toHaveText('Arena Announcer');
-  await page.locator('.s-rail-btn[data-page="voice"]').click();
+  await openRailPage(page, 'voice');
   await expect(page.locator('.s-head h1')).toHaveText('Voice');
   await expect(page.locator('#s-voice-on')).toBeChecked();
   await expect(page.locator('#s-voice-on-state')).toHaveText('2 items · Arena Announcer');
@@ -1116,7 +1164,7 @@ test('voice page: names on and off, a voice for this filter, tiers that speak, a
   expect(settings.voiceFor).toEqual({ 'My filter.filter': 'shipai' });
 
   // Advanced shows the same voice next to its switch; picking there rewrites the spoken rules.
-  await page.locator('#mode-toggle').click();
+  await page.locator('#mode-toggle .view-option:not(.on)').click();
   await expect(page.locator('#tts-voice')).toBeVisible();
   await expect(page.locator('#tts-voice')).toHaveValue('shipai');
   await page.locator('#tts-voice').selectOption('arena');
@@ -1126,7 +1174,7 @@ test('voice page: names on and off, a voice for this filter, tiers that speak, a
   expect(saved()).not.toContain('voices/shipai');
 
   // Off: the spoken rules come out on save.
-  await page.locator('#mode-toggle').click();
+  await page.locator('#mode-toggle .view-option:not(.on)').click();
   await expect(page.locator('.s-head h1')).toHaveText('Voice');
   await expect(page.locator('.s-voice-card.active')).toHaveAttribute('data-voice', 'arena');
   await page.locator('label.switch:has(#s-voice-on)').click();
@@ -1148,7 +1196,7 @@ test('preview volume: one slider for every preview, applied to what is playing, 
   await expect(page.locator('.topbar .pv-value')).toHaveText('80%');
 
   // A voice preview plays at the slider's volume, and moving the slider changes it while it plays.
-  await page.locator('.s-rail-btn[data-page="voice"]').click();
+  await openRailPage(page, 'voice');
   await expect(page.locator('#s-voice-volume')).toHaveValue('80');
   await page.locator('.s-voice-card[data-voice="arena"] .s-voice-intro').click();
   await expect.poll(gain).toBeCloseTo(0.8, 3);
@@ -1187,16 +1235,16 @@ test('voice screenshots: the Voice page and the wizard step', async () => {
   await expect(page.locator('#s-wiz-voice-scale')).toBeVisible();
   await shot(page, 'voice-wizard-step');
   await page.locator('#s-wiz-close').click();
-  await page.locator('.s-rail-btn[data-page="voice"]').click();
+  await openRailPage(page, 'voice');
   await expect(page.locator('.s-voice-card').first()).toBeVisible();
   await expect(page.locator('#s-voice-scale')).toBeVisible();
   await shot(page, 'voice-page');
   await page.locator('.s-rail-btn[data-page="sounds"]').click();
   await expect(page.locator('.s-sound-row').first()).toBeVisible();
   await shot(page, 'voice-sounds-page');
-  await page.locator('.s-rail-btn[data-page="voice"]').click();
+  await openRailPage(page, 'voice');
   await page.locator('.topbar').screenshot({ path: join(shots, 'voice-topbar.png') });
-  await page.locator('#mode-toggle').click();
+  await page.locator('#mode-toggle .view-option:not(.on)').click();
   await expect(page.locator('#tts-voice')).toBeVisible();
   await page.locator('.topbar').screenshot({ path: join(shots, 'voice-topbar-advanced.png') });
 });
@@ -1226,7 +1274,7 @@ test('screenshots of every page', async () => {
   await expect(page.locator('#s-wizard')).toHaveCount(0);
   await shot(page, `simple-home-${tag}`);
   for (const p of ['loot', 'class', 'chase', 'prices', 'sounds'] as const) {
-    await page.locator(`.s-rail-btn[data-page="${p}"]`).click();
+    await openRailPage(page, p);
     if (p === 'prices') await expect(page.locator('#s-price-count, .s-note').first()).toBeVisible();
     if (p === 'loot') await page.locator('.s-bar[data-level="1"]').hover();
     await shot(page, `simple-${p}-${tag}`);

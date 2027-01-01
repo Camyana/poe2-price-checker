@@ -96,7 +96,7 @@ export function gambleCards(host: GambleHost): HTMLElement[] {
   const market = host.market();
   if (!uniques || !market) return [h('div', { class: 'gm' }, h('div', { class: 's-loading' }, icon('refresh', 22), 'Loading prices…'))];
   const list = gambles(uniques.prices);
-  if (!list.length) return [h('div', { class: 'gm' }, h('p', { class: 'gm-note' }, "Couldn't get unique prices from poe.ninja, so there is nothing to rank right now."))];
+  if (!list.length) return [h('div', { class: 'gm' }, h('p', { class: 'gm-note' }, "Couldn't get prices from poe.ninja. Try again in a few minutes."))];
   return [filterCard(host, doc, list, market), listCard(host, doc, list, market)];
 }
 
@@ -244,14 +244,15 @@ function listCard(host: GambleHost, doc: FilterDocument, list: Gamble[], market:
       h('span', {}, 'Base and target'),
       h('span', {}, 'Worth'),
       h('span', {}, 'Chance per orb'),
-      h('span', {}, 'Pays if better than'),
+      h('span', { class: 'gm-break' }, 'Pays if better than'),
       h('span', {}, 'Filter'),
     ),
     rows,
     more,
+    h('p', { class: 'gm-note gm-note-short' }, "Use an Orb of Chance on the base: it becomes a unique, or it's gone. Chances are players' own counts."),
     h(
       'p',
-      { class: 'gm-note' },
+      { class: 'gm-note gm-note-full' },
       `The orb makes a unique of the same base or destroys the item. GGG doesn't publish the odds: a chance here is players' own counts, and most uniques have none. "Pays if better than" is the odds that win back ${orbText} a try, on a base you picked up.`,
     ),
   );
@@ -304,7 +305,7 @@ function row(host: GambleHost, doc: FilterDocument, list: Gamble[], g: Gamble, r
     target.count
       ? h('div', { class: 'gm-cell', title: `Players' counts: ${target.count.when}. Collected by timesaver.gg.` }, h('strong', {}, chanceText(target.count)), h('span', { class: 's-kicker' }, hitsText(target.count)))
       : h('div', { class: 'gm-cell gm-unknown', title: 'No one has published a full count for this one' }, h('span', {}, 'Unknown'), h('span', { class: 's-kicker' }, 'no counts yet')),
-    h('div', { class: 'gm-cell' }, h('span', {}, orb ? oneIn(breakEven(target.value, orb)) : '—')),
+    h('div', { class: 'gm-cell gm-break' }, h('span', {}, orb ? oneIn(breakEven(target.value, orb)) : '—')),
     pick,
   );
 }

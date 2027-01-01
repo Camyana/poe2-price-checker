@@ -146,7 +146,8 @@ h2 {
   grid-auto-rows: min-content;
   gap: 14px;
 }
-#session-card { grid-column: 1 / -1; }
+#tools-card, #session-card, #no-session { grid-column: 1 / -1; }
+.main > [hidden] { display: none; }
 
 /* ---------- Feature tiles ---------- */
 
@@ -290,9 +291,8 @@ h2 {
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  margin-bottom: 14px;
 }
 .stat {
   padding: 8px 10px;
@@ -301,6 +301,8 @@ h2 {
   border: 1px solid var(--ui-line);
   min-width: 0;
 }
+.stat.with-icon { position: relative; padding-left: 46px; }
+.stat.with-icon .ico { position: absolute; left: 13px; top: 50%; margin-top: -11px; color: var(--ui-gold); opacity: 0.85; }
 .stat-label { display: block; color: var(--ui-muted); font-size: 11px; letter-spacing: 0.04em; }
 .stat-value { display: block; font-size: 18px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
 .stat-sub { display: block; color: var(--ui-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -339,6 +341,207 @@ h2 {
   font-size: 12px;
 }
 .today b { color: var(--ui-text); font-weight: 600; }
+
+/* What few look at each time: closed until opened, then it stays as left. */
+.more { margin-top: 12px; }
+.more > summary, .fold > summary {
+  width: fit-content;
+  color: var(--ui-muted);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.more > summary:hover, .fold > summary:hover { color: var(--ui-text); }
+.more > summary:focus-visible, .fold > summary:focus-visible { outline: 1px solid var(--ui-gold-line); outline-offset: 3px; border-radius: 3px; }
+.more[open] > summary { margin-bottom: 10px; }
+.more .stats { margin-bottom: 14px; }
+.fold > summary { font: 600 11px/1.6 'Segoe UI', system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; }
+.fold[open] > summary { margin-bottom: 6px; }
+.fold { padding-bottom: 14px; }
+
+/* Nothing played yet: a picture and what to do. */
+#no-session:not([hidden]) { display: flex; align-items: center; gap: 22px; padding: 22px 26px; }
+.no-session-art { flex: none; width: 96px; height: 96px; object-fit: contain; }
+.no-session-text { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.no-session-text strong { font-size: 18px; font-weight: 600; }
+.no-session-text span { color: var(--ui-muted); }
+.no-session-text .btn { margin-top: 10px; padding: 8px 16px; }
+
+/* ---------- In-game tools ---------- */
+
+.tools .card-head { margin: 2px 2px 8px; min-height: 0; }
+.tool-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; }
+.tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 8px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(240, 169, 59, 0.06), transparent 70%), var(--ui-panel);
+  color: var(--ui-text);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s;
+}
+.tool:hover { border-color: var(--ui-gold-line); transform: translateY(-2px); }
+.tool:focus-visible { outline: 2px solid var(--ui-gold); outline-offset: 1px; }
+.tool-art { width: 60px; height: 60px; object-fit: contain; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.6)); }
+.tool-name { font-weight: 600; }
+
+/* ---------- How-to and welcome ---------- */
+
+.how-back {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(5, 5, 7, 0.78);
+}
+.how {
+  display: flex;
+  flex-direction: column;
+  width: min(820px, 100%);
+  max-height: 100%;
+  border: 1px solid var(--ui-gold-line);
+  border-radius: 18px;
+  background: radial-gradient(700px 300px at 50% -40px, rgba(240, 169, 59, 0.12), transparent 70%), linear-gradient(180deg, #1d1a18, #141316);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+}
+.how-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 372px;
+  padding: 28px 30px 20px;
+  overflow-y: auto;
+}
+.how-title { margin: 0 0 24px; font: 600 26px/1.2 'Segoe UI', system-ui, sans-serif; color: var(--ui-gold); text-align: center; }
+.how-logo { width: 120px; height: 120px; margin-bottom: 18px; object-fit: contain; }
+.how[data-page='hello'] .how-title { margin-bottom: 6px; font-size: 32px; }
+.how-line { margin: 0; color: var(--ui-muted); font-size: 16px; }
+.how-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; border-top: 1px solid var(--ui-line); }
+.how-foot .btn { min-width: 104px; justify-content: center; }
+.how-dots { display: flex; gap: 2px; }
+.how-dot { width: 20px; height: 20px; padding: 0; border: 0; background: none; cursor: pointer; }
+.how-dot::before { content: ''; display: block; width: 8px; height: 8px; margin: auto; border-radius: 50%; background: var(--ui-line-strong); transition: background-color 0.15s; }
+.how-dot:hover::before { background: var(--ui-muted); }
+.how-dot.on::before { background: var(--ui-gold); }
+
+.how-steps { display: grid; grid-template-columns: minmax(0, 1fr) 22px minmax(0, 0.8fr) 22px minmax(0, 1fr); align-items: center; gap: 8px; width: 100%; }
+.how-step { margin: 0; text-align: center; }
+.how-step figcaption { margin-top: 12px; font-size: 15px; font-weight: 600; line-height: 1.3; min-height: 2.6em; }
+.how-scene {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 176px;
+  padding: 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.35);
+}
+.how-arrow { width: 12px; height: 12px; margin: -46px auto 0; border: solid var(--ui-gold); border-width: 3px 3px 0 0; transform: rotate(45deg); }
+.how-keys { display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap; border: 0; background: none; padding: 0; }
+.how-key {
+  min-width: 50px;
+  padding: 12px 12px;
+  border: 1px solid rgba(240, 169, 59, 0.55);
+  border-bottom-width: 5px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #35302a, #221f1c);
+  color: #fff2d8;
+  font: 700 18px/1 'Segoe UI', system-ui, sans-serif;
+}
+.how-plus { color: var(--ui-muted); font-size: 18px; }
+
+/* The scenes, drawn from bars and the painted icons. */
+.sc-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  width: 78%;
+  padding: 12px 10px 14px;
+  border: 1px solid rgba(255, 238, 140, 0.4);
+  border-radius: 6px;
+  background: rgba(8, 7, 10, 0.92);
+}
+.sc-name { color: #ffee8c; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.sc-bar { display: block; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.3); }
+.sc-bar.blue { background: #6f79d8; }
+.sc-bar.gold { background: var(--ui-gold); box-shadow: 0 0 10px rgba(240, 169, 59, 0.8); }
+.sc-pointer { position: absolute; right: 8px; bottom: 4px; width: 56px; height: 56px; object-fit: contain; }
+.sc-corner { position: absolute; right: 2px; top: 2px; width: 56px; height: 56px; object-fit: contain; }
+.sc-art { width: 128px; height: 128px; object-fit: contain; }
+.sc-coins { display: inline-flex; align-items: center; gap: 4px; color: #fff2d8; font-weight: 600; }
+.sc-coin { width: 18px; height: 18px; object-fit: contain; }
+.sc-item.priced > .sc-coins { font-size: 32px; line-height: 1; }
+.sc-item.priced > .sc-coins .sc-coin { width: 34px; height: 34px; }
+.sc-prices { display: flex; gap: 12px; padding-top: 8px; border-top: 1px solid var(--ui-line); color: var(--ui-muted); font-size: 12px; }
+.sc-prices .sc-coin { width: 14px; height: 14px; }
+.sc-list { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.sc-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.sc-row .sc-coins { margin-left: auto; font-size: 13px; }
+.sc-row.best { border-color: var(--ui-good); background: rgba(127, 201, 138, 0.14); }
+.sc-dot { flex: none; width: 18px; height: 18px; border-radius: 50%; background: rgba(255, 255, 255, 0.16); }
+.sc-guide { display: flex; align-items: flex-start; justify-content: flex-end; gap: 10px; width: 100%; height: 100%; }
+.sc-steps { flex: 1; display: flex; flex-direction: column; gap: 14px; margin-top: 6px; padding: 14px 10px; border: 1px solid var(--ui-gold-line); border-radius: 8px; background: rgba(8, 7, 10, 0.92); }
+.sc-step { display: flex; align-items: center; gap: 8px; }
+.sc-tick { flex: none; width: 13px; height: 13px; border: 1.5px solid var(--ui-line-strong); border-radius: 50%; }
+.sc-step.done .sc-tick { border-color: var(--ui-good); background: var(--ui-good); }
+.sc-step.done .sc-bar { opacity: 0.45; }
+.sc-minimap {
+  flex: none;
+  width: 62px;
+  height: 62px;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 6px;
+  background:
+    radial-gradient(circle at 50% 50%, #fff2d8 0 3px, transparent 4px),
+    linear-gradient(115deg, transparent 40%, rgba(127, 159, 216, 0.55) 41% 47%, transparent 48%),
+    linear-gradient(25deg, transparent 52%, rgba(127, 159, 216, 0.4) 53% 58%, transparent 59%),
+    rgba(127, 159, 216, 0.08);
+}
+.sc-item.graded { align-items: stretch; width: 88%; }
+.sc-item.graded .sc-name { text-align: center; }
+.sc-grade { display: flex; align-items: center; gap: 8px; }
+.sc-tier { flex: none; width: 28px; border-radius: 4px; background: rgba(255, 255, 255, 0.16); font-size: 11px; font-weight: 700; line-height: 18px; }
+.sc-tier.t1 { background: var(--ui-good); color: #0f1f12; }
+.sc-tier.t3 { background: var(--ui-gold); color: #1b1205; }
+
+.how-apps { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; width: 100%; }
+.how-app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--ui-text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.how-app:hover { border-color: var(--ui-gold-line); }
+.how-app-art { width: 48px; height: 48px; margin-bottom: 4px; object-fit: contain; }
+.how-app span { color: var(--ui-muted); font-size: 12px; }
 
 /* ---------- Character ---------- */
 
@@ -428,7 +631,6 @@ h2 {
 
 @media (max-width: 1100px) {
   .main { grid-template-columns: 1fr; }
-  .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* ---------- Game art ---------- */
@@ -480,7 +682,7 @@ h2 {
 
 /* An app's page or a settings page takes the session cards' place: main lays
    an app's page over #page-area, beside the rail at whatever width it is. */
-body.paged .main > .card { display: none; }
+body.paged .main > .card, body.paged .main > .tools { display: none; }
 
 /* Collapse / Expand, at the rail's foot. */
 .rail-toggle {
@@ -585,12 +787,17 @@ body.collapsed .rail-toggle-text { display: none; }
   grid-template-columns: minmax(0, 1fr) auto auto 56px;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
-  padding: 4px 0;
+  min-height: 52px;
+  padding: 6px 0;
   border-top: 1px solid var(--ui-line);
 }
 .card-head + .bind { border-top: 0; }
-.bind-name { display: flex; align-items: center; gap: 10px; min-width: 0; font-weight: 600; }
+.bind-name { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.bind-art { flex: none; width: 36px; height: 36px; object-fit: contain; }
+.fold .bind-art { display: none; }
+.bind-text { display: flex; flex-direction: column; min-width: 0; }
+.bind-text strong { font-weight: 600; }
+.bind-hint { color: var(--ui-muted); font-size: 12px; }
 .bind-note { color: var(--ui-gold); font-size: 12px; text-align: right; white-space: nowrap; }
 .bind-note.bad { color: var(--ui-bad); }
 .bind-note.ok { color: var(--ui-good); }
@@ -644,16 +851,19 @@ body.collapsed .rail-toggle-text { display: none; }
 
 .setting {
   display: grid;
-  grid-template-columns: 140px minmax(0, 1fr) auto;
+  grid-template-columns: 20px 150px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  min-height: 44px;
+  min-height: 50px;
   border-top: 1px solid var(--ui-line);
 }
 .setting:first-child { border-top: 0; }
 .setting-name { font-weight: 600; }
 .setting-value { min-width: 0; color: var(--ui-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.setting .ico { color: var(--ui-gold); }
+.setting-value.ok { color: var(--ui-good); }
 .setting-value.bad { color: var(--ui-bad); }
+.fold .setting { border-top: 0; }
 .setting-tools { display: flex; gap: 6px; }
 
 /* ---------- Map history (a page the dashboard draws, like the settings pages) ---------- */
@@ -664,7 +874,9 @@ body.collapsed .rail-toggle-text { display: none; }
 .muted { color: var(--ui-muted); }
 .bad, .maps-note.bad { color: var(--ui-bad); }
 .ok, .maps-note.ok { color: var(--ui-good); }
-.maps-status { margin: 0 2px; }
+.maps-line { display: flex; align-items: center; gap: 10px; margin: 0 2px; }
+.maps-status { margin: 0; }
+.maps-watching { padding: 2px 9px; border: 1px solid var(--ui-line); border-radius: 999px; color: var(--ui-muted); font-size: 12px; cursor: help; }
 .settings-view > p.muted { margin: -8px 2px 0; font-size: 12px; }
 .maps-note { margin: 0 2px; font-size: 12px; overflow-wrap: anywhere; }
 .num-input, .unit-select, .extra-items {

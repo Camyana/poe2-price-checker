@@ -24,6 +24,9 @@ const tagsEl = document.getElementById('item-tags')!;
 /** Rows whose tier ladder is open, by row index; kept while the same item is shown. */
 const openLadders = new Set<number>();
 let lordsOpen = false;
+/** The abyss crafting card's details: folded until asked for, then remembered. */
+const ABYSS_KEY = 'tiers.abyssOpen';
+let abyssOpen = localStorage.getItem(ABYSS_KEY) === '1';
 let lastKey = '';
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -50,6 +53,11 @@ function tierClass(tier: number | undefined, count: number | undefined): string 
   return 'tier-low';
 }
 
+/** The tier in a word, for players who don't know that T1 is the best. */
+function tierWord(tier: number | undefined, count: number | undefined): string {
+  return { 'tier-unknown': '', 'tier-1': 'Best', 'tier-high': 'Great', 'tier-mid': 'Good', 'tier-low': 'Weak' }[tierClass(tier, count)] ?? '';
+}
+
 function rangeText(row: ModTierRow): string {
   return row.values
     .filter((v) => v.max > v.min)
@@ -61,12 +69,17 @@ function modRow(row: ModTierRow, index: number, itemLevel?: number): HTMLElement
   const tier = row.gameTier ?? row.tier;
   const badge = el(
     'div',
-    { class: `tier-badge ${tierClass(tier, row.tierCount)}`, title: row.gameTier ? 'Tier from the game (Ctrl+Alt+C)' : 'Tier worked out from the mod table' },
+    {
+      class: `tier-badge ${tierClass(tier, row.tierCount)}`,
+      title: `${tier ? `Tier ${tier}${row.tierCount ? ` of ${row.tierCount}` : ''}. Tier 1 is the best.\n` : ''}${row.gameTier ? 'Tier from the game (Ctrl+Alt+C)' : 'Tier worked out from the mod table'}`,
+    },
     el('b', {}, tier ? `T${tier}` : '?'),
     row.tierCount ? el('small', {}, `/${row.tierCount}`) : null,
   );
 
   const side = row.type ? pill(row.type === 'Prefix' ? 'P' : 'S', 'subtle side') : null;
+  if (side) side.title = `${row.type}: an item has up to 3 prefixes and 3 suffixes`;
+  const word = tierWord(tier, row.tierCount);
   const source =
     row.lord ? pill(row.lord, `lord lord-${row.lord.toLowerCase()}`)
     : row.source === 'desecrated' ? pill('Desecrated', 'desecrated')
@@ -79,7 +92,7 @@ function modRow(row: ModTierRow, index: number, itemLevel?: number): HTMLElement
     side,
     row.affix ? el('span', { class: 'affix' }, row.affix) : null,
     source,
-    row.modLevel !== undefined ? el('span', { class: 'mod-level', title: 'Mod level (item level needed)' }, `lvl ${row.modLevel}`) : null,
+    word ? el('span', { class: `tier-word ${tierClass(tier, row.tierCount)}`, title: row.modLevel !== undefined ? `Needs item level ${row.modLevel}` : '' }, word) : null,
   );
 
   const lines = el('div', { class: 'mod-lines' }, ...row.lines.map((l) => el('div', {}, l)));
@@ -105,7 +118,7 @@ function modRow(row: ModTierRow, index: number, itemLevel?: number): HTMLElement
   }
   if (tier && row.bestTierAtItemLevel && row.bestTierAtItemLevel < tier && !row.desecratedOnly) {
     notes.push(
-      el('div', { class: 'mod-note' }, `Item level ${itemLevel ?? '?'} can roll up to T${row.bestTierAtItemLevel}.`),
+      el('div', { class: 'mod-note' }, `Item level ${itemLevel ?? '?'} can roll up to T${row.bestTierAtItemLevel}`),
     );
   }
 
@@ -181,21 +194,28 @@ function lordList(mods: LordModOption[]): HTMLElement {
 }
 
 function abyssCard(a: AbyssReport, itemLevel?: number): HTMLElement {
-  const card = el('div', { class: 'card abyss' });
+  const card = el('div', { class: `card abyss${abyssOpen ? '' : ' folded'}` });
   const status = a.canDesecrate
     ? pill('Can desecrate', 'ok')
     : a.hasDesecrated
       ? pill('Already desecrated', 'desecrated')
       : pill('Not eligible', 'danger');
-  card.append(
-    el(
-      'div',
-      { class: 'abyss-head' },
-      el('span', { class: 'abyss-title' }, 'Abyss crafting'),
-      a.bone ? pill(`${a.bone}`, 'subtle') : null,
-      status,
-    ),
+  const head = el(
+    'button',
+    { class: 'abyss-head', type: 'button', 'aria-expanded': String(abyssOpen), title: 'What bones can do for this item' },
+    el('span', { class: 'abyss-title' }, 'Abyss crafting'),
+    a.bone ? pill(`${a.bone}`, 'subtle') : null,
+    status,
+    el('span', { class: 'chevron', 'aria-hidden': 'true' }),
   );
+  head.addEventListener('click', () => {
+    abyssOpen = !abyssOpen;
+    localStorage.setItem(ABYSS_KEY, abyssOpen ? '1' : '0');
+    card.classList.toggle('folded', !abyssOpen);
+    head.setAttribute('aria-expanded', String(abyssOpen));
+    fit();
+  });
+  card.append(head);
   card.append(
     el(
       'div',
@@ -249,7 +269,8 @@ function renderReport(r: TierReport, hotkey: string): void {
   nameEl.textContent = r.name ?? r.baseType;
   nameEl.className = `item-name rarity-${r.rarity}`;
   metaEl.textContent = [r.name ? r.baseType : r.itemClass, r.itemLevel ? `Item level ${r.itemLevel}` : ''].filter(Boolean).join('  ·  ');
-  tagsEl.replaceChildren(r.advanced ? pill('Advanced', 'subtle') : pill('Plain copy', 'subtle'));
+  // Only worth a word when tiers had to be guessed.
+  tagsEl.replaceChildren(...(r.advanced ? [] : [pill('Plain copy', 'subtle')]));
 
   content.replaceChildren();
   const mods = el('div', { class: 'card mods' });
@@ -260,13 +281,13 @@ function renderReport(r: TierReport, hotkey: string): void {
   content.append(mods);
 
   const warnings: string[] = [];
-  if (!r.advanced) warnings.push(`Copied without Ctrl+Alt+C, so affix names and stacked stats are guessed. Hold the item and press ${hotkey} again if it looks off.`);
-  if (!r.baseKnown) warnings.push('This base is not in the mod table yet, so tiers use the item class.');
+  if (!r.advanced) warnings.push(`Tiers are a guess: the game gave no details (Ctrl+Alt+C). Point at the item and press ${hotkey} again.`);
+  if (!r.baseKnown) warnings.push('New item type: tiers may be a little off.');
   if (warnings.length) content.append(...warnings.map((w) => el('p', { class: 'warning tier-warning' }, w)));
 
   if (r.abyss.bone || r.rarity === 'Rare') content.append(abyssCard(r.abyss, r.itemLevel));
   content.append(
-    el('footer', { class: 'source' }, `Mod data: Path of Building (PoE2), ${r.dataDate}. A patch can move tiers before this table follows.`),
+    el('footer', { class: 'source', title: `Mod data: Path of Building (PoE2), ${r.dataDate}. A patch can move tiers before this table follows.` }, 'T1 is the best tier a mod can have.'),
   );
   fit();
 }

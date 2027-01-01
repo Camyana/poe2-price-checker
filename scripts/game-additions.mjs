@@ -208,6 +208,9 @@ export async function fixEssences(data) {
     if (!game[id]) throw new Error(`The game's export has no ${id}`);
     return data.mods.push(tableMod(id, game[id])) - 1;
   };
+  // Its text isn't in the source; the wording is poe2db's, from the Essence of Delirium.
+  const passive = data.mods.find((m) => m.id === 'EssenceGrantedPassive');
+  if (passive && !passive.lines.length) passive.lines = ['Allocates a random Notable Passive Skill'];
   let own = 0;
   for (const pool of Object.values(data.pools)) {
     for (const [essence, at] of Object.entries(pool.essences)) {

@@ -29,6 +29,9 @@ import {
 import { affinityKind, clampRoll, rangesIn, type UniqueChoice } from '../../core/pob/jewel-maker';
 import { el, socketsOver } from '../trade-market/doll';
 import { button, toast } from '../trade-market/ui';
+import type { StatKind } from '../../core/pob/stat-kinds';
+import { isSimple } from '../trade-market/mode';
+import { simpleStats } from './item-editor-simple';
 import { rollSliders } from './jewel-maker';
 import { itemPicture } from './item-picture';
 
@@ -42,6 +45,8 @@ export interface EditorUi {
   /** The kind of stat ("life", "fire") or source ("desecrated") the list is narrowed to. */
   tag?: string;
   source?: ModFamily['source'];
+  /** The kind of stat being added in Simple mode. */
+  kind?: StatKind;
   /** The socket being filled. */
   socket: number;
   runeSearch: string;
@@ -100,10 +105,13 @@ export function editor(ctx: Editing): HTMLElement[] {
 
 function editorTabs(ctx: Editing, base: MakerBase): { id: EditorTab; label: string; count?: string }[] {
   const { item, maker } = ctx;
+  const simple = isSimple();
   const out: { id: EditorTab; label: string; count?: string }[] = [{ id: 'stats', label: 'Stats', ...(item.mods.length ? { count: String(item.mods.length) } : {}) }];
   const sockets = maker.maxSockets(item);
   if (sockets) out.push({ id: 'runes', label: 'Runes', count: `${item.sockets.filter(Boolean).length}/${item.sockets.length}` });
-  if (canCorrupt(base)) out.push({ id: 'quality', label: 'Quality and corruption', ...(item.corrupted ? { count: 'Corrupted' } : item.quality ? { count: `${item.quality}%` } : {}) });
+  if (simple) {
+    // Quality and corruption are Advanced's.
+  } else if (canCorrupt(base)) out.push({ id: 'quality', label: 'Quality and corruption', ...(item.corrupted ? { count: 'Corrupted' } : item.quality ? { count: `${item.quality}%` } : {}) });
   else if (base.quality) out.push({ id: 'quality', label: 'Quality', ...(item.quality ? { count: `${item.quality}%` } : {}) });
   if (maker.canAnoint(item)) out.push({ id: 'anoint', label: 'Anoint', ...(item.enchants.some(isAnoint) ? { count: '1' } : {}) });
   return out;
@@ -121,8 +129,9 @@ function head(ctx: Editing, base: MakerBase): HTMLElement {
   box.append(art);
   const words = el('div', 'im-head-words');
 
+  const simple = isSimple();
   const title = el('div', 'im-row');
-  if (item.rarity === 'Rare') {
+  if (item.rarity === 'Rare' && !simple) {
     const name = el('input', 'im-name');
     name.value = item.name;
     name.placeholder = 'Name';
@@ -131,7 +140,7 @@ function head(ctx: Editing, base: MakerBase): HTMLElement {
     name.addEventListener('input', () => ctx.roll({ ...ctx.item, name: name.value }, 'name'));
     title.append(name, button('New name', 'btn ghost small', () => ctx.change({ ...ctx.item, name: gearName(base.type) })));
   } else {
-    title.append(el('h3', `rarity-text-${item.rarity.toLowerCase()}`, item.rarity === 'Unique' ? item.name : item.rarity === 'Magic' ? maker.magicName(item) : base.name));
+    title.append(el('h3', `rarity-text-${item.rarity.toLowerCase()}`, item.rarity === 'Unique' || (item.rarity === 'Rare' && item.name) ? item.name : item.rarity === 'Magic' ? maker.magicName(item) : base.name));
   }
   words.append(title);
 
@@ -139,6 +148,10 @@ function head(ctx: Editing, base: MakerBase): HTMLElement {
   about.append(el('span', 'im-base', base.name));
   if (item.rarity !== 'Unique') about.append(button('Change base', 'btn ghost small', () => ctx.pickBase(), 'Pick another base: the stats that can roll there stay'));
   words.append(about);
+  if (simple) {
+    box.append(words);
+    return box;
+  }
 
   const row = el('div', 'im-row');
   if (item.rarity === 'Unique') {
@@ -188,12 +201,13 @@ function setRarity(ctx: Editing, base: MakerBase, rarity: MadeRarity): void {
 function statsPart(ctx: Editing, base: MakerBase): HTMLElement[] {
   const { item, maker } = ctx;
   const out: HTMLElement[] = [];
-  const rolls = hasRolls(ctx);
-  if (rolls) out.push(rollPresets(ctx));
+  const simple = isSimple();
+  if (!simple && hasRolls(ctx)) out.push(rollPresets(ctx));
   maker
     .choicesOf(item)
     .filter((c) => c.options.length > 1)
     .forEach((c, i, all) => out.push(choiceBox(ctx, c, i, all.length)));
+  if (simple) return [...out, ...simpleStats(ctx, base)];
   const implicits = item.implicits.filter((l) => l.text);
   if (implicits.length) out.push(linesBox(ctx, 'implicits', item.rarity === 'Unique' ? 'From its base' : 'Comes with the base'));
   if (item.rarity === 'Unique') {
@@ -649,7 +663,7 @@ function runesPart(ctx: Editing, base: MakerBase): HTMLElement[] {
   less.disabled = n === 0;
   const more = button('+', 'btn ghost small', () => setSockets([...ctx.item.sockets, '']), 'One socket more');
   more.disabled = n >= max;
-  count.append(less, el('span', undefined, `${n} socket${n === 1 ? '' : 's'}`), more, el('small', 'jm-sub', socketNote(maker.normalSockets(base), max, item.rarity)));
+  count.append(less, el('span', undefined, `${n} socket${n === 1 ? '' : 's'}`), more, ...(isSimple() ? [] : [el('small', 'jm-sub', socketNote(maker.normalSockets(base), max, item.rarity))]));
   row.append(count);
   const out: HTMLElement[] = [row];
   if (!n) {
@@ -660,7 +674,7 @@ function runesPart(ctx: Editing, base: MakerBase): HTMLElement[] {
   const now = item.sockets[ui.socket] ?? '';
   const box = el('div', 'jm-picker');
   const bar = el('div', 'jm-picker-tabs');
-  bar.append(el('span', 'im-picker-title', `Socket ${ui.socket + 1}: ${now || 'empty'}`));
+  bar.append(el('span', 'im-picker-title', isSimple() ? now || 'Pick a rune' : `Socket ${ui.socket + 1}: ${now || 'empty'}`));
   if (now) bar.append(button('Empty it', 'btn ghost small', () => setSockets(ctx.item.sockets.map((r, i) => (i === ui.socket ? '' : r)))));
   const search = el('input', 'jm-search');
   search.type = 'search';
@@ -688,6 +702,13 @@ function runesPart(ctx: Editing, base: MakerBase): HTMLElement[] {
   const fill = () => {
     const words = ui.runeSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
     list.replaceChildren();
+    if (isSimple() && !words.length) {
+      // The best of each; a search finds the rest.
+      const grid = el('div', 'im-rune-grid');
+      for (const r of maker.bestRunes(item, all)) grid.append(runeRow(ctx, base, r, now === r.name, () => pick(r)));
+      list.append(grid);
+      return;
+    }
     for (const kind of RUNE_KINDS) {
       const shown = all.filter((r) => {
         if (r.type !== kind.type) return false;
@@ -737,7 +758,7 @@ function runeRow(ctx: Editing, base: MakerBase, rune: MakerRune, on: boolean, pi
   const words = el('span', 'im-rune-words');
   words.append(el('b', undefined, rune.name));
   for (const l of ctx.maker.runeLines(base, rune.name)) words.append(el('span', undefined, l));
-  const bonded = ctx.maker.runeBonded(base, rune.name);
+  const bonded = isSimple() ? [] : ctx.maker.runeBonded(base, rune.name);
   if (bonded.length) words.append(el('small', undefined, `Bonded: ${bonded.join(', ')}`));
   if (rune.limit) words.append(el('small', undefined, `Limited to ${rune.limit}`));
   b.append(words);

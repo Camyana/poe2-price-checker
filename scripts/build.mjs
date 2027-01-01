@@ -315,6 +315,8 @@ await cp('src/renderer/styles.css', 'dist/renderer/styles.css');
 // The price overlay's item font (Marcellus SC) and its licence.
 await cp('src/renderer/fonts', 'dist/renderer/fonts', { recursive: true });
 await cp('src/renderer/themes', 'dist/renderer/themes', { recursive: true });
+// Painted pictures any page can use (../art/<name>.png).
+await cp('src/renderer/art', 'dist/renderer/art', { recursive: true });
 await cp('src/renderer/filter-designer/index.html', 'dist/renderer/filter-designer/index.html');
 await cp('src/renderer/filter-designer/designer.css', 'dist/renderer/filter-designer/designer.css');
 await cp('src/renderer/filter-designer/simple.css', 'dist/renderer/filter-designer/simple.css');
@@ -339,6 +341,8 @@ await cp('src/renderer/money-guides/index.html', 'dist/renderer/money-guides/ind
 await cp('src/renderer/money-guides/guides.css', 'dist/renderer/money-guides/guides.css');
 await cp('src/renderer/currency-exchange/index.html', 'dist/renderer/currency-exchange/index.html');
 await cp('src/renderer/currency-exchange/exchange.css', 'dist/renderer/currency-exchange/exchange.css');
+// The Simple | Advanced switch the pages share.
+await cp('src/renderer/view-switch.css', 'dist/renderer/view-switch.css');
 await cp('src/renderer/base-values/index.html', 'dist/renderer/base-values/index.html');
 await cp('src/renderer/base-values/bases.css', 'dist/renderer/base-values/bases.css');
 await cp('src/renderer/sales/index.html', 'dist/renderer/sales/index.html');
@@ -353,5 +357,6 @@ await cp('src/renderer/trade-market/index.html', 'dist/renderer/trade-market/ind
 await cp('src/renderer/trade-market/market.css', 'dist/renderer/trade-market/market.css');
 await cp('src/renderer/pob/index.html', 'dist/renderer/pob/index.html');
 await cp('src/renderer/pob/pob.css', 'dist/renderer/pob/pob.css');
+await cp('src/renderer/pob/simple.css', 'dist/renderer/pob/simple.css');
 // What the PoB engine host runs inside Path of Building (Lua).
 await cp('src/pob-engine', 'dist/pob', { recursive: true });

@@ -146,7 +146,7 @@ test('gives uniques the filter has no tier for a tier by their price', async () 
   // its poe.ninja prices both at Tier 1.
   writeFileSync(join(filterDir, 'Uniques.filter'), UNIQUES_FILTER);
   const page = await openDesigner('Uniques.filter');
-  await expect(page.locator('#status')).toContainText('New uniques got a tier from their poe.ninja price');
+  await expect(page.locator('#status')).toContainText('New uniques added to your filter');
   await expect(page.locator('#status')).toContainText('Redbeak, Bluefang');
   await expect(page.locator('#dirty')).toHaveText('Unsaved changes');
   await page.locator('#save').click();

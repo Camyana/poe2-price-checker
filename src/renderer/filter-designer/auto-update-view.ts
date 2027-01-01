@@ -27,7 +27,7 @@ function clock(at: number): string {
 
 /** What the updates did last and when the next is, and whether that is a problem. */
 function statusText(host: AutoUpdateHost): [string, boolean] {
-  if (!host.on()) return ['Re-tiers currency and uniques by price and saves this filter while the app runs.', false];
+  if (!host.on()) return ['Keeps this filter up to date by itself while the app runs.', false];
   if (host.running()) return ['Updating…', false];
   const run = host.last();
   if (!run) return ['The first update is about to run.', false];

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
 import { startNinja } from './mock-ninja';
 import { appPage } from './app-page';
+import { openRailPage } from './designer-pages';
 
 // Rarity borders: white, blue or yellow by the rarity a drop has, ticked per chase base and per tier of unidentified gear.
 // Also the Tiered gear card's switches, which hide a tier or just its magic or rare gear.
@@ -67,7 +68,7 @@ const YELLOW = 'rgb(255, 255, 119)';
 test('chase page: tick a base and a gear tier, save, reopen, untick', async () => {
   test.skip(!!realFilter, 'Assertions target the bundled fixture.');
   let page = await launch('simple');
-  await page.locator('.s-rail-btn[data-page="chase"]').click();
+  await openRailPage(page, 'chase');
   // The filter chases Warmonger Bows of any rarity; keep the magic ones.
   await chaseRow(page).locator('[data-chase-rarity="Normal"]').click();
   await chaseRow(page).locator('[data-chase-rarity="Rare"]').click();
@@ -100,7 +101,7 @@ test('chase page: tick a base and a gear tier, save, reopen, untick', async () =
   copyFileSync(join(filterDir, 'My filter.filter'), kept);
   await close();
   page = await launch('simple', kept);
-  await page.locator('.s-rail-btn[data-page="chase"]').click();
+  await openRailPage(page, 'chase');
   await expect(page.locator('#save')).toHaveText('Saved');
   await expect(chaseRow(page).locator('.rarity-border')).toBeChecked();
   await tierRow(page, 2).locator('.rarity-border').uncheck();
@@ -130,7 +131,7 @@ test('advanced: the same boxes, and one in a rule\'s own panel', async () => {
 test('tiered gear: switch a tier off, then only its magic gear, and on again', async () => {
   test.skip(!!realFilter, 'Assertions target the bundled fixture.');
   const page = await launch('simple');
-  await page.locator('.s-rail-btn[data-page="chase"]').click();
+  await openRailPage(page, 'chase');
   // Something to save, for the text to come back to.
   await tierRow(page, 2).locator('.rarity-border').check();
   await save(page);
@@ -166,7 +167,8 @@ test('rarity borders with a real filter: screenshots', async () => {
   mkdirSync(shots, { recursive: true });
   for (const mode of ['simple', 'advanced'] as const) {
     const page = await launch(mode);
-    await page.locator(mode === 'simple' ? '.s-rail-btn[data-page="chase"]' : '#chase-view').click();
+    if (mode === 'simple') await openRailPage(page, 'chase');
+    else await page.locator('#chase-view').click();
     for (const row of [chaseRow(page).first(), tierRow(page, 5)]) {
       await row.locator('.rarity-border').check();
       await expect(row.locator('.rarity-border')).toBeChecked();

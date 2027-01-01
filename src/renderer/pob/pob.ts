@@ -1,7 +1,10 @@
 /**
  * The Path of Building page (work in progress): the build the Trade market
- * compares with, laid out like Path of Building but drawn as pictures. A
- * side panel with the character and PoB's numbers, then tabs: Items (the
+ * compares with, laid out like Path of Building but drawn as pictures. It
+ * opens Simple (pictures, one answer to every "is it better", what to fix
+ * first; see overview.ts) and has every tool and number one switch away
+ * (Advanced; trade-market/mode.ts). A side panel with the character, then
+ * tabs: Items (the
  * equipment screen; a slot opens its item and "find one like it"), Create
  * item (make any gear or change one worn, see item-maker.ts), Skills
  * (each skill as the game's skill panel draws it, its gems swapped, added
@@ -12,6 +15,7 @@
  * `window.tradeMarket`, the same as the Trade market page.
  */
 import { classArt, classArtCss } from '../../core/class-art';
+import { gemQuery, inlineTradeUrl, searchQuery } from '../../core/farming/links';
 import { isEditSlot } from '../../core/pob/build-edits';
 import { centreAscendancy, passiveChanges, passiveCounts, pickedOption, type PobPassives, type TreeLayout, type TreeNode } from '../../core/pob/tree';
 import { groupHits, markWords, searchWords, type PassiveHit, type PassiveHitGroup } from '../../core/pob/tree-search';
@@ -37,6 +41,8 @@ import { buildWizard } from '../trade-market/build-wizard';
 import { CompareHost } from '../trade-market/compare-host';
 import { activeGem, gemIcon, sheetPanel } from '../trade-market/compare-view';
 import { classGlyph, doll, el, glyph, hideTooltip, itemCard, showTooltip, slotName } from '../trade-market/doll';
+import { icon, type IconName } from '../trade-market/icons';
+import { isSimple, modeSwitch, onMode, paintMode } from '../trade-market/mode';
 import { missingText, workingText } from '../trade-market/pob-status';
 import { $, button, POB_DOWNLOAD, toast } from '../trade-market/ui';
 import { buildChanges, changeCounts, countWords, editDone } from './changes';
@@ -44,6 +50,7 @@ import { GemsTab } from './gems';
 import { jewelPicture } from './jewel-art';
 import { ItemMakerPage } from './item-maker';
 import { jewelMakerOpen, openJewelMaker } from './jewel-maker';
+import { damageBox, fixList, vitalsBox } from './overview';
 import { PlayersPage } from './players';
 import { TreeView, type SetFilter, type TreeIcons } from './tree-view';
 
@@ -95,6 +102,7 @@ const itemMaker = new ItemMakerPage({
     setTab('tree');
     makeJewel();
   },
+  gear: () => setTab('items'),
 });
 /** The Players like you tab, which keeps itself up to date. */
 const playersPage = new PlayersPage({
@@ -111,6 +119,11 @@ const playersPage = new PlayersPage({
     refreshAsked = false;
     loadBuild({ kind: 'text', text: url }, true);
     return true;
+  },
+  findOnTrade: (name, gem) => {
+    if (!state) return;
+    const query = gem ? gemQuery(name, 'securable') : searchQuery({ name, unique: true }, 'securable');
+    api.openMarket(inlineTradeUrl(state.baseUrl, state.realm, state.league, 'search', query));
   },
 });
 
@@ -151,18 +164,49 @@ function comparePasted(text: string): void {
 
 // ---------------------------------------------------------------- tabs
 
+/** The tabs: what each is called in Simple (none: reached from another tab) and Advanced, and its picture. */
+const TABS: { id: PobTab; simple?: string; advanced: string; icon: IconName; hint: string }[] = [
+  { id: 'items', simple: 'My build', advanced: 'Items', icon: 'build', hint: 'What you wear, and what to fix first' },
+  { id: 'make', advanced: 'Create item', icon: 'pen', hint: 'Make or change an item' },
+  { id: 'skills', simple: 'Skills', advanced: 'Skills', icon: 'gem', hint: 'Your skills and their gems' },
+  { id: 'tree', simple: 'Passives', advanced: 'Passive tree', icon: 'tree', hint: 'Your passive tree' },
+  { id: 'compare', simple: 'Try an item', advanced: 'Compare', icon: 'swap', hint: 'Is this item better than mine?' },
+  { id: 'players', simple: 'Upgrades', advanced: 'Players like you', icon: 'up', hint: 'What players of your build wear and you don\u2019t' },
+  { id: 'import', advanced: 'Import', icon: 'globe', hint: 'Load a build' },
+];
+
 function setTab(next: PobTab): void {
+  // The comparison lies over the page: another tab is asked for to see that tab.
+  if (next !== 'compare') cmp.close();
   tab = next;
   localStorage.setItem('pob-tab', next);
   renderTabs();
   renderMain(true);
 }
 
+/** The tab buttons for the mode on show. */
+function buildTabs(): void {
+  const nav = $('pob-tabs');
+  nav.replaceChildren();
+  for (const t of TABS) {
+    const label = isSimple() ? t.simple : t.advanced;
+    if (!label) continue;
+    const b = button('', 'pob-tab', () => setTab(t.id), t.hint);
+    b.dataset.tab = t.id;
+    b.setAttribute('role', 'tab');
+    b.append(icon(t.icon), el('span', undefined, label));
+    nav.append(b);
+  }
+}
+
 function renderTabs(): void {
+  // With no build there's one thing to do: bring one.
+  document.body.classList.toggle('no-build', !state?.build.view);
   // The passive tree, the item creator and Players like you take the whole width: the numbers that matter there are beside them.
   document.body.classList.toggle('tab-wide', tab === 'tree' || tab === 'make' || tab === 'players');
   for (const b of document.querySelectorAll<HTMLButtonElement>('.pob-tab')) {
-    const on = b.dataset.tab === tab;
+    // Making an item belongs to My build in Simple, which has no tab for it.
+    const on = b.dataset.tab === tab || (isSimple() && tab === 'make' && b.dataset.tab === 'items');
     b.classList.toggle('on', on);
     b.setAttribute('aria-selected', String(on));
   }
@@ -176,7 +220,7 @@ function renderTabs(): void {
     const label = { idle: '', downloading: `downloading ${engine.progress ?? 0}%`, starting: 'reading the build', ready: 'ready', failed: "didn't work" }[engine.state];
     const text = `PoB ${engine.version ?? ''} ${label}`.replace(/\s+/g, ' ');
     chip.append(el('span', 'engine-dot'), text);
-    // The smallest windows show the dot alone.
+    // A dot alone once it's ready (Simple), and in small windows.
     chip.title = engine.message ?? text;
   }
 }
@@ -212,6 +256,10 @@ function portrait(v: BuildView): HTMLElement {
 const loadedArt = new Set<string>();
 /** Refresh was clicked with changes in the build: the next click drops them. */
 let refreshAsked = false;
+/** Simple's side panel shows every number too. */
+let allNumbers = false;
+/** Simple's "Fix first" shows every note. */
+let allFixes = false;
 
 function renderSide(): void {
   const side = $('pob-side');
@@ -223,17 +271,19 @@ function renderSide(): void {
   if (!v) {
     const empty = el('div', 'side-empty');
     empty.append(el('div', 'side-empty-mark'), el('b', undefined, b?.waiting ? 'Waiting for poe.ninja' : b?.loading ? 'Loading the build...' : 'No build yet'));
-    empty.append(el('p', undefined, b?.waiting ?? 'Bring your character from poe.ninja, a Path of Building code, or Path of Building on this PC.'));
+    empty.append(el('p', undefined, b?.waiting ?? 'Bring your character first.'));
     if (!b?.loading) empty.append(button('Import a build', 'btn gold', () => setTab('import')));
     side.append(empty);
     return;
   }
+  const simple = isSimple();
   const card = el('div', 'side-card');
   card.append(portrait(v));
   const who = el('div', 'side-who');
   who.append(el('h2', 'side-name', v.ascendancy ?? v.className));
   who.append(el('div', 'side-sub', `Level ${v.level} ${v.ascendancy ? v.className : ''}`.trim()));
-  who.append(el('div', 'side-label', v.label));
+  if (!simple) who.append(el('div', 'side-label', v.label));
+  else card.title = v.label;
   card.append(who);
   side.append(card);
   const tools = el('div', 'side-tools');
@@ -242,7 +292,7 @@ function renderSide(): void {
     // Loading it again drops the gems and items changed here: said first, done on the second click.
     const sure = changed.all && refreshAsked;
     const refresh = button(
-      sure ? 'Drop my changes and refresh' : 'Refresh',
+      sure ? 'Drop my changes and update' : simple ? 'Update' : 'Refresh',
       'btn ghost small',
       () => {
         if (changed.all && !refreshAsked) {
@@ -262,7 +312,7 @@ function renderSide(): void {
     tools.append(refresh);
   }
   tools.append(button('Change build', 'btn ghost small', () => setTab('import')));
-  side.append(tools);
+  if (!simple) side.append(tools);
   if (changed.all) {
     const words = [changed.gems ? countWords(changed.gems, 'gem change') : '', changed.items ? countWords(changed.items, 'item') + ' changed' : ''].filter(Boolean).join(', ');
     const note = button('', 'side-changed', () => {
@@ -278,8 +328,13 @@ function renderSide(): void {
     side.append(note);
   }
 
+  if (simple) {
+    const damage = damageBox(b);
+    if (damage) side.append(damage);
+    side.append(...vitalsBox(v));
+  }
   // The main skill, as the game's skill panel draws its gem.
-  const main = b.skills?.find((s) => s.main);
+  const main = simple ? undefined : b.skills?.find((s) => s.main);
   if (main) {
     const skill = el('div', 'side-skill');
     skill.append(gemIcon(activeGem(main), 'mid'));
@@ -289,7 +344,15 @@ function renderSide(): void {
     side.append(skill);
   }
 
-  for (const g of v.sheet) {
+  if (simple) {
+    side.append(
+      button(allNumbers ? 'Hide the numbers' : 'All the numbers', 'side-more', () => {
+        allNumbers = !allNumbers;
+        renderSide();
+      }),
+    );
+  }
+  for (const g of simple && !allNumbers ? [] : v.sheet) {
     const group = el('section', 'stat-group');
     group.append(el('h3', undefined, g.title));
     for (const l of g.lines) {
@@ -302,7 +365,8 @@ function renderSide(): void {
     }
     side.append(group);
   }
-  side.append(el('p', 'side-foot', changed.all ? 'Totals as Path of Building works them out with your changes.' : 'Totals from Path of Building.'));
+  if (simple) side.append(tools);
+  else side.append(el('p', 'side-foot', changed.all ? 'From Path of Building, with your changes.' : 'From Path of Building.'));
 }
 
 // ---------------------------------------------------------------- main area
@@ -329,6 +393,8 @@ function mainSignature(): string {
     b?.picked,
     state?.pins.map((p) => p.id),
     !!pendingCompare,
+    // What to fix first follows the numbers.
+    tab === 'items' && isSimple() ? [b?.view?.vitals, allFixes] : undefined,
     b?.view?.passives?.treeVersion,
     tab === 'tree' ? treeStatus(b?.view?.passives?.treeVersion) : '',
   ]);
@@ -358,9 +424,12 @@ function renderMain(force = false): void {
   if (tab === 'players') playersPage.shown();
 }
 
-function paneHead(title: string, sub: string): HTMLElement {
+/** A tab's heading. In Simple its name is lit in the bar already, so only the words are there, when there are any. */
+function paneHead(title: string, sub: string, simple = sub): HTMLElement {
   const head = el('header', 'pane-head');
-  head.append(el('h2', undefined, title), el('p', undefined, sub));
+  head.append(el('h2', undefined, title));
+  const words = isSimple() ? simple : sub;
+  if (words) head.append(el('p', undefined, words));
   return head;
 }
 
@@ -381,13 +450,13 @@ const changesShown = (): boolean => !openSlot && !!state?.build.edits && changeC
 
 function itemsTab(): HTMLElement[] {
   const v = state?.build.view;
-  if (!v) return [paneHead('Items', 'Your gear on an equipment screen.'), needBuild('Its gear shows here as in game: point at an item to read it, click one to find something like it on the trade site.')];
+  if (!v) return [paneHead('Items', 'Your gear on an equipment screen.'), needBuild('Its gear shows here as in game.')];
   const grid = el('div', 'items-grid');
   const left = el('div', 'items-doll');
   left.append(
     doll({
       view: v,
-      ...(openSlot ? { target: openSlot } : {}),
+      ...(openSlot ? { target: openSlot, quiet: openSlot } : {}),
       onSlot: (slot) => {
         openSlot = openSlot === slot ? undefined : slot;
         renderMain();
@@ -397,18 +466,14 @@ function itemsTab(): HTMLElement[] {
   grid.append(left);
   const right = el('div', 'items-detail');
   const shown = openSlot ? v.slots.find((s) => s.slot === openSlot) : undefined;
-  if (shown) {
+  if (isSimple()) right.append(...simpleDetail(v, shown));
+  else if (shown) {
     right.append(el('div', 'detail-kicker', shown.label));
     right.append(itemCard(shown.item, { art: true }));
     right.append(changeActions(shown.slot, true));
     const find = el('div', 'find-box');
     find.append(el('div', 'find-title', `Find a ${shown.label.toLowerCase()} like this on the trade site`));
-    const choices: [Strictness, string, string][] = [
-      ['close', 'Close to it', 'Its mods at 80% of its rolls or more: the cheapest way to find a similar item.'],
-      ['same', 'As good or better', 'Its mods at its rolls or higher.'],
-      ['better', 'An upgrade', 'Its mods at least 10% higher than its rolls.'],
-    ];
-    for (const [level, label, hint] of choices) {
+    for (const [level, label, hint] of FIND_CHOICES) {
       const b = button('', 'find-btn', () => findLike(shown.slot, level), hint);
       b.append(el('b', undefined, label), el('span', undefined, hint));
       find.append(b);
@@ -424,12 +489,105 @@ function itemsTab(): HTMLElement[] {
   } else {
     const hint = el('div', 'detail-hint');
     hint.append(glyph('ring'), el('b', undefined, 'Pick a slot'));
-    hint.append(el('p', undefined, 'Point at an item to read it. Click one to see it here, change it, or search the trade site for something like it.'));
-    hint.append(button('Compare a new item instead', 'btn ghost small', () => setTab('compare')));
+    hint.append(el('p', undefined, 'Click an item to change it or find one like it.'));
+    hint.append(button('Compare a new item', 'btn ghost small', () => setTab('compare')));
     right.append(hint);
   }
   grid.append(right);
-  return [paneHead('Items', `${v.slots.length} items equipped · weapon set ${v.weaponSet} in use`), grid];
+  return isSimple() ? [grid] : [paneHead('Items', `${v.slots.length} items equipped · weapon set ${v.weaponSet} in use`), grid];
+}
+
+/** Searches for something like a worn item: how strict, and what that asks for. */
+const FIND_CHOICES: [Strictness, string, string][] = [
+  ['close', 'Close to it', 'At least 80% of its stats: the cheapest'],
+  ['same', 'As good or better', 'Its stats or higher'],
+  ['better', 'An upgrade', 'At least 10% better stats'],
+];
+
+/** A big button with a picture: something to do next. */
+function actionTile(name: IconName, title: string, sub: string, onClick: () => void, cls = ''): HTMLElement {
+  const b = button('', `act-tile ${cls}`.trim(), onClick);
+  const pic = el('span', 'act-pic');
+  pic.append(icon(name));
+  const words = el('span', 'act-words');
+  words.append(el('b', undefined, title), el('small', undefined, sub));
+  b.append(pic, words);
+  return b;
+}
+
+/** Simple's column beside the equipment screen: the item clicked and what to do with it, else what to fix and where to go. */
+function simpleDetail(v: BuildView, shown: BuildView['slots'][number] | undefined): HTMLElement[] {
+  const close = () => {
+    openSlot = undefined;
+    renderMain();
+  };
+  if (openSlot && (shown || isEditSlot(openSlot))) {
+    const slot = openSlot;
+    const head = el('div', 'slot-head');
+    head.append(el('b', undefined, shown?.label ?? slotName(slot)));
+    const x = button('', 'icon-btn', close, 'Close');
+    x.setAttribute('aria-label', 'Close');
+    x.append(icon('cross'));
+    head.append(x);
+    const out: HTMLElement[] = [head];
+    const acts = el('div', 'slot-acts');
+    const make = (work: Promise<void>) => {
+      setTab('make');
+      void work;
+    };
+    if (shown) {
+      if (isEditSlot(slot)) acts.append(actionTile('pen', 'Change it', 'Try other stats or runes', () => make(itemMaker.edit({ source: 'slot', slot })), 'gold'));
+      else {
+        acts.append(
+          actionTile('pen', 'Try another jewel', 'On the passive tree', () => {
+            setTab('tree');
+            treeSide = 'jewels';
+            if (treeShown) refreshTree();
+          }, 'gold'),
+        );
+      }
+      const find = el('div', 'find-row');
+      const label = el('span', 'find-row-label');
+      label.append(icon('search'), 'Find one like it');
+      find.append(label);
+      for (const [level, , hint] of FIND_CHOICES) find.append(button({ close: 'Similar', same: 'As good', better: 'Better' }[level], 'btn small', () => findLike(slot, level), hint));
+      acts.append(find);
+      if (isEditSlot(slot)) acts.append(actionTile('plus', 'Try a different one', 'A unique, or one you make up', () => make(itemMaker.makeFor(slot))));
+      if (state?.build.edits?.items[slot] !== undefined) acts.append(actionTile('undo', 'Put mine back', 'The item you came with', () => void itemMaker.takeOff(slot)));
+      out.push(acts, itemCard(shown.item));
+    } else {
+      acts.append(actionTile('plus', 'Try one here', 'Make an item and see what it does', () => make(itemMaker.makeFor(slot)), 'gold'));
+      if (state?.build.edits?.items[slot] !== undefined) acts.append(actionTile('undo', 'Put mine back', 'The item you came with', () => void itemMaker.takeOff(slot)));
+      out.push(acts);
+    }
+    return out;
+  }
+  const out: HTMLElement[] = [];
+  if (changesShown()) {
+    const box = el('section', 'my-changes');
+    box.append(el('h3', undefined, 'Your changes'), ...buildChanges(state!.build, 'items', { api, apply, pickSkills }));
+    out.push(box);
+  }
+  out.push(
+    fixList(state!.build, {
+      open: (slot) => {
+        openSlot = slot;
+        renderMain();
+      },
+      all: allFixes,
+      showAll: () => {
+        allFixes = true;
+        renderMain();
+      },
+    }),
+  );
+  const next = el('div', 'next-tiles');
+  next.append(
+    actionTile('swap', 'Try an item', 'Is it better than yours?', () => setTab('compare')),
+    actionTile('up', 'Find upgrades', 'What players like you wear', () => setTab('players')),
+  );
+  out.push(next, el('p', 'ov-tip', 'Click an item to change it.'));
+  return out;
 }
 
 /** Changing what's in a slot: edit it, make something new for it, put the build's own item back. */
@@ -480,7 +638,7 @@ function missingActions(after?: () => void): HTMLElement {
 
 function skillsTab(): HTMLElement[] {
   const b = state?.build;
-  const head = paneHead('Skills', 'Click any gem to swap it or change it. Path of Building works out what that does to your build.');
+  const head = paneHead('Skills', 'Click any gem to swap it or change it.');
   if (!b?.view) return [head, needBuild('Its skills show here with their gems, read by Path of Building.')];
   if (!b.skills || !b.gems) {
     const box = el('div', `pob-notice ${b.engine.state === 'missing' ? 'missing' : b.engine.state === 'failed' ? 'failed' : 'working'}`);
@@ -544,7 +702,7 @@ let treeQuery = '';
 let treeEdit: TreeEditView | undefined;
 /** Why editing isn't on (Path of Building missing, or it failed to read the tree). */
 let treeEditNote: string | undefined;
-let treeSide: TreeSide = 'passives';
+let treeSide: TreeSide = isSimple() ? 'changes' : 'passives';
 /** New points go to the tree (0) or one weapon set. */
 let allocMode: 0 | 1 | 2 = 0;
 /** The attribute attribute passives on the way get. */
@@ -598,8 +756,8 @@ function loadTree(version: string): void {
 
 function treeTab(): HTMLElement[] {
   const v = state?.build.view;
-  const head = paneHead('Passive tree', 'Click a passive to take it, or a taken one to drop it: Path of Building works out what changes. Drag to move, scroll to zoom.');
-  if (!v) return [head, needBuild('Your passives show here, lit on the whole tree, with your weapon set passives in their own colours.')];
+  const head = paneHead('Passive tree', 'Click a passive to take or drop it. Drag to move, scroll to zoom.');
+  if (!v) return [head, needBuild('Your passives show here, lit on the whole tree.')];
   const p = v.passives;
   if (!p) {
     const box = el('div', 'pob-notice');
@@ -632,6 +790,8 @@ function treeTab(): HTMLElement[] {
     treeShown = makeTree(key, v, t.layout, t.icons);
     openTreeEdit(treeShown);
   }
+  // In Simple the counts sit in the bar over the tree (renderEditBar): the tree gets the room.
+  if (isSimple()) return [treeShown.root];
   head.append(treeShown.counts);
   return [head, treeShown.root];
 }
@@ -791,6 +951,7 @@ function renderTreeCounts(s: TreeShown): void {
   if (pts) {
     tile(pts.used, `of ${pts.max} passive points`, pts.used > pts.max ? 'over' : '', base?.used);
     tile(pts.ascendancy, `of ${pts.ascendancyMax} ascendancy`, pts.ascendancy > pts.ascendancyMax ? 'over' : '', base?.ascendancy);
+    if (isSimple()) return;
     if (pts.weaponSet1 || base?.weaponSet1) tile(pts.weaponSet1, `of ${pts.weaponSetMax} weapon set 1`, 'set1', base?.weaponSet1);
     if (pts.weaponSet2 || base?.weaponSet2) tile(pts.weaponSet2, `of ${pts.weaponSetMax} weapon set 2`, 'set2', base?.weaponSet2);
     return;
@@ -798,6 +959,7 @@ function renderTreeCounts(s: TreeShown): void {
   const c = passiveCounts(s.layout, shownPassives()!);
   tile(c.points, 'passive points');
   if (c.ascendancy) tile(c.ascendancy, 'ascendancy');
+  if (isSimple()) return;
   if (c.weaponSet1) tile(c.weaponSet1, 'weapon set 1', 'set1');
   if (c.weaponSet2) tile(c.weaponSet2, 'weapon set 2', 'set2');
 }
@@ -824,7 +986,7 @@ function makeTree(key: string, v: BuildView, tree: TreeLayout, icons: (TreeIcons
   const finder = treeFinder(shown);
   const runFind = finder.run;
   tools.append(finder.box);
-  if (p.weaponSet1.length || p.weaponSet2.length) {
+  if (!isSimple() && (p.weaponSet1.length || p.weaponSet2.length)) {
     const seg = el('div', 'seg tree-sets');
     const opts: [SetFilter, string][] = [
       [0, 'Both sets'],
@@ -841,7 +1003,7 @@ function makeTree(key: string, v: BuildView, tree: TreeLayout, icons: (TreeIcons
     }
     tools.append(seg);
   }
-  tools.append(button('Fit', 'btn ghost small', () => view.fit(), 'Fit your passives in view'));
+  tools.append(button(isSimple() ? 'All mine' : 'Fit', 'btn ghost small', () => view.fit(), 'Fit your passives in view'));
   if (v.ascendancy) tools.append(button(v.ascendancy, 'btn ghost small', () => view.showAscendancy(), 'Show your ascendancy'));
 
   const legend = el('div', 'tree-legend');
@@ -882,8 +1044,10 @@ function renderEditBar(): void {
   if (!s) return;
   const bar = s.edit;
   bar.replaceChildren();
-  bar.hidden = !canEditTree();
-  if (bar.hidden) return;
+  if (isSimple()) bar.append(s.counts);
+  bar.hidden = !canEditTree() && !isSimple();
+  if (!canEditTree()) return;
+  const simple = isSimple();
   const seg = <T extends string | number>(label: string, title: string, options: [T, string, string][], current: T, pick: (v: T) => void) => {
     const box = el('div', 'edit-group');
     box.title = title;
@@ -900,7 +1064,7 @@ function renderEditBar(): void {
     box.append(g);
     bar.append(box);
   };
-  seg<0 | 1 | 2>(
+  if (!simple) seg<0 | 1 | 2>(
     'New points',
     'Where passives you take go: the tree (always on), or weapon set 1 or 2 (only with that set in hand). Keystones and jewel sockets always go on the tree.',
     [
@@ -914,7 +1078,7 @@ function renderEditBar(): void {
       s.view.setAllocMode(m);
     },
   );
-  seg<Attribute>(
+  if (!simple) seg<Attribute>(
     'Attributes',
     'The attribute that attribute passives on the way get. Right-click a taken one to switch it.',
     (['str', 'dex', 'int'] as const).map((a) => [a, ATTRIBUTE_LABELS[a], a]),
@@ -943,8 +1107,8 @@ function renderTreeSide(s: TreeShown): void {
   const edited = treeEdit?.edited ? passiveChanges(treeEdit.base, treeEdit.passives) : undefined;
   const changes = edited ? edited.added.length + edited.removed.length + edited.changed.length + Object.keys(treeEdit!.jewels).length : 0;
   const opts: [TreeSide, string, number][] = [
-    ['changes', 'What changes', changes],
-    ['passives', 'Passives', 0],
+    ['changes', isSimple() ? 'Try' : 'What changes', changes],
+    ['passives', isSimple() ? 'Yours' : 'Passives', 0],
     ['jewels', 'Jewels', state?.jewels.length ?? 0],
   ];
   for (const [id, label, count] of opts) {
@@ -993,6 +1157,16 @@ function changesPane(s: TreeShown): HTMLElement[] {
   }
   if (!treeEdit.edited) return [howToEdit()];
   const out: HTMLElement[] = [];
+  const b = state!.build;
+  const panel = sheetPanel(treeEdit.sheet, b, {
+    onSlot: () => undefined,
+    onClose: () => undefined,
+    onPickSkills: pickSkills,
+    onRetryPob: () => void api.retryPob().then(apply),
+    onGetPob: () => api.openExternal(POB_DOWNLOAD),
+  });
+  // The answer first, then what it's about; Advanced lists the changes above its tabs.
+  if (isSimple()) out.push(panel);
   const change = passiveChanges(treeEdit.base, treeEdit.passives);
   const setOf = (p: PobPassives, id: number) => (p.weaponSet1.includes(id) ? 1 : p.weaponSet2.includes(id) ? 2 : 0);
   const moved = change.changed.filter((id) => setOf(treeEdit!.base, id) !== setOf(treeEdit!.passives, id));
@@ -1051,27 +1225,18 @@ function changesPane(s: TreeShown): HTMLElement[] {
     }
     out.push(box);
   }
-  const b = state!.build;
-  out.push(
-    sheetPanel(treeEdit.sheet, { engine: b.engine, ...(b.skills ? { skills: b.skills } : {}), picked: b.picked }, {
-      onSlot: () => undefined,
-      onClose: () => undefined,
-      onPickSkills: pickSkills,
-      onRetryPob: () => void api.retryPob().then(apply),
-      onGetPob: () => api.openExternal(POB_DOWNLOAD),
-    }),
-  );
+  if (!isSimple()) out.push(panel);
   return out;
 }
 
 /** Before any change: how to change the tree, as three small pictures. */
 function howToEdit(): HTMLElement {
   const box = el('div', 'edit-howto');
-  box.append(el('h3', undefined, 'Try changes on your tree'));
+  box.append(el('h3', undefined, 'Is another passive better?'));
   const steps: [string, string, string][] = [
-    ['take', 'Take a passive', 'Click one you haven\u2019t taken: it\u2019s taken with the way to it. Point at it first to see the way lit green.'],
-    ['drop', 'Drop one', 'Click a taken passive: it goes, with anything only reached through it (lit red first).'],
-    ['jewel', 'Try a jewel', 'Click a taken socket and pick a jewel from your stash (keep jewels under Jewels).'],
+    ['take', 'Click a dark one', 'Takes it, and the way to it.'],
+    ['drop', 'Click a lit one', 'Drops it.'],
+    ['jewel', 'Click a socket', 'Tries a jewel in it.'],
   ];
   for (const [cls, title, text] of steps) {
     const step = el('div', 'howto-step');
@@ -1082,7 +1247,7 @@ function howToEdit(): HTMLElement {
     step.append(pic, words);
     box.append(step);
   }
-  box.append(el('p', 'muted small', "Your build stays as it is: changes are tried here only, and the Offensive, Defensive and Other numbers show what they'd do."));
+  box.append(el('p', 'muted small', 'Just trying: your build stays as it is.'));
   return box;
 }
 
@@ -1113,7 +1278,7 @@ function treeFinder(s: TreeShown): { box: HTMLElement; run: () => void } {
   const box = el('div', 'tree-find-box');
   const find = el('input', 'tree-find');
   find.type = 'search';
-  find.placeholder = 'Find a passive: name, effect or kind (Ctrl+F)';
+  find.placeholder = isSimple() ? 'Find a passive' : 'Find a passive: name, effect or kind (Ctrl+F)';
   find.spellcheck = false;
   find.value = treeQuery;
   const found = el('span', 'tree-found');
@@ -1339,7 +1504,7 @@ function treeList(s: TreeShown): HTMLElement {
 /** The jewel stash: jewels kept to try in any socket; the build's own to keep; a paste box. */
 function jewelsPane(s: TreeShown): HTMLElement[] {
   const out: HTMLElement[] = [];
-  const intro = el('p', 'jewel-intro', 'Keep jewels here to try them in any socket: click a taken socket on the tree and pick one. Your build stays as it is.');
+  const intro = el('p', 'jewel-intro', 'Keep jewels here, then click a socket on the tree to try one.');
   out.push(intro);
   const make = el('div', 'jewel-make');
   const makeBtn = button('', 'jewel-make-btn', () => makeJewel(), 'Make any jewel (a rare, a magic one or a unique) and keep it in the stash');
@@ -1349,7 +1514,7 @@ function jewelsPane(s: TreeShown): HTMLElement[] {
     if (g) art.append(g);
   }
   const words = el('span', 'jewel-make-words');
-  words.append(el('b', undefined, 'Make a jewel'), el('small', undefined, 'Any rare, magic or unique jewel, with the modifiers you choose'));
+  words.append(el('b', undefined, 'Make a jewel'), el('small', undefined, 'With the stats you choose'));
   makeBtn.append(art, words);
   make.append(makeBtn);
   out.push(make);
@@ -1357,7 +1522,7 @@ function jewelsPane(s: TreeShown): HTMLElement[] {
   const area = el('textarea');
   area.rows = 3;
   area.spellcheck = false;
-  area.placeholder = 'Paste a jewel: Ctrl+C over it in game, then Ctrl+V here (or anywhere on this tab)';
+  area.placeholder = 'Paste a jewel (Ctrl+C over it in game)';
   area.value = jewelPaste;
   area.addEventListener('input', () => (jewelPaste = area.value));
   area.addEventListener('keydown', (e) => {
@@ -1389,7 +1554,7 @@ function jewelsPane(s: TreeShown): HTMLElement[] {
   const stash = state?.jewels ?? [];
   const box = el('section', 'jewel-section');
   box.append(el('h3', undefined, `Your stash (${stash.length})`));
-  if (!stash.length) box.append(el('p', 'muted small', 'Nothing kept yet: keep one of your build\u2019s jewels above, or paste one.'));
+  if (!stash.length) box.append(el('p', 'muted small', 'Nothing kept yet.'));
   const placed = new Map<string, number[]>();
   for (const [socket, id] of Object.entries(treeEdit?.jewels ?? {})) if (id) placed.set(id, [...(placed.get(id) ?? []), Number(socket)]);
   for (const j of stash) {
@@ -1663,25 +1828,25 @@ function changePicture(): HTMLElement {
   }
   box.append(mini);
   const pills = el('div', 'pic-pills');
-  pills.append(el('span', 'pic-pill up', '+12.4% DPS'), el('span', 'pic-pill up', '+62 Life'), el('span', 'pic-pill down', '−9% Fire res'));
+  pills.append(el('span', 'pic-pill up', 'Better for you'), el('span', 'pic-pill up', '+12% damage'), el('span', 'pic-pill down', '−3% toughness'));
   box.append(pills);
   return box;
 }
 
 function compareTab(): HTMLElement[] {
-  const head = paneHead('Compare an item', 'See what any item would change on your character before you buy it, craft it or swap it in.');
+  const head = paneHead(isSimple() ? 'Is it better than mine?' : 'Compare an item', 'See what any item would change on your character.', '');
   const out: HTMLElement[] = [head];
   if (!state?.build.view) {
     const note = el('div', 'pending-note');
-    note.append("No build loaded yet: you can still paste an item, and it's compared as soon as your build loads. ");
+    note.append('No build loaded yet. Paste an item anyway: it waits for your build. ');
     note.append(button('Import a build', 'link', () => setTab('import')));
     out.push(note);
   }
   const steps = el('ol', 'tut-steps');
   steps.append(
-    tutorialStep(1, 'Copy the item', 'In the game, point at any item (yours, in a stash tab, in a trade window) and press Ctrl+C. In Path of Building, open Items, pick the item and press Ctrl+C.', copyPicture()),
-    tutorialStep(2, 'Paste it here', 'Press Ctrl+V anywhere on this page. Or paste it into the box below and press Compare.', pastePicture()),
-    tutorialStep(3, 'See what changes', "It goes in the slot it fits (click another if it can go in more than one). Path of Building works out your DPS, defences and the rest, before and after.", changePicture()),
+    tutorialStep(1, 'Copy it in game', 'Point at any item, press Ctrl+C.', copyPicture()),
+    tutorialStep(2, 'Paste it here', 'Press Ctrl+V anywhere on this page.', pastePicture()),
+    tutorialStep(3, 'See if it\u2019s better', 'Damage and toughness, before and after.', changePicture()),
   );
   out.push(steps);
 
@@ -1697,9 +1862,14 @@ function compareTab(): HTMLElement[] {
     if (e.key === 'Enter' && e.ctrlKey) comparePasted(area.value);
   });
   const row = el('div', 'paste-actions');
-  row.append(el('span', 'muted small', 'Ctrl+Enter compares too.'), button('Compare', 'btn gold', () => comparePasted(area.value)));
+  row.append(...(isSimple() ? [] : [el('span', 'muted small', 'Ctrl+Enter compares too.')]), button('Compare', 'btn gold', () => comparePasted(area.value)));
   zone.append(area, row);
-  out.push(zone);
+  // One press of a button does it when the clipboard can be read; Ctrl+V always works.
+  if (isSimple()) {
+    const big = button('', 'paste-big', () => void pasteFromClipboard(), 'Reads the item you copied');
+    big.append(icon('paste'), el('b', undefined, 'Paste my item'), keys('Ctrl', 'V'));
+    out.push(big);
+  } else out.push(zone);
 
   const pins = state?.pins ?? [];
   if (pins.length) {
@@ -1730,12 +1900,19 @@ function compareTab(): HTMLElement[] {
   return out;
 }
 
+/** The item copied in game, read from the clipboard at a press of the button. */
+async function pasteFromClipboard(): Promise<void> {
+  const text = await navigator.clipboard.readText().catch(() => '');
+  if (looksLikeItem(text)) comparePasted(text);
+  else toast('No item copied yet: point at one in game and press Ctrl+C.');
+}
+
 // Import build: the same steps as the Trade market's, with the build on show above them.
 
 function importTab(): HTMLElement[] {
   const b = state?.build;
-  const out: HTMLElement[] = [paneHead(b?.view ? 'Change build' : 'Import build', 'From poe.ninja, a pobb.in link, a Path of Building code, or Path of Building on this PC.')];
-  if (pendingCompare) out.push(el('div', 'pending-note', 'Load your build and the item you pasted is compared with it straight away.'));
+  const out: HTMLElement[] = [paneHead(b?.view ? 'Change build' : 'Bring your character', '')];
+  if (pendingCompare) out.push(el('div', 'pending-note', 'Load your build: the item you pasted is next.'));
   if (b?.loading) {
     const loading = el('div', 'build-loading');
     loading.append(el('span', 'spinner big'), el('span', undefined, b.waiting ?? 'Loading the build...'));
@@ -1746,8 +1923,6 @@ function importTab(): HTMLElement[] {
   out.push(
     buildWizard({
       api,
-      title: b?.view ? 'Load another build' : 'Bring your build',
-      intro: 'Path of Building for your character, as pictures: your gear on an equipment screen, your skills with their supports, and what any item you paste would change.',
       onLoad: (source) => loadBuild(source),
     }),
   );
@@ -1806,7 +1981,24 @@ function apply(next: TradeMarketState): void {
 }
 
 function wire(): void {
-  for (const b of document.querySelectorAll<HTMLButtonElement>('.pob-tab')) b.addEventListener('click', () => setTab(b.dataset.tab as PobTab));
+  paintMode();
+  buildTabs();
+  $('mode-slot').append(modeSwitch());
+  onMode(() => {
+    buildTabs();
+    renderTabs();
+    renderSide();
+    // The tabs that keep themselves draw again in the new mode.
+    itemMaker.modeChanged();
+    playersPage.modeChanged();
+    gemsTab.modeChanged();
+    if (treeShown) {
+      treeShown.view.destroy();
+      treeShown = undefined;
+    }
+    renderMain(true);
+    cmp.draw(true);
+  });
   $('open-market').addEventListener('click', () => api.openMarket(''));
   // Ctrl+V anywhere on the page (but in a text box) compares the item copied.
   document.addEventListener('paste', (e) => {

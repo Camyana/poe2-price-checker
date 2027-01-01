@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { startMockTradeServer, type MockTradeServer } from './mock-trade-server';
 import { startNinja } from './mock-ninja';
 import { appPage } from './app-page';
+import { openRailPage } from './designer-pages';
 
 // "Update every x hours": a filter's price tiers follow the prices by themselves.
 const root = join(__dirname, '..');
@@ -62,7 +63,7 @@ async function openPrices(): Promise<Page> {
   const wizard = page.locator('#s-wiz-close');
   await expect(page.locator('#s-wizard, .s-tile').first()).toBeVisible();
   if (await wizard.isVisible()) await wizard.click();
-  await page.locator('.s-rail-btn[data-page="prices"]').click();
+  await openRailPage(page, 'prices');
   await expect(page.locator('#s-price-count')).toBeVisible();
   return page;
 }
@@ -106,7 +107,7 @@ test('switched on, the filter is re-tiered and saved at once, then again when du
   await page.locator('.s-rename-input').fill('Mine');
   await page.locator('.s-rename-input').press('Enter');
   await expect(page.locator('#s-filter-name')).toHaveText('Mine');
-  await page.locator('.s-rail-btn[data-page="prices"]').click();
+  await openRailPage(page, 'prices');
   await expect(page.locator('#auto-update-on')).toBeChecked();
   await expect(page.locator('#auto-update-hours')).toHaveValue('3');
 
@@ -132,7 +133,7 @@ test('edits not saved yet stay, and get the new prices too', async () => {
   await page.locator('#s-search').fill('Mirror of Kalandra');
   await page.locator('.s-result[data-item="Mirror of Kalandra"]').click();
   await page.locator('.s-look[data-look="hide"]').click();
-  await page.locator('.s-rail-btn[data-page="prices"]').click();
+  await openRailPage(page, 'prices');
   await expect(page.locator('#save')).toHaveText('Save');
   await toggle(page);
   await expect(page.locator('#status')).toContainText('Your other changes are not saved yet.');
@@ -178,7 +179,7 @@ test('without prices the filter is left alone and it says when it tries again', 
   await app!.evaluate(() => (globalThis as any).__poe2pc.openFilterDesigner());
   const page = await appPage(app!, '/filter-designer/');
   await page.locator('#s-wiz-close').click();
-  await page.locator('.s-rail-btn[data-page="prices"]').click();
+  await openRailPage(page, 'prices');
   await toggle(page);
   await expect(page.locator('#auto-update-status')).toContainText('Trying again at', { timeout: 20_000 });
   await expect(page.locator('#auto-update-status')).toHaveClass(/warn/);

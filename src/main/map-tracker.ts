@@ -868,13 +868,13 @@ export class MapTracker {
   private status(): string {
     const c = this.opts.config();
     if (!c.enabled) return 'Off.';
-    if (!this.logPath) return 'Client.txt was not found: choose it on the General page.';
+    if (!this.logPath) return 'Path of Exile 2 was not found: pick it on the General page.';
     const run = this.tracker.current(Date.now());
     if (!run) return 'Waiting for a map.';
     if (!this.tracker.inside) {
-      return `${run.name || run.areaId} is still open: it ends when you start another map, after ${c.idleMinutes} minutes away, or with End map.`;
+      return `${run.name || run.areaId} is still open. Go back in, or press End map.`;
     }
-    const parts = [`In ${run.name || run.areaId}, reading the screen every ${c.readSeconds} s.`];
+    const parts = [`In ${run.name || run.areaId}.`];
     if (this.recorder.recordingRun === run.id) parts.push('Recording.');
     else if (this.recordingWanted && this.recorder.problem) parts.push(`Not recording: ${this.recorder.problem}`);
     return parts.join(' ');

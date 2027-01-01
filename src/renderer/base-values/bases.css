@@ -128,3 +128,33 @@ button { cursor: pointer; }
   .head, .row { grid-template-columns: 40px minmax(200px, 1fr) 104px 116px 50px 66px; }
   .head > :nth-child(6), .row > .checked { display: none; }
 }
+
+/* Simple view: a picture card each, no filters or counts ------------------- */
+.lead { display: none; }
+body.simple .lead { display: block; flex: 1; margin: 0; font-size: 15px; }
+body.simple .seg, body.simple .head, body.simple .source { display: none; }
+body.simple #search { flex: 0 1 280px; }
+body.simple .table { margin-bottom: 14px; border: 0; background: none; }
+body.simple .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); grid-auto-rows: min-content; gap: 12px; }
+body.simple .split, body.simple .empty { grid-column: 1 / -1; border: 0; }
+body.simple .split { padding: 8px 2px 0; }
+.row.base-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(240, 169, 59, 0.05), transparent 60%), var(--panel);
+}
+.row.base-card:hover { border-color: var(--gold-line); background: linear-gradient(180deg, rgba(240, 169, 59, 0.09), transparent 60%), var(--panel); }
+.base-card .art { width: 72px; height: 92px; }
+.art-none { opacity: 0.3; filter: grayscale(1); }
+.base-card .plate { max-width: 100%; }
+.base-card .needs { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+.base-card .price b { font-size: 24px; }
+.pips { display: inline-flex; gap: 4px; }
+/* A rune socket, as on the item. */
+.pips i { width: 13px; height: 13px; border: 2px solid #8d7a57; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #3b342a, #100e0c 70%); }

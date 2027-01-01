@@ -22,6 +22,13 @@
         <button id="rail-toggle" class="rail-toggle" type="button" aria-controls="tiles"></button>
       </aside>
       <main class="main" id="page-area">
+        <section class="tools" id="tools-card" aria-label="In game">
+          <div class="card-head">
+            <h2>In game</h2>
+          </div>
+          <div id="tools" class="tool-cards"></div>
+        </section>
+        <section class="card" id="no-session" hidden></section>
         <section class="card" id="session-card">
           <div class="card-head">
             <h2 id="session-title">This session</h2>
@@ -36,9 +43,13 @@
             <div id="zone" class="zone"></div>
           </div>
           <div id="stats" class="stats"></div>
-          <div id="zone-bar" class="zone-bar" aria-hidden="true"></div>
-          <div id="zone-legend" class="zone-legend"></div>
-          <div id="today" class="today"></div>
+          <details id="session-more" class="more">
+            <summary>More</summary>
+            <div id="stats-more" class="stats"></div>
+            <div id="zone-bar" class="zone-bar" aria-hidden="true"></div>
+            <div id="zone-legend" class="zone-legend"></div>
+            <div id="today" class="today"></div>
+          </details>
         </section>
         <section class="card" id="character-card">
           <div id="char-backdrop" class="char-backdrop" aria-hidden="true"></div>

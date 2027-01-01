@@ -32,6 +32,7 @@ export * from './gem-levels';
 export * from './overrides';
 export * from './unlisted-uniques';
 export * from './unique-search';
+export * from './item-tiers';
 export * from './gambles';
 export * from './filter-voice';
 export * from './price-updates';

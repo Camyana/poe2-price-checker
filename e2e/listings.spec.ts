@@ -49,7 +49,7 @@ async function openListings(overlay: Page): Promise<Page> {
 /** Whether a window is on screen, and where, by its page. */
 const windowOf = (path: string) =>
   app.evaluate(({ BrowserWindow }, p) => {
-    const w = BrowserWindow.getAllWindows().find((b) => b.webContents.getURL().endsWith(p));
+    const w = BrowserWindow.getAllWindows().find((b) => b.webContents.getURL().split('?')[0]!.endsWith(p));
     return w ? { visible: w.isVisible(), focusable: w.isFocusable(), ...w.getBounds() } : undefined;
   }, path);
 const PANEL = '/renderer/listings/index.html';

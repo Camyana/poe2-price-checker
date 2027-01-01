@@ -12,6 +12,7 @@ import { BV_IPC, type BaseRow, type BaseValuesView } from '../shared/base-values
 import type { FilterBases } from './filter-tier';
 import { openAppWindow, type AppWindow, type PageHost } from './hosted-page';
 import { log } from './logger';
+import { pageQuery } from './page-query';
 
 /** Prices older than this are dropped from the file when it is read (ms). */
 const FORGET_MS = 14 * 24 * 3_600_000;
@@ -95,7 +96,7 @@ export class BaseValuesWindow {
     });
     win.on('closed', () => (this.win = null));
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    void win.loadFile(join(__dirname, '../renderer/base-values/index.html'));
+    void win.loadFile(join(__dirname, '../renderer/base-values/index.html'), pageQuery());
     this.win = win;
     return win;
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG } from '../src/core/config';
-import { acceleratorFromPress, checkKeybind, KEYBINDS, keybindRows, normalizeKey, sameKey, type KeyPress } from '../src/core/keybinds';
+import { acceleratorFromPress, checkKeybind, KEYBIND_GROUPS, KEYBINDS, keybindRows, normalizeKey, sameKey, type KeyPress } from '../src/core/keybinds';
 
 const press = (code: string, mods: Partial<Omit<KeyPress, 'code'>> = {}): KeyPress => ({
   code,
@@ -16,7 +16,7 @@ describe('keybinds page rows', () => {
     const ids = KEYBINDS.map((k) => k.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect([...ids].sort()).toEqual(Object.keys(DEFAULT_CONFIG.hotkeys).sort());
-    expect(KEYBINDS.map((k) => k.group)).toEqual([...KEYBINDS.map((k) => k.group)].sort());
+    expect([...new Set(KEYBINDS.map((k) => k.group))]).toEqual(KEYBIND_GROUPS.map((g) => g.id));
   });
 
   it('shows each key as the player reads it, whether it is the default, and keys another app took', () => {

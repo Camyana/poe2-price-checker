@@ -160,7 +160,7 @@ export function setGemLook(doc: FilterDocument, gem: LevelledGem, look: { block:
     removeOverride(doc, gem.name);
     return undefined;
   }
-  return setOverride(doc, gem.name, look);
+  return setOverride(doc, gem.name, { block: look.block, hide: look.hide });
 }
 
 export interface GemNameRepair {

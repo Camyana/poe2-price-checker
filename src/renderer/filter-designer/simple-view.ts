@@ -18,35 +18,31 @@ import {
   blocksListing,
   buildForClass,
   buildSupport,
-  canReceive,
-  categories,
   categoryKey,
   categoryLabel,
-  classItem,
   CLASSES,
   currentBuild,
   currentStrictness,
-  currentGemLook,
   DEFAULT_TIER_PRICES,
-  filterShownBy,
   exaltedPer,
   GEAR_KINDS,
   gambleRule,
-  gemLooks,
   hasStrictness,
   hasUniqueTiers,
   isBuildRule,
   isCurrencyLike,
-  isHiddenTier,
   isUniqueTierRise,
   itemShownBy,
   levelledGem,
   mainValueList,
   listedItems,
-  moveUniqueBase,
   OFFHANDS,
   overriddenItems,
-  overrideFor,
+  isOverride,
+  itemTiers,
+  pickTier,
+  TIER_PICKS,
+  tierShownBy,
   PARENT_TIERS,
   parentTierOf,
   placeUnlistedUniques,
@@ -55,13 +51,9 @@ import {
   readBuild,
   readChase,
   readStyle,
-  removeOverride,
   ruleSound,
-  ruleState,
   searchCatalog,
   searchUniques,
-  setGemLook,
-  setOverride,
   setRuleSound,
   sharedSound,
   STRICTNESS_LEVELS,
@@ -75,7 +67,6 @@ import {
   placeUnique,
   uniquePrice,
   uniquesOnBase,
-  uniqueTierRules,
   unlistedUniques,
   unreachableTiers,
   valueLists,
@@ -86,9 +77,11 @@ import {
   type FilterDocument,
   type FilterStyle,
   type GearKind,
-  type GemLook,
-  type LevelledGem,
+  type DefaultTier,
+  type ItemTiers,
   type ParentTier,
+  type TierPick,
+  type TierTarget,
   type ParentTierGroup,
   typeName,
   type TtsStatus,
@@ -116,7 +109,7 @@ import {
   tierPrices,
   type CurrencyHost,
 } from './currency-view';
-import { icon, type IconName } from './icons';
+import { icon } from './icons';
 import { chaseCard } from './chase-view';
 import { gambleCards } from './gamble-view';
 import { gearTierCard } from './gear-tier-view';
@@ -216,21 +209,27 @@ export interface SimpleHost {
   rerender(): void;
 }
 
-const PAGES: { id: SimplePage; label: string; icon: IconName }[] = [
-  { id: 'home', label: 'Home', icon: 'home' },
-  { id: 'loot', label: 'Loot', icon: 'loot' },
-  { id: 'class', label: 'Class', icon: 'sword' },
-  { id: 'chase', label: 'Chase', icon: 'target' },
-  { id: 'gamble', label: 'Gamble', icon: 'dice' },
-  { id: 'items', label: 'Items', icon: 'search' },
-  { id: 'prices', label: 'Prices', icon: 'coin' },
-  { id: 'sounds', label: 'Sounds', icon: 'sound' },
-  { id: 'voice', label: 'Voice', icon: 'voice' },
-  { id: 'style', label: 'Style', icon: 'palette' },
+/**
+ * The rail's pages: a painted picture (renderer/art), a name and one plain
+ * line under the page's heading. `more` pages sit behind the rail's More.
+ */
+const PAGES: { id: SimplePage; label: string; title?: string; art?: string; hint?: string; more?: boolean }[] = [
+  { id: 'home', label: 'Home' },
+  { id: 'loot', label: 'Loot', title: 'Loot level', art: 'level', hint: 'How much loot shows on the ground.' },
+  { id: 'class', label: 'Class', art: 'class', hint: 'Gear your class can use stands out.' },
+  { id: 'items', label: 'Items', art: 'items', hint: 'Find any item and change how it drops.' },
+  { id: 'sounds', label: 'Sounds', art: 'sounds', hint: 'What you hear when loot drops.' },
+  { id: 'style', label: 'Style', art: 'style', hint: 'The colours of your loot.' },
+  { id: 'chase', label: 'Chase', title: 'Chase bases', art: 'chase', hint: 'Bases you are hunting for. They always stand out.', more: true },
+  { id: 'gamble', label: 'Gamble', art: 'gamble', hint: 'Plain items an Orb of Chance could turn into a rich unique.', more: true },
+  { id: 'prices', label: 'Prices', art: 'prices', hint: 'Louder drops for what sells for more today.', more: true },
+  { id: 'voice', label: 'Voice', art: 'voice', hint: 'Says the item\'s name when it drops.', more: true },
 ];
+const pageInfo = (id: SimplePage) => PAGES.find((p) => p.id === id)!;
 
 const SETUP_DONE_KEY = 'fd.setupDone';
 const PAGE_KEY = 'fd.simple.page';
+const MORE_KEY = 'fd.simple.more';
 const AUTOSAVE_KEY = 'fd.buildAutosave';
 
 type WizardStep = 'filter' | 'class' | 'chase' | 'loot' | 'play' | 'style' | 'voice';
@@ -251,6 +250,10 @@ const ui = {
   wizardEntered: false,
   busy: false,
   gearOpen: false,
+  /** The rail's More is open. */
+  more: localStorage.getItem(MORE_KEY) === '1',
+  /** The Prices page's own prices per tier are open. */
+  tierPricesOpen: false,
   /** Where the filter's name is being edited: the Home banner or the wizard's last step. */
   renaming: undefined as 'hero' | 'play' | undefined,
   /** What has been typed so far, so a redraw while renaming keeps it. */
@@ -308,25 +311,44 @@ export function renderSimple(root: HTMLElement, host: SimpleHost): void {
 
 function rail(host: SimpleHost): HTMLElement {
   const nav = h('nav', { class: 's-rail', 'aria-label': 'Pages' });
-  for (const p of PAGES) {
-    nav.append(
-      h(
-        'button',
-        {
-          class: `s-rail-btn${ui.page === p.id ? ' active' : ''}`,
-          'data-page': p.id,
-          'aria-current': ui.page === p.id ? 'page' : undefined,
-          disabled: !host.doc() && p.id !== 'home',
-          onclick: () => showPage(p.id, host),
-        },
-        icon(p.icon, 22),
-        h('span', {}, p.label),
-      ),
+  const row = (p: (typeof PAGES)[number]) =>
+    h(
+      'button',
+      {
+        class: `s-rail-btn${ui.page === p.id ? ' active' : ''}`,
+        'data-page': p.id,
+        'aria-current': ui.page === p.id ? 'page' : undefined,
+        title: p.hint,
+        disabled: !host.doc() && p.id !== 'home',
+        onclick: () => showPage(p.id, host),
+      },
+      p.art ? art(p.art) : icon('home', 26),
+      h('span', {}, p.label),
     );
-  }
+  // A page behind More keeps it open while it is the one on show.
+  const open = ui.more || !!pageInfo(ui.page).more;
+  const more = h(
+    'button',
+    {
+      class: `s-rail-btn s-rail-more${open ? ' open' : ''}`,
+      id: 's-rail-more',
+      'aria-expanded': open ? 'true' : 'false',
+      disabled: !host.doc() || !!pageInfo(ui.page).more,
+      onclick: () => {
+        ui.more = !open;
+        localStorage.setItem(MORE_KEY, ui.more ? '1' : '0');
+        host.rerender();
+      },
+    },
+    h('span', {}, 'More'),
+    icon('chevronDown', 16),
+  );
   nav.append(
+    ...PAGES.filter((p) => !p.more).map(row),
+    more,
+    ...(open ? PAGES.filter((p) => p.more).map(row) : []),
     h('span', { class: 's-rail-gap' }),
-    h('button', { class: 's-rail-btn s-setup', id: 's-open-setup', title: 'Setup wizard', onclick: () => openWizard(host) }, icon('wand', 22), h('span', {}, 'Setup')),
+    h('button', { class: 's-rail-btn s-setup', id: 's-open-setup', title: 'Set the filter up again, step by step', onclick: () => openWizard(host) }, art('setup'), h('span', {}, 'Setup')),
   );
   return nav;
 }
@@ -339,36 +361,36 @@ function renderPage(page: HTMLElement, host: SimpleHost): void {
   }
   switch (ui.page) {
     case 'loot':
-      page.append(pageHead('Loot level', 'loot'), card(lootMeter(host, doc)), card(playStrip(host, true)));
+      page.append(pageHead('loot'), card(lootMeter(host, doc)), card(playStrip(host, true)));
       return;
     case 'class':
-      page.append(pageHead('Class', 'sword'), classPage(host, doc));
+      page.append(pageHead('class'), classPage(host, doc));
       return;
     case 'chase': {
       const tiers = gearTierCard(host);
-      page.append(pageHead('Chase bases', 'target'), h('div', { class: 's-stack s-chase' }, card(chaseCard(host)), tiers && card(tiers)));
+      page.append(pageHead('chase'), h('div', { class: 's-stack s-chase' }, card(chaseCard(host)), tiers && card(tiers)));
       return;
     }
     case 'gamble':
       page.append(
-        pageHead('Gamble', 'dice'),
+        pageHead('gamble'),
         h('div', { class: 's-stack' }, ...gambleCards({ ...host, market: () => marketData(host.currency) }).map((c) => card(c))),
       );
       return;
     case 'items':
-      page.append(pageHead('Items', 'search'), itemsPage(host, doc));
+      page.append(pageHead('items'), itemsPage(host, doc));
       return;
     case 'prices':
-      page.append(pageHead('Prices', 'coin'), pricesPage(host, doc));
+      page.append(pageHead('prices'), pricesPage(host, doc));
       return;
     case 'sounds':
-      page.append(pageHead('Sounds', 'sound'), soundsPage(host));
+      page.append(pageHead('sounds'), soundsPage(host));
       return;
     case 'voice':
-      page.append(pageHead('Voice', 'voice'), voicePage(host));
+      page.append(pageHead('voice'), voicePage(host));
       return;
     case 'style':
-      page.append(pageHead('Style', 'palette'), stylePage(host, doc));
+      page.append(pageHead('style'), stylePage(host, doc));
       return;
     default:
       page.append(homePage(host, doc));
@@ -378,8 +400,14 @@ function renderPage(page: HTMLElement, host: SimpleHost): void {
 // ---------------------------------------------------------------------------
 // Pieces
 
-function pageHead(title: string, iconName: IconName, ...extra: (HTMLElement | null)[]): HTMLElement {
-  return h('header', { class: 's-head' }, h('span', { class: 's-head-icon' }, icon(iconName, 26)), h('h1', {}, title), ...extra);
+/** A painted picture from renderer/art, sized by the styles around it. */
+function art(name: string): HTMLElement {
+  return h('img', { class: 's-art', src: `../art/${name}.png`, alt: '', draggable: 'false' });
+}
+
+function pageHead(id: SimplePage): HTMLElement {
+  const p = pageInfo(id);
+  return h('header', { class: 's-head' }, p.art ? art(p.art) : null, h('div', {}, h('h1', {}, p.title ?? p.label), p.hint ? h('p', { class: 's-head-hint' }, p.hint) : null));
 }
 
 function card(...children: (HTMLElement | null)[]): HTMLElement {
@@ -546,15 +574,15 @@ function homePage(host: SimpleHost, doc: FilterDocument): HTMLElement {
   const chased = readChase(doc).length;
   const gambled = gambleRule(doc);
 
-  const tile = (page: SimplePage, iconName: IconName, label: string, value: string, extra?: HTMLElement | null) =>
-    h(
+  const tile = (page: SimplePage, value: string) => {
+    const p = pageInfo(page);
+    return h(
       'button',
-      { class: 's-tile', 'data-page': page, onclick: () => showPage(page, host) },
-      h('span', { class: 's-tile-icon' }, icon(iconName, 28)),
-      h('span', { class: 's-tile-label' }, label),
-      h('span', { class: 's-tile-value' }, value),
-      extra ?? null,
+      { class: `s-tile${p.more ? ' small' : ''}`, 'data-page': page, title: p.hint, onclick: () => showPage(page, host) },
+      art(p.art!),
+      h('span', { class: 's-tile-text' }, h('span', { class: 's-tile-label' }, p.title ?? p.label), h('span', { class: 's-tile-value' }, value)),
     );
+  };
 
   const priceValue = prices.loading && !prices.data ? '…' : prices.moves.length ? `${prices.moves.length} to update` : prices.data?.items.length ? 'Up to date' : '—';
   const soundValue = tts.available() ? (tts.on() ? `${tts.speaking()} names` : 'Names off') : `${host.groups().length} tiers`;
@@ -578,22 +606,22 @@ function homePage(host: SimpleHost, doc: FilterDocument): HTMLElement {
     h(
       'div',
       { class: 's-tiles' },
-      level ? tile('loot', 'loot', 'Loot level', level, miniBars(currentStrictness(doc))) : null,
-      build ? tile('class', 'sword', 'Class', className) : null,
-      tile('chase', 'target', 'Chase bases', chased ? plural(chased, 'base') : 'None yet'),
-      tile('gamble', 'dice', 'Gamble', gambled ? plural(baseTypes(gambled).length, 'base') : 'Orb of Chance odds'),
-      tile('items', 'search', 'Items', 'Find & restyle'),
-      tile('prices', 'coin', 'Prices', priceValue),
-      tile('sounds', 'sound', 'Sounds', soundValue),
-      voices.length ? tile('voice', 'voice', 'Voice', voiceValue) : null,
-      tile('style', 'palette', 'Style', styleName(doc)),
+      level ? tile('loot', level) : null,
+      build ? tile('class', className) : null,
+      tile('items', 'Find & restyle'),
+      tile('sounds', soundValue),
+      tile('style', styleName(doc)),
+    ),
+    h(
+      'div',
+      { class: 's-tiles small' },
+      tile('chase', chased ? plural(chased, 'base') : 'None yet'),
+      tile('gamble', gambled ? plural(baseTypes(gambled).length, 'base') : 'Orb of Chance odds'),
+      tile('prices', priceValue),
+      voices.length ? tile('voice', voiceValue) : null,
     ),
     card(playStrip(host, false)),
   );
-}
-
-function miniBars(level: number): HTMLElement {
-  return h('span', { class: 's-minibars', 'aria-hidden': 'true' }, ...STRICTNESS_LEVELS.map((_, i) => h('span', { class: i === level ? 'on' : '', style: `--h:${barHeight(i)}%` })));
 }
 
 /** How to get the filter into the game: save, pick it, reload. */
@@ -788,7 +816,6 @@ function lootMeter(host: SimpleHost, doc: FilterDocument): HTMLElement {
       h('div', { class: 's-scale' }, bars, h('div', { class: 's-stages' }, ...stages)),
       h('span', { class: 's-axis less' }, 'Less', icon('eyeOff', 16)),
     ),
-    groups.length ? h('div', { class: 's-tiers-wrap' }, h('div', { class: 's-sub' }, 'Tiers'), tierRow) : null,
     h(
       'div',
       { class: 's-drops' },
@@ -796,6 +823,7 @@ function lootMeter(host: SimpleHost, doc: FilterDocument): HTMLElement {
       h('div', { class: 's-ground s-pile-ground' }, pile),
       count,
     ),
+    groups.length ? h('div', { class: 's-tiers-wrap', title: 'S is the best loot, E the least' }, h('div', { class: 's-sub' }, 'Best to least'), tierRow) : null,
   );
 }
 
@@ -998,7 +1026,7 @@ function itemsPage(host: SimpleHost, doc: FilterDocument): HTMLElement {
 }
 
 function resultRow(host: SimpleHost, doc: FilterDocument, name: string): HTMLElement {
-  const block = itemShownBy(doc, name);
+  const block = tierShownBy(doc, { name });
   return h(
     'button',
     { class: `s-result${ui.item === name ? ' active' : ''}`, 'data-item': name, onclick: () => showItem(name, host) },
@@ -1008,27 +1036,29 @@ function resultRow(host: SimpleHost, doc: FilterDocument, name: string): HTMLEle
   );
 }
 
-/** "Your overrides": every item given its own look here, with a reset each. */
+/** "Your overrides": every item and unique the player picked a tier for, each with its way back. */
 function overrideRows(host: SimpleHost, doc: FilterDocument): HTMLElement[] {
-  const mine = overriddenItems(doc);
+  const row = (target: TierTarget, name: string, button: HTMLElement) =>
+    h(
+      'div',
+      { class: 's-override-row', 'data-override': name },
+      button,
+      h('button', { class: 'btn ghost icon s-override-reset', title: `${name}: back to its default`, onclick: () => pickFor(host, target, name, 'default') }, icon('close', 14)),
+    );
+  const uniques = host.uniques()?.bases ?? [];
+  const mine = [
+    ...overriddenItems(doc).map((name) => row({ name }, name, resultRow(host, doc, name))),
+    ...overriddenItems(doc, true).map((base) => {
+      const names = uniquesOnBase(uniques, base);
+      return row({ name: base, unique: true }, uniquesText(base, names), uniqueRow(host, doc, { name: names[0] ?? base, base }));
+    }),
+  ];
   if (!mine.length) return [];
   return [
     h('div', { class: 's-results-head s-overrides-head', id: 's-overrides' }, 'Your overrides'),
-    ...mine.map((name) =>
-      h(
-        'div',
-        { class: 's-override-row', 'data-override': name },
-        resultRow(host, doc, name),
-        h('button', { class: 'btn ghost icon s-override-reset', title: `Reset ${name} to the filter's look`, onclick: () => resetOverride(host, name) }, icon('close', 14)),
-      ),
-    ),
+    ...mine,
     h('div', { class: 's-results-head' }, 'Common items'),
   ];
-}
-
-function resetOverride(host: SimpleHost, name: string): void {
-  host.edit((d) => removeOverride(d, name));
-  host.status(`${name} is back to the filter's look.`);
 }
 
 function resultRows(host: SimpleHost, doc: FilterDocument): HTMLElement[] {
@@ -1081,103 +1111,86 @@ function suggestions(host: SimpleHost, doc: FilterDocument): string[] {
 /** The rule's S..E tier, from its $tier tag or its style ("!apex_stier" on the logbook rule). */
 const parentLetter = (block: FilterBlock): string | undefined => parentTierOf(block)?.toUpperCase();
 
-interface LookOption {
-  key: string;
-  block: FilterBlock;
-  /** "S".."E", "Hide", or the rule's name. */
-  label: string;
-  letter?: ParentTier;
-  hide: boolean;
-  /** Shown by its tier at this loot level. */
-  visible: boolean;
+const letterText = (letter: ParentTier) => `${letter.toUpperCase()} tier`;
+
+/** Whose tier a pick for a unique changes: every unique on its base. */
+const uniquesText = (base: string, names: string[]) =>
+  names.length === 1 ? `${names[0]} (${base})` : `Every unique ${base}${names.length ? ` (${names.join(', ')})` : ''}`;
+
+/** Puts an item in a tier, hides it, or gives it its default back, and says so. */
+function pickFor(host: SimpleHost, target: TierTarget, who: string, pick: TierPick): void {
+  const guess = target.unique ? undefined : host.guessList(target.name);
+  host.edit((d) => pickTier(d, target, pick, guess));
+  host.status(pick === 'default' ? `${who} is back to its default.` : pick === 'hide' ? `${who} is hidden.` : `${who} is now ${letterText(pick)}.`);
 }
 
-/** The looks an item can take: its list's tiers (S to E, then Hide), or the list's rules. */
-function lookOptions(doc: FilterDocument, listKey: string, name: string): LookOption[] {
-  const list: ValueList | undefined = valueLists(doc).get(listKey);
-  if (list) {
-    const out: LookOption[] = [];
-    for (const letter of PARENT_TIERS) {
-      const block = list.tiers.get(letter);
-      if (!block || !list.usable.has(letter)) continue;
-      out.push({ key: letter, block, label: letter.toUpperCase(), letter, hide: false, visible: block.enabled && !isHiddenTier(list, letter) && block.visibility !== 'Hide' });
-    }
-    if (list.hideFallback) out.push({ key: 'hide', block: list.hideFallback, label: 'Hide', hide: true, visible: false });
-    return out;
+/** How an item drops when the player leaves it alone, in a few words: "B tier by default". */
+const defaultText = (d: DefaultTier) => (!d.shown ? 'Hidden by default' : d.letter ? `${letterText(d.letter)} by default` : '');
+
+/**
+ * The tiers an item can go in, the same for every item: S to E, Hide, and
+ * Default, which is the filter's own place for it. `label` is the name on
+ * the ground, `who` the name in the status line.
+ */
+function tierPicker(host: SimpleHost, target: TierTarget, tiers: ItemTiers, label: string, who: string): HTMLElement {
+  const box = h('div', { class: 's-looks', id: 's-looks', role: 'radiogroup', 'aria-label': 'Tier' });
+  const own = tiers.default;
+  for (const pick of TIER_PICKS) {
+    const active = pick === tiers.current;
+    const ground =
+      pick === 'hide'
+        ? h('span', { class: 's-look-ground hide' }, icon('eyeOff', 22))
+        : pick === 'default'
+          ? h('span', { class: 's-look-ground' }, itemLabel(own.style, label, own.shown ? 'Show' : 'Hide', 0.34))
+          : h('span', { class: 's-look-ground' }, itemLabel(readStyle(tiers.looks[pick]), label, 'Show', 0.34));
+    const name =
+      pick === 'hide'
+        ? ['Hide']
+        : pick === 'default'
+          ? ['Default', own.shown ? null : icon('eyeOff', 14)]
+          : [h('span', { class: 'tier-letter' }, pick.toUpperCase())];
+    box.append(
+      h(
+        'button',
+        {
+          class: `s-look${active ? ' active' : ''}${pick === 'hide' || pick === 'default' ? ` ${pick}` : ` tier-${pick}`}`,
+          role: 'radio',
+          'aria-checked': active ? 'true' : 'false',
+          'data-look': pick,
+          title: pick === 'hide' ? 'Hidden' : pick === 'default' ? `Where your filter has it${defaultText(own) ? `: ${defaultText(own)}` : ''}` : letterText(pick),
+          onclick: () => {
+            if (!active) pickFor(host, target, who, pick);
+          },
+        },
+        ground,
+        h('span', { class: 's-look-name' }, ...name),
+        active ? h('span', { class: 's-check' }, icon('check', 14)) : null,
+      ),
+    );
   }
-  const cat = categories(doc).find((c) => c.key === listKey);
-  return (cat?.tiers ?? [])
-    // A switched-off rule by the item's own class (logbooks) stays on offer, to move it back.
-    .filter((b) => (b.enabled || classItem(b) === name) && canReceive(b, name))
-    .slice(0, 10)
-    .map((b) => ({ key: String(b.id), block: b, label: b.visibility === 'Hide' ? 'Hide' : tierLabel(b), hide: b.visibility === 'Hide', visible: b.visibility !== 'Hide' }));
+  return box;
 }
 
 function itemDetail(host: SimpleHost, doc: FilterDocument, name: string): HTMLElement {
-  const gem = levelledGem(name);
-  if (gem) return gemDetail(host, doc, gem);
-  const over = overrideFor(doc, name);
-  // The filter's own look for it, overrides left out: the tiers to pick from come from there.
-  const shown = filterShownBy(doc, name);
-  // Shown by its own class rule (logbooks): offer the tiers of the list it would be priced in.
-  const byOwnClass = !!shown && classItem(shown) === name;
-  const listKey = shown && !byOwnClass ? categoryKey(shown) : (host.guessList(name) ?? (shown && categoryKey(shown)));
-  const options = listKey ? lookOptions(doc, listKey, name) : [];
-  const listed = new Set(blocksListing(doc, name));
-  // The filter's tier for it: a letter tier naming it (even one the loot level switched off), else its rule.
-  const natural = options.find((o) => !o.hide && listed.has(o.block)) ?? options.find((o) => o.block === shown) ?? options.find((o) => o.hide && listed.has(o.block));
-  // With an override, the look it copies: by its tier letter, else by style.
-  const current = over ? overriddenOption(options, over) : natural;
-  const decider = over ?? shown;
-  const style = decider ? readStyle(decider) : {};
-  const vis = !decider ? 'Show' : decider.enabled ? decider.visibility : 'Off';
-  const category = host.catalog().find((i) => i.name === name)?.category ?? (listKey ? categoryLabel(listKey) : '');
-
-  const head = h(
-    'div',
-    { class: 's-detail-head' },
-    host.itemIcon(name),
-    h('div', {}, h('h2', { id: 's-item-name' }, name), h('div', { class: 's-kicker' }, category)),
-    h('button', { class: 'btn ghost icon', title: 'Close', onclick: () => { ui.item = undefined; host.rerender(); } }, icon('close', 18)),
-  );
-
-  const looks = h('div', { class: 's-looks', id: 's-looks', role: 'radiogroup', 'aria-label': 'Look' });
-  for (const o of options) {
-    const active = o === current;
-    const tile = h(
-      'button',
-      {
-        class: `s-look${active ? ' active' : ''}${o.hide ? ' hide' : ''}${o.letter ? ` tier-${o.letter}` : ''}`,
-        role: 'radio',
-        'aria-checked': active ? 'true' : 'false',
-        'data-look': o.key,
-        title: o.hide ? 'Hidden' : o === natural && !o.visible ? 'The filter\'s tier for it, hidden at this loot level' : tierLabel(o.block),
-        onclick: () => {
-          if (active) return;
-          // The filter's own tier takes the override away; any other look becomes the override.
-          host.edit((d) => (o === natural ? removeOverride(d, name) : setOverride(d, name, { block: blocks(d).find((b) => b.id === o.block.id)!, hide: o.hide })));
-          host.status(o === natural ? `${name} is back to the filter's look (${o.label}).` : o.hide ? `${name} is hidden.` : `${name} now looks like ${o.label}.`);
-        },
-      },
-      o.hide
-        ? h('span', { class: 's-look-ground hide' }, icon('eyeOff', 22))
-        : h('span', { class: 's-look-ground' }, itemLabel(readStyle(o.block), name, o === natural && !o.visible ? 'Hide' : 'Show', 0.34)),
-      h('span', { class: 's-look-name' }, o.letter ? h('span', { class: 'tier-letter' }, o.label) : o.label, o === natural && !o.hide && !o.visible ? icon('eyeOff', 14) : null),
-      active ? h('span', { class: 's-check' }, icon('check', 14)) : null,
-    );
-    looks.append(tile);
-  }
-
+  const tiers = itemTiers(doc, { name }, host.guessList(name));
+  const own = tiers.default;
+  const known = host.catalog().find((i) => i.name === name);
+  // The trade site's kind for it, else the filter's list that has it.
+  const category = known?.icon || !own.block ? known?.category : categoryLabel(categoryKey(own.block));
   const parts: (HTMLElement | null)[] = [
-    head,
-    ground(style, name, vis, 0.62, true),
-    options.length ? h('div', { class: 's-sub' }, 'Look') : null,
-    options.length ? looks : note('This item has no tiers to pick from.'),
-    options.length ? overrideNote(host, name, over, natural?.label) : null,
+    h(
+      'div',
+      { class: 's-detail-head' },
+      host.itemIcon(name),
+      h('div', {}, h('h2', { id: 's-item-name' }, name), h('div', { class: 's-kicker', id: 's-item-default' }, [category, defaultText(own)].filter(Boolean).join(' · '))),
+      h('button', { class: 'btn ghost icon', title: 'Close', onclick: () => { ui.item = undefined; host.rerender(); } }, icon('close', 18)),
+    ),
+    ground(tiers.override ? readStyle(tiers.override) : own.style, name, tiers.override ? tiers.override.visibility : own.shown ? 'Show' : 'Hide', 0.62, true),
+    h('div', { class: 's-sub' }, 'Tier'),
+    tierPicker(host, { name }, tiers, name, name),
+    itemSoundField(host.sounds, { item: name }),
   ];
-
-  parts.push(itemSoundField(host.sounds, { item: name }));
-  const clip = host.tts.available() ? host.tts.item(name) : undefined;
+  const clip = !levelledGem(name) && host.tts.available() ? host.tts.item(name) : undefined;
   if (clip && host.tts.on() && clip.status !== 'ownSound') {
     const say = h('input', { type: 'checkbox', id: 's-item-say', checked: clip.status !== 'muted', disabled: clip.status !== 'spoken' && clip.status !== 'muted' });
     say.addEventListener('change', () => void host.tts.setMuted(name, !say.checked));
@@ -1191,84 +1204,6 @@ function itemDetail(host: SimpleHost, doc: FilterDocument, name: string): HTMLEl
     );
   }
   return h('section', { class: 's-detail s-card', id: 's-detail', 'data-item': name }, ...parts);
-}
-
-/**
- * An uncut gem level ("Uncut Skill Gem (Level 18)"): a filter tiers uncut gems
- * by gem level, so a look picked here goes into a rule for that level alone.
- */
-function gemDetail(host: SimpleHost, doc: FilterDocument, gem: LevelledGem): HTMLElement {
-  const name = gem.name;
-  const looks = gemLooks(doc, gem);
-  const current = currentGemLook(doc, gem, looks);
-  const shown = itemShownBy(doc, name);
-  const over = overrideFor(doc, name);
-  const natural = filterShownBy(doc, name);
-  const naturalLabel = natural ? (natural.visibility === 'Hide' ? 'Hide' : looks.find((l) => !l.hide && JSON.stringify(readStyle(l.block)) === JSON.stringify(readStyle(natural)))?.label ?? tierLabel(natural)) : undefined;
-  const head = h(
-    'div',
-    { class: 's-detail-head' },
-    host.itemIcon(name),
-    h('div', {}, h('h2', { id: 's-item-name' }, name), h('div', { class: 's-kicker' }, host.catalog().find((i) => i.name === name)?.category ?? 'Uncut gems')),
-    h('button', { class: 'btn ghost icon', title: 'Close', onclick: () => { ui.item = undefined; host.rerender(); } }, icon('close', 18)),
-  );
-  const looksRow = h('div', { class: 's-looks', id: 's-looks', role: 'radiogroup', 'aria-label': 'Look' });
-  for (const look of looks) looksRow.append(gemLookTile(host, gem, look, look === current));
-  return h(
-    'section',
-    { class: 's-detail s-card', id: 's-detail', 'data-item': name },
-    head,
-    ground(shown ? readStyle(shown) : {}, name, shown?.visibility ?? 'Show', 0.62, true),
-    looks.length ? h('div', { class: 's-sub' }, 'Look') : null,
-    looks.length ? looksRow : note('This item has no tiers to pick from.'),
-    looks.length ? h('div', { class: 's-note', id: 's-gem-note' }, `Only level ${gem.level} changes.`) : null,
-    looks.length ? overrideNote(host, name, over, naturalLabel) : null,
-    itemSoundField(host.sounds, { item: name }),
-  );
-}
-
-/** The look option an override copies: its tier letter's, Hide, else the one styled the same. */
-function overriddenOption(options: LookOption[], over: FilterBlock): LookOption | undefined {
-  if (over.visibility === 'Hide') return options.find((o) => o.hide);
-  const letter = parentTierOf(over);
-  if (letter) return options.find((o) => o.letter === letter);
-  const key = JSON.stringify(readStyle(over));
-  return options.find((o) => !o.hide && JSON.stringify(readStyle(o.block)) === key);
-}
-
-/** Under the looks: whether the item has an override, and a way back to the filter's look. */
-function overrideNote(host: SimpleHost, name: string, over: FilterBlock | undefined, natural: string | undefined): HTMLElement {
-  if (!over) return h('div', { class: 's-note s-override-note', id: 's-override-note' }, 'A look you pick here wins over every other rule in the filter.');
-  return h(
-    'div',
-    { class: 's-note s-override-note on', id: 's-override-note' },
-    h('span', {}, `Your override: it wins over every other rule. The filter alone would give it ${natural ?? 'no look of its own'}.`),
-    h('button', { class: 'btn ghost', id: 's-override-reset', onclick: () => resetOverride(host, name) }, 'Reset'),
-  );
-}
-
-function gemLookTile(host: SimpleHost, gem: LevelledGem, look: GemLook, active: boolean): HTMLElement {
-  const id = look.block.id;
-  return h(
-    'button',
-    {
-      class: `s-look${active ? ' active' : ''}${look.hide ? ' hide' : ''}${look.letter ? ` tier-${look.letter.toLowerCase()}` : ''}`,
-      role: 'radio',
-      'aria-checked': active ? 'true' : 'false',
-      'data-look': look.hide ? 'hide' : look.letter?.toLowerCase() ?? `rule-${look.block.tier ?? id}`,
-      title: look.hide ? 'Hidden' : tierLabel(look.block),
-      onclick: () => {
-        if (active) return;
-        host.edit((d) => setGemLook(d, gem, { block: blocks(d).find((b) => b.id === id)!, hide: look.hide }));
-        host.status(look.hide ? `${gem.name} is hidden.` : `${gem.name} now looks like ${look.label}.`);
-      },
-    },
-    look.hide
-      ? h('span', { class: 's-look-ground hide' }, icon('eyeOff', 22))
-      : h('span', { class: 's-look-ground' }, itemLabel(readStyle(look.block), gem.name, 'Show', 0.34)),
-    h('span', { class: 's-look-name' }, look.letter ? h('span', { class: 'tier-letter' }, look.label) : look.label),
-    active ? h('span', { class: 's-check' }, icon('check', 14)) : null,
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1287,31 +1222,34 @@ function uniqueIcon(host: SimpleHost, u: UniqueItem): HTMLElement {
 
 function uniqueRow(host: SimpleHost, doc: FilterDocument, u: UniqueItem): HTMLElement {
   const { block, style, shown } = placeUnique(doc, u.base);
+  const letter = block && parentLetter(block);
   return h(
     'button',
     {
       class: `s-result s-result-unique${sameUnique(ui.unique, u) ? ' active' : ''}`,
       'data-unique': uniqueKey(u),
-      title: block ? `${u.base}: ${tierLabel(block)}` : u.base,
+      title: letter ? `${u.base}: ${letter} tier` : u.base,
       onclick: () => showUnique(u, host),
     },
     uniqueIcon(host, u),
     h('span', { class: 's-result-name' }, h('span', { class: 's-unique-name' }, u.name), h('span', { class: 's-result-base' }, u.base)),
-    block ? itemLabel(style, parentLetter(block) ?? '•', shown ? block.visibility : 'Hide', 0.3) : h('span', { class: 's-result-none' }, '—'),
+    block ? itemLabel(style, letter ?? '•', shown ? block.visibility : 'Hide', 0.3) : h('span', { class: 's-result-none' }, '—'),
   );
 }
 
 /**
- * A unique on the Items page: the rule that decides how it drops, the other
- * uniques sharing its look (the filter sees only the base), and its base's
- * unique tier to pick.
+ * A unique on the Items page: the tier to pick for its base, where the
+ * filter has it by default, and the other uniques a pick changes with it
+ * (the filter sees only the base).
  */
 function uniqueDetail(host: SimpleHost, doc: FilterDocument, u: UniqueItem): HTMLElement {
   const data = host.uniques();
   const prices = data?.prices ?? [];
+  const target: TierTarget = { name: u.base, unique: true };
+  const tiers = itemTiers(doc, target);
+  const own = tiers.default;
+  const rule = own.block;
   const placed = placeUnique(doc, u.base);
-  const rule = placed.block;
-  const tiers = uniqueTierRules(doc);
   const warning = !!rule && rule.type === 'uniques' && rule.tier === 'restex';
   const price = uniquePrice(prices, u);
   const exPerDiv = exaltedPerDivine(host.currency);
@@ -1324,39 +1262,28 @@ function uniqueDetail(host: SimpleHost, doc: FilterDocument, u: UniqueItem): HTM
       'div',
       {},
       h('h2', { id: 's-item-name', class: 's-unique-title' }, u.name),
-      h('div', { class: 's-kicker' }, ['Unique', u.base, price ? divText(price.value, exPerDiv) : ''].filter(Boolean).join(' · ')),
+      h('div', { class: 's-kicker', id: 's-item-default' }, ['Unique', u.base, price ? divText(price.value, exPerDiv) : '', defaultText(own)].filter(Boolean).join(' · ')),
     ),
     h('button', { class: 'btn ghost icon', title: 'Close', onclick: () => { ui.unique = undefined; host.rerender(); } }, icon('close', 18)),
   );
 
   const group = host.uniqueGroups()?.find((g) => g.block === rule);
-  const where = h(
-    'div',
-    { class: 's-unique-rule', id: 's-unique-rule' },
-    rule
-      ? h(
-        'span',
-        {},
-        'Shown by ',
-        h('strong', { id: 's-unique-tier' }, tierLabel(rule)),
-        ` in ${categoryLabel(categoryKey(rule))}`,
-        placed.shown ? '' : ', which hides it',
-      )
-      : h('span', {}, 'No rule catches it: it drops in the plain unique look.'),
-    group && group.uniques.length > 1
-      ? h(
+  const parts: (HTMLElement | null)[] = [
+    head,
+    ground(placed.block ? placed.style : PLAIN_UNIQUE, u.base, placed.shown ? 'Show' : 'Hide', 0.62, true),
+    h('div', { class: 's-sub' }, 'Tier'),
+    tierPicker(host, target, tiers, u.base, uniquesText(u.base, uniquesOnBase(data?.bases ?? [], u.base))),
+  ];
+  if (warning && !tiers.override) parts.push(note(`Your filter doesn't know ${u.base} yet, so it drops with the unknown-item look. Pick a tier, or Update uniques on the Prices page.`));
+  if (group && group.uniques.length > 1) {
+    parts.push(
+      h(
         'button',
         { class: 's-inline-link', id: 's-unique-tier-all', onclick: () => showUniqueTier(uniqueGroupKey(group), host) },
-        `See all ${group.uniques.length} uniques there`,
+        `See all ${group.uniques.length} uniques in its default tier`,
         icon('arrowRight', 14),
-      )
-      : null,
-  );
-
-  const parts: (HTMLElement | null)[] = [head, ground(rule ? placed.style : PLAIN_UNIQUE, u.base, rule ? (placed.shown ? rule.visibility : 'Hide') : 'Show', 0.62, true), where];
-  if (warning) parts.push(note(`No unique tier names ${u.base}, so NeverSink's unknown-item warning catches it. Pick a tier below, or Update uniques on the Prices page.`));
-  else if (rule && tiers.length && !tiers.includes(rule)) {
-    parts.push(note(`"${tierLabel(rule)}" catches it before the unique tiers, so the tier picked below only counts where that rule doesn't.`));
+      ),
+    );
   }
 
   // The filter can't tell uniques on one base apart: they share the look.
@@ -1380,49 +1307,15 @@ function uniqueDetail(host: SimpleHost, doc: FilterDocument, u: UniqueItem): HTM
   }
 
   parts.push(itemSoundField(host.sounds, { item: u.base, unique: true }));
-  if (!tiers.length) {
-    parts.push(note('This filter has no unique tiers to pick from.'));
-    return h('section', { class: 's-detail s-card', id: 's-detail', 'data-unique': uniqueKey(u) }, ...parts);
-  }
-  const current = tiers.find((b) => b === rule) ?? tiers.find((b) => b.enabled && baseTypes(b).includes(u.base));
-  const looks = h('div', { class: 's-looks', id: 's-unique-looks', role: 'radiogroup', 'aria-label': 'Unique tier' });
-  for (const tier of tiers) {
-    const active = tier === current;
-    const visible = ruleState(tier) === 'show';
-    const label = tierLabel(tier);
-    looks.append(
-      h(
-        'button',
-        {
-          class: `s-look${active ? ' active' : ''}`,
-          role: 'radio',
-          'aria-checked': active ? 'true' : 'false',
-          'data-look': tier.tier ?? String(tier.id),
-          title: visible ? label : 'Hidden at this loot level',
-          onclick: () => {
-            if (active) return;
-            // The next automatic update would undo a pick by hand, so it locks the base.
-            if (host.currency.autoUpdate.on()) keepUnique(u.base, true);
-            host.edit((d) => moveUniqueBase(d, u.base, blocks(d).find((b) => b.id === tier.id)!));
-            const who = siblings.length > 1 ? `Every unique ${u.base} (${siblings.join(', ')})` : `${u.name} (${u.base})`;
-            host.status(`${who} now looks like ${label}.`);
-          },
-        },
-        h('span', { class: 's-look-ground' }, itemLabel(readStyle(tier), u.base, visible ? tier.visibility : 'Hide', 0.34)),
-        h('span', { class: 's-look-name' }, label, visible ? null : icon('eyeOff', 14)),
-        active ? h('span', { class: 's-check' }, icon('check', 14)) : null,
-      ),
-    );
-  }
-  parts.push(h('div', { class: 's-sub' }, siblings.length > 1 ? `Unique tier of ${u.base}` : 'Unique tier'), looks);
   const kept = keptUniques().has(u.base);
-  if (kept || host.currency.autoUpdate.on()) {
+  // A base locked in the full editor, or here before 31 Dec 2026: the way to let prices move its default again.
+  if (kept) {
     const keep = h('input', { type: 'checkbox', id: 's-unique-keep', checked: kept });
     keep.addEventListener('change', () => {
       keepUnique(u.base, keep.checked);
       host.rerender();
     });
-    parts.push(h('label', { class: 's-switch-label' }, h('span', { class: 'switch' }, keep, h('span', { class: 'slider' })), 'Keep this tier when prices update'));
+    parts.push(h('label', { class: 's-switch-label' }, h('span', { class: 'switch' }, keep, h('span', { class: 'slider' })), 'Keep its default tier when prices update'));
   }
   return h('section', { class: 's-detail s-card', id: 's-detail', 'data-unique': uniqueKey(u) }, ...parts);
 }
@@ -1445,6 +1338,7 @@ function showUniqueTier(key: string, host: SimpleHost): void {
 /** What sets a group apart from a plain unique tier, if anything. */
 function uniqueGroupNote(g: UniqueRuleGroup): string {
   if (!g.block) return 'No rule catches these: they drop in the plain unique look.';
+  if (isOverride(g.block)) return 'Your override.';
   if (g.block.type === 'uniques' && g.block.tier === 'restex') return 'No unique tier names these bases, so NeverSink\'s unknown-item warning catches them.';
   if (g.block.type !== 'uniques') return `A ${categoryLabel(categoryKey(g.block))} rule catches these before the unique tiers.`;
   return '';
@@ -1460,7 +1354,7 @@ function uniqueTiers(host: SimpleHost): HTMLElement {
     'div',
     { class: 's-detail-head' },
     h('span', { class: 's-utiers-icon' }, icon('list', 24)),
-    h('div', {}, h('h2', {}, 'Unique tiers'), h('div', { class: 's-kicker' }, 'Where each unique drops in this filter')),
+    h('div', {}, h('h2', {}, 'Unique tiers'), h('div', { class: 's-kicker', title: "A loot filter sees a unique's base, not its name, so every unique on a base sits in the same tier" }, 'Which uniques stand out most')),
   );
   const section = (...children: (HTMLElement | null)[]) => h('section', { class: 's-detail s-card', id: 's-unique-tiers' }, head, ...children);
   const groups = host.uniqueGroups();
@@ -1529,7 +1423,7 @@ function uniqueTiers(host: SimpleHost): HTMLElement {
   if (scroll) queueMicrotask(() => document.querySelector(`.s-utier[data-group="${CSS.escape(scroll)}"]`)?.scrollIntoView({ block: 'start' }));
   const count = groups.reduce((n, g) => n + g.uniques.length, 0);
   return section(
-    note(`A loot filter sees a unique's base, not its name, so every unique on a base sits in the same tier. ${count} uniques; pick one to change its tier.`),
+    note(`${count} uniques. Pick one to change how it drops.`),
     list,
   );
 }
@@ -1565,7 +1459,7 @@ function pricesPage(host: SimpleHost, doc: FilterDocument): HTMLElement {
       'div',
       { class: 's-price-status' },
       h('div', { class: 's-big-number', id: 's-price-count' }, n ? String(n) : icon('check', 34)),
-      h('div', { class: 's-price-text' }, h('div', { class: 's-price-title' }, n ? 'items to re-tier by price' : 'Tiers match prices'), h('div', { class: 's-kicker' }, facts)),
+      h('div', { class: 's-price-text' }, h('div', { class: 's-price-title' }, n ? 'items changed price' : 'Your filter matches today\'s prices'), h('div', { class: 's-kicker' }, facts)),
       update,
     ),
   );
@@ -1854,7 +1748,15 @@ function tierPricesCard(host: SimpleHost, data: MarketData): HTMLElement {
     icon('refresh', 15),
     'Reset',
   );
-  return card(h('div', { class: 's-tierprices-head' }, h('div', { class: 's-sub' }, 'Tier prices'), reset), grid);
+  const fold = h(
+    'details',
+    { class: 's-fold', id: 's-tierprices-fold', open: ui.tierPricesOpen },
+    h('summary', {}, icon('chevronDown', 16), 'Choose what counts as valuable', h('span', { class: 's-kicker' }, 'For advanced players')),
+    h('div', { class: 's-tierprices-head' }, h('div', { class: 's-sub' }, 'Tier prices'), reset),
+    grid,
+  ) as HTMLDetailsElement;
+  fold.addEventListener('toggle', () => (ui.tierPricesOpen = fold.open));
+  return card(fold);
 }
 
 /**
@@ -1907,7 +1809,7 @@ function soundsPage(host: SimpleHost): HTMLElement {
         h(
           'div',
           { class: 's-tts' },
-          h('span', { class: 's-tile-icon' }, icon('sound', 26)),
+          art('sounds'),
           h('div', { class: 's-tts-text' }, h('div', { class: 's-price-title' }, 'Say item names'), h('div', { class: 's-kicker' }, tts.on() ? plural(tts.speaking(), 'item') : 'Off')),
           h('label', { class: 'switch big' }, on, h('span', { class: 'slider' })),
         ),
@@ -2045,7 +1947,7 @@ function soundRow(host: SimpleHost, group: ParentTierGroup): HTMLElement {
 
 function voicePage(host: SimpleHost): HTMLElement {
   const tts = host.tts;
-  if (!tts.voices().length) return h('div', { class: 's-stack' }, card(note('No voices yet: put clips named after items (Divine Orb.mp3) in your filter folder.')));
+  if (!tts.voices().length) return h('div', { class: 's-stack' }, card(h('div', { class: 's-start' }, art('voice'), h('h2', {}, 'No voices yet'), note('Put sound clips named after items, like Divine Orb.mp3, in your filter folder.'))));
   return h(
     'div',
     { class: 's-stack s-voice-page' },
@@ -2072,7 +1974,7 @@ function speakSwitch(host: SimpleHost, id: string): HTMLElement {
   return h(
     'div',
     { class: 's-tts' },
-    h('span', { class: 's-tile-icon' }, icon('voice', 26)),
+    art('voice'),
     h(
       'div',
       { class: 's-tts-text' },
@@ -2281,25 +2183,31 @@ function wizard(host: SimpleHost): HTMLElement {
 
   let body: HTMLElement;
   let title: string;
+  let hint = '';
   switch (step) {
     case 'class':
       title = 'Your class';
+      hint = 'Gear for your class will stand out.';
       body = classGrid(host, doc!);
       break;
     case 'chase':
       title = 'Bases to chase';
+      hint = 'Hunting for something? If not, press Next.';
       body = h('div', { class: 's-chase' }, chaseCard(host));
       break;
     case 'loot':
       title = 'How much loot?';
+      hint = 'New to the game? Keep the one picked. You can change it any time.';
       body = lootMeter(host, doc!);
       break;
     case 'style':
       title = 'Pick a style';
+      hint = 'How loot looks on the ground.';
       body = styleGrid(host, doc!);
       break;
     case 'voice':
       title = 'Pick a voice';
+      hint = 'It says the name of good drops.';
       body = h(
         'div',
         { class: 's-stack s-voice-step' },
@@ -2342,6 +2250,7 @@ function wizard(host: SimpleHost): HTMLElement {
       { class: 's-wizard-card', 'data-step': step },
       h('div', { class: 's-wizard-top' }, stepper, h('button', { class: 'btn ghost icon', id: 's-wiz-close', title: 'Close', onclick: () => closeWizard(host) }, icon('close', 18))),
       h('h1', { class: 's-wizard-title' }, title),
+      hint ? h('p', { class: 's-wizard-hint' }, hint) : null,
       h('div', { class: 's-wizard-body' }, body),
       h('div', { class: 's-wizard-foot' }, back, h('span', { class: 's-dots' }), next),
     ),

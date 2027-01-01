@@ -7,6 +7,7 @@ import type { ExchangeQuery, SearchQuery } from '../core/trade/types';
 import { CX_IPC, type ExchangeData, type OpenTradeResult } from '../shared/currency-exchange-ipc';
 import { openAppWindow, type AppWindow, type PageHost } from './hosted-page';
 import { log } from './logger';
+import { pageQuery } from './page-query';
 
 /** How long a price list is reused before the market is asked again (it caches poe.ninja for 15 minutes). */
 const REUSE_MS = 5 * 60 * 1000;
@@ -67,7 +68,7 @@ export class CurrencyExchangeWindow {
     // Links in the page open in the browser, never inside the app.
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     if (select) win.webContents.once('did-finish-load', () => win.webContents.send(CX_IPC.select, select));
-    void win.loadFile(join(__dirname, '../renderer/currency-exchange/index.html'));
+    void win.loadFile(join(__dirname, '../renderer/currency-exchange/index.html'), pageQuery());
     this.win = win;
     return win;
   }
